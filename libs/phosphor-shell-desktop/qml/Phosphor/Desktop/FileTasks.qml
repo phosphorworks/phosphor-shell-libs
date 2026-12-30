@@ -6,9 +6,9 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies and moves of the desktop, and the new links, renames and undos that failed, as a card at the place of the
-// notifications. It takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it
-// has something to tell.
+// The copies and moves of the desktop, and what failed of the new links, renames, undos and the emptied trash, as a
+// card at the place of the notifications. It takes no keyboard focus when it shows. A task shows while it runs, and
+// after its end only when it has something to tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
 // second click does not stop the task that is there now, and does not close a message that the user did not read.
@@ -83,6 +83,17 @@ import "transfertexts.js" as Texts
 //     hiddenRest   the item is not back, but a part of its copy with this hidden name could not be removed
 //     originalCanBeThere
 //                  with "gone": the disk did not show if that one is gone
+//
+// A trash that is not empty after "Empty the trash" has only these values:
+//
+//   id             as above, and another one for each try
+//   isEmptyTrash   true
+//   count          how many items the user wanted to delete
+//   failures       the items that are not deleted. Each one has:
+//     label        the name, safe to show
+//     cause        as above
+//     isInTrash    the item was seen in the trash after the failure
+//     isUnsure     nobody knows if the user deleted the item, so it stays
 Rectangle {
     id: root
 

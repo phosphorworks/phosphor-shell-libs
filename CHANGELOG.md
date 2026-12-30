@@ -55,6 +55,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `emptyTrash()` does not delete an entry that the library possibly put into the trash by mistake,
   such as after a fault of the disk. The entry stays in the list, and a failure names it. Its info file tells this, so
   it is true after a restart too. (phosphorworks/workspace#287)
+- phosphor-service-files: each failure of `emptyTrash()` tells with `isInTrash` if the entry was seen in the trash, and
+  with `isUnsure` if the library possibly put it there by mistake. When a trash moves away during the work, each entry
+  that is left has a failure. (phosphorworks/workspace#287)
 - phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
   `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not
@@ -104,6 +107,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   item is, and what is left of the other one. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when the only copy can be incomplete, and when the disk reported an error at
   the last write. The app gives `isIncomplete` and `hasWriteError`. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `FileTasks` tells what is still in the trash after "Empty the trash", and which items the user
+  must check there. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when only a part of several files got a new name.
   (phosphorworks/workspace#287)
 - phosphor-shell-picker: `WallpaperSurface.content` shows an item on the wallpaper, such as the desktop icons. The

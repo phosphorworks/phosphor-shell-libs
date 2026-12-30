@@ -182,6 +182,8 @@ private Q_SLOTS:
         QCOMPARE(emptied.failures.size(), 1);
         QCOMPARE(emptied.failures[0].fileName, QByteArray("a"));
         QVERIFY(!emptied.failures[0].isPartial);
+        QVERIFY(emptied.failures[0].isUnsure);
+        QVERIFY(emptied.failures[0].isInTrash);
         QVERIFY2(emptied.reason.contains(QString::fromUtf8(trashed("a"))), qPrintable(emptied.reason));
         // It stays an entry of the trash.
         QCOMPARE(wait((*m_actions)->listTrash()).count, 1);

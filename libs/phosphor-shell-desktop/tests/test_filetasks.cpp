@@ -1532,6 +1532,98 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    void aTrashThatIsNotEmpty_data()
+    {
+        QTest::addColumn<int>("count");
+        QTest::addColumn<QVariantList>("failures");
+        QTest::addColumn<QString>("text");
+        const auto item = [](const QString& name, const QString& cause, bool isUnsure, bool isInTrash = true) {
+            return QVariantMap{{u"label"_s, name},
+                               {u"cause"_s, cause},
+                               {u"isUnsure"_s, isUnsure},
+                               {u"isInTrash"_s, isInTrash}};
+        };
+        const auto kept = [&item](const QString& name) {
+            return item(name, u"noPermission"_s, false);
+        };
+        const auto unsure = [&item](const QString& name) {
+            return item(name, u"other"_s, true);
+        };
+        const auto row = [](const char* name, int count, const QVariantList& failures, const char* text) {
+            QTest::newRow(name) << count << failures << QString::fromUtf8(text);
+        };
+        row("one that is not certain", 12, {unsure(u"notes.txt"_s)},
+            "notes.txt is still in the trash. It is not certain that you deleted it. Open the trash to check it.");
+        row("one with a cause", 12, {kept(u"notes.txt"_s)},
+            "You do not have permission. notes.txt is still in the trash.");
+        row("several with a cause", 12, {kept(u"a"_s), kept(u"b"_s), kept(u"c"_s)},
+            "You do not have permission. 3 of 12 items are still in the trash.");
+        row("one of several is not certain", 12, {kept(u"a"_s), kept(u"b"_s), unsure(u"notes.txt"_s)},
+            "You do not have permission. 3 of 12 items are still in the trash. It is not certain that you deleted "
+            "notes.txt. Open the trash to check it.");
+        // The cause is that of the first item with one, also when it comes later.
+        const QVariantList three{unsure(u"Photos"_s), unsure(u"notes.txt"_s), unsure(u"Music"_s), kept(u"a"_s)};
+        const QByteArray threeText =
+            "It is not certain that you deleted some of them. Check Photos. Check notes.txt. Check Music.";
+        row("three are not certain", 12, three,
+            QByteArray("You do not have permission. 4 of 12 items are still in the trash. " + threeText).constData());
+        row("four are not certain", 12, three + QVariantList{unsure(u"Plan.txt"_s)},
+            QByteArray("You do not have permission. 5 of 12 items are still in the trash. " + threeText
+                       + " Check 1 more item.")
+                .constData());
+        row("five are not certain", 12, three + QVariantList{unsure(u"Plan.txt"_s), unsure(u"b"_s)},
+            QByteArray("You do not have permission. 6 of 12 items are still in the trash. " + threeText
+                       + " Check 2 more items.")
+                .constData());
+        row("only items that are not certain", 12, {unsure(u"a"_s), unsure(u"b"_s)},
+            "2 of 12 items are still in the trash. It is not certain that you deleted them. Open the trash to check "
+            "them.");
+        row("nobody saw it", 12, {item(u"notes.txt"_s, u"changed"_s, false, false)},
+            "Another program changed the files. notes.txt can still be in the trash.");
+        row("nobody saw one of them", 12, {kept(u"a"_s), kept(u"b"_s), item(u"c"_s, u"changed"_s, false, false)},
+            "You do not have permission. 3 of 12 items can still be in the trash.");
+        row("it is gone", 12, {item(u"notes.txt"_s, u"missing"_s, false, false)},
+            "Another program changed the files. notes.txt can still be in the trash.");
+        row("no count", 0, {kept(u"a"_s), kept(u"b"_s)},
+            "You do not have permission. 2 of 2 items are still in the trash.");
+        row("names are data", 12, {kept(u"a"_s), unsure(u"%1 $&"_s)},
+            "You do not have permission. 2 of 12 items are still in the trash. It is not certain that you deleted "
+            "%1 $&. Open the trash to check it.");
+    }
+
+    void aTrashThatIsNotEmpty()
+    {
+        QFETCH(const int, count);
+        QFETCH(const QVariantList, failures);
+        QFETCH(const QString, text);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set(
+            "tasks",
+            QVariantList{
+                QVariantMap{{u"id"_s, 1}, {u"isEmptyTrash"_s, true}, {u"count"_s, count}, {u"failures"_s, failures}}});
+        s.settle();
+        QCOMPARE(s.texts(), (QStringList{u"Empty the trash"_s, text}));
+        QVERIFY(!s.button(u"Try again"_s));
+        QCOMPARE(Listener::heard, QStringList{u"Empty the trash. "_s + text});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void anEmptyTrashShowsNoCard()
+    {
+        DialogScene s(kTasks);
+        const QVariantMap stopped{{u"label"_s, u"a"_s}, {u"cause"_s, u"canceled"_s}};
+        const QVariantMap kept{{u"label"_s, u"b"_s}, {u"cause"_s, u"noPermission"_s}, {u"isInTrash"_s, true}};
+        for (const QVariantList& failures : {QVariantList(), QVariantList{stopped}, QVariantList{kept, stopped}}) {
+            s.set(
+                "tasks",
+                QVariantList{
+                    QVariantMap{{u"id"_s, 1}, {u"isEmptyTrash"_s, true}, {u"count"_s, 12}, {u"failures"_s, failures}}});
+            QVERIFY(!s.dialog->isVisible());
+        }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     /// The link failed while a copy runs. The copy keeps its row and the keyboard.
     void aLinkBesideACopy()
     {

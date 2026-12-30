@@ -17,6 +17,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
@@ -402,6 +403,7 @@ private Q_SLOTS:
         QCOMPARE(result.error, FileActionError::ChangedSince);
         QCOMPARE(result.failures.size(), 1);
         QVERIFY(ok);
+        QVERIFY(!result.failures[0].isInTrash); // the one of the list is gone
         QCOMPARE(names(files()), List{"a"});
         QCOMPARE(content(files() + "/a"), QByteArray("new"));
         QCOMPARE(names(trash() + "/info"), List{"a.trashinfo"});
@@ -709,9 +711,31 @@ private Q_SLOTS:
         QCOMPARE(result.error, FileActionError::NoPermission);
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].fileName, QByteArray("top"));
+        QVERIFY(result.failures[0].isInTrash);
+        QVERIFY(!result.failures[0].isUnsure);
         QCOMPARE(names(files()), List{"top"});
         QCOMPARE(names(trash() + "/info"), List{"top.trashinfo"});
         QCOMPARE(content(trash() + "/info/top.trashinfo"), QByteArray("origin"));
+    }
+
+    /// The card must not say that the entry is in the trash when nobody saw it there.
+    void failedLookIsNoProof()
+    {
+        QVERIFY(putTrashed(trash(), "b") && putFolder(files() + "/top") && put(files() + "/top/bad"));
+        std::atomic<bool> hasFailed = false;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "unlinkat" && call.from == "bad") {
+                hasFailed = true;
+                return EPERM;
+            }
+            return hasFailed && call.function == "statx" && call.folder == files() ? EIO : 0;
+        });
+        const FileActionResult result = empty();
+        FileCalls::setHook({});
+        QVERIFY(hasFailed);
+        const auto top = std::ranges::find(result.failures, QByteArray("top"), &FileActionFailure::fileName);
+        QVERIFY(top != result.failures.end());
+        QVERIFY(!top->isInTrash);
     }
 
     void badDisks_data()

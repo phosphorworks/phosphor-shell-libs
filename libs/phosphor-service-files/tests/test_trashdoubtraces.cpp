@@ -296,6 +296,7 @@ private Q_SLOTS:
             return;
         }
         QCOMPARE(emptied.failures.size(), 1);
+        QCOMPARE(emptied.failures[0].isInTrash, what == "both names" || what == "no look at the old name");
         const List left = names(trash() + "/files");
         if (what == "both names") {
             // Nothing is removed, and the entry at its name still has its old place.
@@ -526,13 +527,21 @@ private Q_SLOTS:
         QCOMPARE(content(trashed("a")), QByteArray("theirs"));
     }
 
-    /// The disk is full, and it uses the numbers of files again. So a doubtful entry looks as the
-    /// one of the list, and only its info file tells what it is.
-    void sameNumbersOnAFullDisk()
+    void sameNumbers_data()
     {
+        QTest::addColumn<bool>("isFull");
+        QTest::newRow("a full disk") << true;
+        QTest::newRow("just before it gets its hidden name") << false;
+    }
+
+    /// The disk uses the numbers of files again. So a doubtful entry looks as the one of the list,
+    /// and only its info file tells what it is.
+    void sameNumbers()
+    {
+        QFETCH(bool, isFull);
         FileCalls::setStat([](const QByteArray& path, struct statx& data) {
             data.stx_mask &= ~STATX_BTIME;
-            if (path == trashed("a")) {
+            if (path == trashed("a") || path.startsWith(trashed(".phosphor-"))) {
                 data.stx_ino = 1000001;
             } else if (path == info("a")) {
                 data.stx_ino = 1000002;
@@ -540,8 +549,8 @@ private Q_SLOTS:
         });
         QVERIFY(putTrashed(trash(), "a", "old"));
         const quint64 list = wait((*m_actions)->listTrash()).id;
-        FileCalls::setHook([isDone = false](const Call& call) mutable {
-            if (call.function != "openat" || !isHidden(call.to)) {
+        FileCalls::setHook([isFull, isDone = false](const Call& call) mutable {
+            if (call.function != (isFull ? "openat" : "renameat2") || !isHidden(call.to)) {
                 return 0;
             }
             if (!isDone) {
@@ -549,10 +558,12 @@ private Q_SLOTS:
                 putAnother(trashed("a"), "theirs");
                 putAnother(info("a"), kUnsureInfo);
             }
-            return ENOSPC;
+            return isFull ? ENOSPC : 0;
         });
-        QCOMPARE(wait((*m_actions)->emptyTrash(list)).failures.size(), 1);
+        const FileActionResult emptied = wait((*m_actions)->emptyTrash(list));
         FileCalls::setHook({});
+        QCOMPARE(emptied.failures.size(), 1);
+        QVERIFY(emptied.failures[0].isUnsure);
         QCOMPARE(content(trashed("a")), QByteArray("theirs"));
     }
 
@@ -621,6 +632,8 @@ private Q_SLOTS:
         const FileActionResult emptied = m_actions->actions.empty();
         QCOMPARE(emptied.failures.size(), 1);
         QVERIFY2(emptied.reason.contains(QLatin1String("info file")), qPrintable(emptied.reason));
+        QVERIFY(emptied.failures[0].isInTrash);
+        QVERIFY(!emptied.failures[0].isUnsure);
     }
 };
 

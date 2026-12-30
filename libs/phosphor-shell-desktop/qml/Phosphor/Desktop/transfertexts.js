@@ -6,9 +6,9 @@
 .pragma library
 .import "texts.js" as Texts
 
-// A new link, a rename and an undo are a task only when something failed.
+// A new link, a rename, an undo and an emptied trash are a task only when something failed.
 function isOver(task) {
-    return task.isEnded === true || task.isRename === true || !!task.link || !!task.undo;
+    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || !!task.link || !!task.undo;
 }
 
 function transferTitle(task) {
@@ -16,6 +16,8 @@ function transferTitle(task) {
         return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
     if (task.isRename)
         return Texts.fill(qsTr("Rename %1"), Texts.items(task.count));
+    if (task.isEmptyTrash)
+        return qsTr("Empty the trash");
     if (task.undo)
         return _undoTitle(task.undo);
     const what = (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count);
@@ -549,6 +551,36 @@ function _undoEnd(task) {
 // The card names so many entries of each kind, and counts the others.
 const _most = 3;
 
+// The items that are still in the trash. With `isUnsure`, nobody knows if the user deleted the item, so only the user
+// can delete it for good. The card says "is" only when each of them was seen there. After a stop by the user, `failures`
+// does not have the items that had no turn, so no count would be true.
+function _trashEnd(task) {
+    const left = _failures(task);
+    if (left.length === 0 || left.some(failure => failure.cause === "canceled"))
+        return "";
+    const unsure = left.filter(failure => failure.isUnsure === true);
+    const other = left.find(failure => failure.isUnsure !== true);
+    const texts = other ? [_changeCause(other.cause)] : [];
+    const isSeen = left.every(failure => failure.isInTrash === true);
+    if (left.length === 1)
+        texts.push(Texts.fill(isSeen ? qsTr("%1 is still in the trash.") : qsTr("%1 can still be in the trash."), left[0].label ?? ""));
+    else
+        texts.push(Texts.fill(isSeen ? qsTr("%1 of %2 items are still in the trash.") : qsTr("%1 of %2 items can still be in the trash."), left.length, Math.max(task.count ?? 0, left.length)));
+    if (unsure.length === 0)
+        return texts.join(" ");
+    if (left.length === 1)
+        texts.push(qsTr("It is not certain that you deleted it. Open the trash to check it."));
+    else if (!other)
+        texts.push(qsTr("It is not certain that you deleted them. Open the trash to check them."));
+    else if (unsure.length === 1)
+        texts.push(Texts.fill(qsTr("It is not certain that you deleted %1. Open the trash to check it."), unsure[0].label ?? ""));
+    else
+        texts.push(qsTr("It is not certain that you deleted some of them."), ...unsure.slice(0, _most).map(failure => Texts.fill(qsTr("Check %1."), failure.label ?? "")));
+    if (other && unsure.length > _most)
+        texts.push(_moreChecks(unsure.length - _most));
+    return texts.join(" ");
+}
+
 function _goneEnds(task, failures) {
     const texts = [].concat(...failures.slice(0, _most).map(failure => _goneTexts(task, failure)));
     return failures.length > _most ? texts.concat(_moreGone(task, failures.slice(_most))) : texts;
@@ -615,6 +647,8 @@ function transferEnd(task) {
         return _linkText(_cause(task.cause), task.label ?? "");
     if (task.isRename)
         return _renameText(_changeCause(task.cause), task.done ?? 0, task.count);
+    if (task.isEmptyTrash)
+        return _trashEnd(task);
     if (task.undo)
         return _undoEnd(task);
     const gone = _gone(task);
@@ -644,9 +678,9 @@ function transferEnd(task) {
 
 // The names for a second try: only what failed, and never an entry whose original is gone or that
 // has its new name. A folder that was moved or deleted is not at its place again after a click. The step of an undo is
-// gone.
+// gone, and the list of the trash too.
 function retryNames(task) {
-    if (task.undo || ["moved", "deleted"].includes(_targetFolder(task)))
+    if (task.undo || task.isEmptyTrash || ["moved", "deleted"].includes(_targetFolder(task)))
         return [];
     return _failures(task).filter(failure => _isMissed(failure) && !_notAgain.includes(failure.cause)).map(failure => failure.fileName);
 }
