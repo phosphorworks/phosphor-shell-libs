@@ -1148,7 +1148,8 @@ TestCase {
         host.adapterList = [second];
         host.adapterList = [second, first];
         compare(item.adapter, second);
-        compare(box.currentIndex, 0);
+        compare(box.currentIndex, 1);
+        compare(box.currentText, "Dongle");
         // The adapter goes away.
         host.adapterList = [first];
         compare(item.adapter, first);
@@ -1175,6 +1176,60 @@ TestCase {
         findChild(item, "bluetoothSwitch").clicked();
         host.adapterList = [first, second];
         compare(item.adapter, first);
+    }
+
+    // The names have the shared order, and a choice in the box still finds its adapter.
+    function test_an_adapter_that_goes_away_gives_the_page_to_one_other_adapter() {
+        const [middle, last, first] = ["Mid", "Zed", "Alpha"].map((alias, i) => createTemporaryObject(adapterComponent, testCase, {
+                dbusPath: "/bt/hci" + i,
+                alias
+            }));
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent, {
+            serviceHost: createTemporaryObject(bluetoothHostComponent, testCase, {
+                adapterList: [middle, last, first]
+            })
+        });
+        compare(item.adapter, middle);
+        const seen = [];
+        item.adapterChanged.connect(() => seen.push(item.adapter.alias));
+        item.serviceHost.adapterList = [last, first];
+        compare(seen, ["Zed"]);
+    }
+
+    function test_the_adapters_have_the_order_of_their_names() {
+        const [ten, two, one] = ["Dongle 10", "Dongle 2", "desk"].map((alias, i) => createTemporaryObject(adapterComponent, testCase, {
+                dbusPath: "/bt/hci" + i,
+                alias
+            }));
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent, {
+            serviceHost: createTemporaryObject(bluetoothHostComponent, testCase, {
+                adapterList: [ten, two, one]
+            })
+        });
+        const box = findChild(item, "bluetoothAdapter");
+        compare(Array.from(box.model), ["desk", "Dongle 2", "Dongle 10"]);
+        compare(item.adapter, ten, "the page starts with the first adapter of the service");
+        compare(box.currentIndex, 2);
+        box.activated(1);
+        compare(item.adapter, two);
+        compare(box.currentIndex, 1);
+        // The place of the adapter changes, and the page and the task of its device stay.
+        const device = createTemporaryObject(deviceComponent, testCase, {
+            dbusPath: "/bt/hci1/dev",
+            adapter: "/bt/hci1",
+            paired: true
+        });
+        item.choose(device);
+        const seen = [];
+        item.adapterChanged.connect(() => seen.push(item.adapter));
+        item.serviceHost.adapterList = [ten, two];
+        compare(box.currentIndex, 0);
+        ten.alias = "Built-in";
+        compare(box.currentIndex, 1);
+        item.serviceHost.adapterList = [ten, two, one];
+        compare(box.currentIndex, 2);
+        compare(seen, []);
+        compare(item.selectedDevice, device);
     }
 
     // Both adapters are off when the page opens.
@@ -1211,6 +1266,26 @@ TestCase {
         first.powered = false;
         first.powered = true;
         compare(item.adapter, second);
+    }
+
+    // The strongest network comes first. Networks with one strength have the order of their names.
+    function test_equal_networks_have_the_order_of_their_names() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        item.pointModel = createTemporaryObject(listComponent, testCase, {
+            list: [["Net 10", 50], ["Net 2", 50], ["cafe", 50], ["Zoo", 90]].map(([ssid, strength]) => createTemporaryObject(pointComponent, testCase, {
+                    dbusPath: "/ap/" + ssid,
+                    ssid,
+                    strength
+                }))
+        });
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [createTemporaryObject(wifiDeviceComponent, testCase)]
+        });
+        tryVerify(() => JSON.stringify(namesOf(item, "wifiNetwork-")) === JSON.stringify(["Zoo", "cafe", "Net 2", "Net 10"]), 5000);
     }
 
     // A computer with no Wi-Fi adapter: the page says it and has no list.
@@ -1707,8 +1782,8 @@ TestCase {
         route.clicked();
         verify(outputs.visible);
         verify(findChild(app, "audioAppOutput-0").selected);
-        compare(findChild(app, "audioAppOutput-2").icon, "headphones");
-        findChild(app, "audioAppOutput-1").control.clicked();
+        compare(findChild(app, "audioAppOutput-1").icon, "headphones");
+        findChild(app, "audioAppOutput-2").control.clicked();
         compare(soundRequests[1], "stream:7:alsa.speakers");
         verify(!findChild(app, "audioAppOutputGone").shown);
         player.targetName = "gone";
@@ -1740,7 +1815,7 @@ TestCase {
         verify(findChild(item, "audioApp-Alert") !== null);
         compare(findChild(item, "audioApp-Player"), app);
         verify(outputs.visible && first.activeFocus);
-        tryVerify(() => findChild(item, "audioApp-Alert").y < app.y, 5000, "the rows have the order of the service");
+        tryVerify(() => findChild(item, "audioApp-Alert").y < app.y, 5000, "the rows have the order of their names");
         item.streamModel = createTemporaryObject(listComponent, testCase, {
             list: [player]
         });
@@ -1799,7 +1874,7 @@ TestCase {
         item.sinkModel = list([buds, speakers, display]);
         verify(device.activeFocus, "a new device leaves the focus");
         item.sinkModel = list([buds, speakers]);
-        verify(findChild(item, "audioDevice-speakers").activeFocus, "the row before it has the focus");
+        verify(findChild(item, "audioDevice-speakers").activeFocus, "the row at its place has the focus");
         item.sinkModel = list([]);
         verify(findChild(item, "audioTabs").activeFocus, "the tabs have the focus with no device");
 
@@ -1818,10 +1893,10 @@ TestCase {
         item.sinkModel = list([buds, speakers, display]);
         verify(second.activeFocus, "a new output leaves the focus");
         compare(second.objectName, "audioAppOutput-3");
-        display.description = "Television";
+        speakers.description = "Television";
         compare(second.text, "Television");
         verify(second.activeFocus, "a new name leaves the focus");
-        item.sinkModel = list([buds, speakers]);
+        item.sinkModel = list([buds, display]);
         verify(findChild(app, "audioAppOutput-0").activeFocus, "the default output has the focus");
         item.sinkModel = list([speakers]);
         verify(!app.open);
@@ -1929,6 +2004,70 @@ TestCase {
         item.tab = "apps";
         verify(findChild(item, "audioApp-Browser, Radio") !== null);
         verify(findChild(item, "audioApp-Browser, Film") !== null);
+    }
+
+    // The rows of a list from the top to the bottom.
+    function namesOf(item: Item, prefix: string): var {
+        const found = [];
+        const search = parent => {
+            for (const child of parent.children) {
+                if (child.objectName.startsWith(prefix) && child.visible)
+                    found.push([child.mapToItem(item, 0, 0).y, child.objectName.slice(prefix.length)]);
+                search(child);
+            }
+        };
+        search(item);
+        return found.sort((a, b) => a[0] - b[0]).map(row => row[1]);
+    }
+
+    function test_the_sound_page_sorts_by_name() {
+        const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const list = nodes => createTemporaryObject(listComponent, testCase, {
+                list: nodes
+            });
+        const device = (name, description) => createTemporaryObject(nodeComponent, testCase, {
+                name,
+                description
+            });
+        const ten = device("a", "Output 10");
+        const two = device("b", "Output 2");
+        const small = device("c", "analog");
+        // Two devices with one name keep one order, whatever the service gives.
+        const twinB = device("twin.b", "Output 3");
+        const twinA = device("twin.a", "Output 3");
+        item.sinkModel = list([ten, two, twinB, small, twinA]);
+        item.sourceModel = list([device("m10", "Input 10"), device("m1", "Input 1")]);
+        const streams = [["Player 10", ""], ["player 2", ""], ["Browser", "Radio"], ["Browser", "Film"]].map(([applicationName, mediaName]) => createTemporaryObject(nodeComponent, testCase, {
+                name: applicationName,
+                applicationName,
+                mediaName,
+                mediaClass: "Stream/Output/Audio"
+            }));
+        item.streamModel = list(streams);
+        item.audioProbe = createTemporaryObject(soundProbeComponent, testCase);
+        item.serviceHost = createTemporaryObject(soundHostComponent, testCase);
+        tryVerify(() => JSON.stringify(namesOf(item, "audioDevice-")) === JSON.stringify(["c", "b", "twin.a", "twin.b", "a"]), 5000, "outputs");
+        compare(item.sink, ten, "with no default, the page has the output of the volume slider of the main page");
+
+        // A new name moves its row, and the row keeps the focus.
+        const row = findChild(item, "audioDevice-b");
+        row.forceActiveFocus(Qt.TabFocusReason);
+        two.description = "Output 11";
+        tryVerify(() => JSON.stringify(namesOf(item, "audioDevice-")) === JSON.stringify(["c", "twin.a", "twin.b", "a", "b"]), 5000, "a new name");
+        verify(row.activeFocus);
+
+        item.tab = "input";
+        tryVerify(() => JSON.stringify(namesOf(item, "audioDevice-")) === JSON.stringify(["m1", "m10"]), 5000, "inputs");
+
+        // The streams of one app keep the order of the service, so that a new track moves no row.
+        item.tab = "apps";
+        tryVerify(() => JSON.stringify(namesOf(item, "audioApp-")) === JSON.stringify(["Browser, Radio", "Browser, Film", "player 2", "Player 10"]), 5000, "apps");
+        streams[2].mediaName = "Zebra";
+        waitForRendering(item);
+        compare(namesOf(item, "audioApp-"), ["Browser, Zebra", "Browser, Film", "player 2", "Player 10"]);
     }
 
     // The slider of the main page sets the first output then, and so does the

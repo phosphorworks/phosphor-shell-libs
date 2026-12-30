@@ -44,7 +44,7 @@ QuickDetailFrame {
             if (!previous || ap.strength > previous.strength)
                 networks.set(key, ap);
         }
-        return Array.from(networks.values()).sort((a, b) => b.strength - a.strength);
+        return Array.from(networks.values()).sort((a, b) => b.strength - a.strength || NameOrder.compare(a.ssid, b.ssid) || (a.dbusPath < b.dbusPath ? -1 : 1));
     }
     // The network that the user chose, as plain values. Its access points come
     // and go with each scan.

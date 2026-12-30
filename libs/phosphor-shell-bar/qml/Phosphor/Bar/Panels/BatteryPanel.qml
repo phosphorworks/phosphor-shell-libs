@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQml
 import Phosphor.Design as Design
 import Phosphor.Service.UPower
 import "DesignIcons.js" as DesignIcons
+import "ListRows.js" as ListRows
 import Phosphor.Widgets
 
 QuickDetailFrame {
@@ -22,6 +24,36 @@ QuickDetailFrame {
     UPowerDeviceModel {
         id: devices
         host: root.serviceHost === null ? reading.service : null
+    }
+    // The objects of the model. The rows need the names, and the model gives them no order.
+    Instantiator {
+        id: source
+        model: root.deviceModel
+        delegate: QtObject {
+            required property var device
+        }
+        onObjectAdded: Qt.callLater(root._readDevices)
+        onObjectRemoved: Qt.callLater(root._readDevices)
+    }
+    property var _devices: []
+    function _readDevices(): void {
+        const result = [];
+        for (let i = 0; i < source.count; ++i) {
+            const device = source.objectAt(i)?.device;
+            if (device)
+                result.push(device);
+        }
+        root._devices = result;
+    }
+    // The batteries of the computer come first, and then the devices in the order of their names. sort() does not keep
+    // the order of equal ones, so the path decides.
+    readonly property var _sortedDevices: root._devices.filter(device => device).sort((a, b) => Number(b.isLaptopBattery) - Number(a.isLaptopBattery) || NameOrder.compare(root.deviceName(a), root.deviceName(b)) || (a.nativePath < b.nativePath ? -1 : a.nativePath > b.nativePath ? 1 : 0))
+    ListModel {
+        id: deviceRows
+    }
+    on_SortedDevicesChanged: ListRows.sync(deviceRows, "device", root._sortedDevices)
+    function deviceName(device): string {
+        return device && device.model ? device.model : device && device.isLaptopBattery ? i18n("System battery") : i18n("Connected device");
     }
     // The kind of the device gives the icon. UPower names only a battery icon for each of them.
     function deviceIcon(device): string {
@@ -178,7 +210,7 @@ QuickDetailFrame {
             id: deviceColumn
             width: parent.width
             Repeater {
-                model: root.deviceModel
+                model: deviceRows
                 delegate: PanelRow {
                     id: deviceRow
                     required property var device
@@ -187,7 +219,7 @@ QuickDetailFrame {
                     readonly property bool external: present && !device.isLaptopBattery
                     property bool open: false
                     visible: external || internal && deviceSection.showInternal
-                    text: device && device.model ? device.model : device && device.isLaptopBattery ? i18n("System battery") : i18n("Connected device")
+                    text: root.deviceName(device)
                     description: root.stateLine(device)
                     icon: root.deviceIcon(device)
                     value: device && Number.isFinite(device.percentage) ? i18n("%1%").arg(Math.round(device.percentage)) : ""

@@ -790,6 +790,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   The pictures that the user added are in the order of the names on the screen, and not of the hash in the file name.
 - phosphor-service-files: `DesktopFolderModel` uses the shared order of names. With `sortReversed`, names that differ only
   in zeros before a number, such as "file 1" and "file 01", are reversed too.
+- phosphor-shell-bar: the outputs, the inputs and the apps of the Sound page are in the order of their names. Before,
+  they were in the order of the sound service, for example "Output 10" before "Output 2". Two streams of one app keep the
+  order of the service, so that a new track moves no row. The adapters of the Bluetooth page, the devices of the
+  Battery page and the Wi-Fi networks of one strength are in the order of their names too.
+- phosphor-shell-notifications: the "Reply" button of a notification gives the reply field the focus of the keyboard with
+  each key that presses the button, so the list keeps the field in view. Before, it looked for a key that Phosphor.Design
+  hides when Return presses a button.
+- phosphor-shell-widgets: `ThemeIcon` no longer draws a black ground behind an SVG icon that has a `<clipPath>` outside
+  `<defs>`, such as the trash, the printer and the headphones of Adwaita. Qt draws the shapes of such a clip path as a
+  part of the picture. Qt still does not cut a picture along its clip path. A compressed icon (`.svgz`) and an icon
+  with a picture in a file of its own do not have the correction.
 - phosphor-shell-bar: the paired devices of the Bluetooth page are in the order of their names, the connected ones first.
   Before, three or more of them could be in any order.
 - phosphor-shell-launcher: an app gets the values of `%c`, `%i` and `%k`, and only a space divides the arguments of a
