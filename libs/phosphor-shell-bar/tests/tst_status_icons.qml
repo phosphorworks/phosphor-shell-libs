@@ -787,18 +787,16 @@ Item {
             waitForItemPolished(findChild(item, "statusRows").parent);
             waitForItemPolished(findChild(item, "statusRows"));
             mouseClick(old);
-            tryVerify(() => {
-                const again = findChild(item, "statusLater-wifi");
-                return again !== null && again !== old && again.activeFocus;
-            });
+            wait(0);
             const again = control(item, "statusLater-wifi");
+            compare(again, old);
+            verify(again.activeFocus);
             verify(!again.visualFocus, "a click moves an icon with no ring");
             again.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Space);
-            tryVerify(() => {
-                const next = findChild(item, "statusLater-wifi");
-                return next !== null && next !== again && next.visualFocus;
-            }, 5000, "a key moves an icon with the ring");
+            wait(0);
+            compare(findChild(item, "statusLater-wifi"), again);
+            verify(again.visualFocus, "a key moves an icon with the ring");
         }
         function test_aKeyShowsTheRingOnThePageThatItOpens() {
             const widget = createTemporaryObject(widgetComponent, root);
@@ -886,10 +884,9 @@ Item {
             mouseClick(later);
             compare(service.lastAction, "move");
             compare(service.lastArguments, ["wifi", 1]);
-            tryVerify(() => {
-                const again = findChild(item, "statusLater-wifi");
-                return again !== null && again !== later && again.activeFocus;
-            }, 5000, "the next press moves it again");
+            wait(0);
+            compare(findChild(item, "statusLater-wifi"), later);
+            verify(later.activeFocus, "the next press moves it again");
             item.maximumHeight = 420;
             const scroll = control(item, "statusScroll");
             tryVerify(() => scroll.contentHeight > scroll.height);
@@ -936,10 +933,9 @@ Item {
             const earlier = control(item, "statusEarlier-wifi");
             keyClick(Qt.Key_Space);
             compare(service.lastArguments, ["wifi", -1]);
-            tryVerify(() => {
-                const again = findChild(item, "statusEarlier-wifi");
-                return again !== null && again !== earlier && again.activeFocus;
-            }, 5000, "the next press moves it again");
+            wait(0);
+            compare(findChild(item, "statusEarlier-wifi"), earlier);
+            verify(earlier.activeFocus, "the next press moves it again");
         }
         function test_theFirstStepFocusesTheOtherButton() {
             const item = panel("settings");

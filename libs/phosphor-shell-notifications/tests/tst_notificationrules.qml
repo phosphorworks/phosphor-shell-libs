@@ -5,6 +5,7 @@ import QtCore
 import QtQuick
 import QtTest
 import Phosphor.Notifications
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -98,6 +99,44 @@ TestCase {
         compare(model.count, 2);
         verify(model.hasRule("org.mozilla.Thunderbird"));
         compare(panel.editing, "org.mozilla.Thunderbird");
+    }
+
+    function test_new_apps_leave_the_focus() {
+        const app = name => ({
+                    "app": name,
+                    "appId": name
+                });
+        const panel = createTemporaryObject(panelComp, testCase, {
+            "rules": ["Chat", "Mail"].map(app),
+            "recentApps": ["Editor", "Files"].map(app)
+        });
+        const rules = findChild(panel, "rulesRepeater");
+        // The first control of a card that takes the focus.
+        const button = card => FocusChecks.itemsUnder(card, node => node.visible && node.enabled && typeof node.clicked === "function")[0];
+        const card = button(rules.itemAt(1));
+        card.forceActiveFocus(Qt.TabFocusReason);
+        verify(card.activeFocus);
+        panel.rules = ["Calls", "Chat", "Mail"].map(app);
+        compare(rules.count, 3);
+        verify(card.activeFocus, "a new rule");
+
+        panel.mode = "add";
+        const recent = findChild(panel, "recentAppsRepeater");
+        const row = recent.itemAt(1);
+        row.forceActiveFocus(Qt.TabFocusReason);
+        verify(row.activeFocus);
+        panel.recentApps = ["Editor", "Files", "Web"].map(app);
+        compare(recent.count, 3);
+        verify(row.activeFocus, "a new app");
+        panel.recentApps = ["Editor", "Web"].map(app);
+        verify(recent.itemAt(1).activeFocus, "an app that goes away");
+
+        // The view of the apps closes, and no hidden row can take the next key.
+        recent.itemAt(1).clicked();
+        compare(panel.mode, "list");
+        compare(panel.rules.length, 4);
+        verify(panel.activeFocus);
+        verify(testCase.Window.window.activeFocusItem.visible);
     }
 
     // Another writer changes the file while the panel shows the old values. A

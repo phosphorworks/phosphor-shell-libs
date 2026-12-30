@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtTest
 import Phosphor.Design as Design
 import Phosphor.Notifications
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -319,6 +320,36 @@ TestCase {
         verify(!reply.activeFocus);
         keyClick(Qt.Key_A);
         compare(reply.text, "");
+    }
+    function test_a_new_text_leaves_the_focus_on_an_action() {
+        const message = (body, keys) => Object.assign(payload(), {
+                body,
+                actions: keys.map(key => ({
+                            key,
+                            label: key
+                        }))
+            });
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: message("One", ["open", "mute"]),
+            expanded: true
+        });
+        const action = label => FocusChecks.itemsUnder(card, node => node.objectName === "notificationAction" && node.label === label)[0];
+        const focused = action("mute");
+        verify(focused.visible);
+        focused.forceActiveFocus(Qt.TabFocusReason);
+        verify(focused.activeFocus);
+        card.notification = message("Two", ["open", "later", "mute"]);
+        verify(focused.activeFocus);
+        card.notification = message("Three", ["open", "later"]);
+        verify(action("later").activeFocus);
+        card.notification = Object.assign(message("Other", ["open", "later"]), {
+            id: card.notification.id + 1
+        });
+        verify(!action("later").activeFocus, "a different message");
+        card.notification = message("Three", ["open", "later"]);
+        action("later").forceActiveFocus(Qt.TabFocusReason);
+        card.notification = message("Four", []);
+        verify(findChild(card, "notificationOpener").activeFocus, "no action is left");
     }
     function test_privacy_clears_an_open_reply() {
         const card = createTemporaryObject(cardComponent, testCase, {

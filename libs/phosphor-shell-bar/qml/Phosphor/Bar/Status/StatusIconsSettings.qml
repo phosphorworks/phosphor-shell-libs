@@ -167,19 +167,18 @@ Column {
         width: parent.width
         spacing: Design.Metrics.space2
 
-        Repeater {
+        KeyedRepeater {
             id: rows
 
-            model: root.controller ? root.controller.icons : []
+            entries: root.controller ? root.controller.icons : []
 
             ArrangeRow {
                 id: row
 
-                required property var modelData
                 required property int index
+                readonly property var modelData: rows.entryOf(key)
                 readonly property var policies: ["always", "auto", "hidden"]
 
-                key: modelData.id
                 group: "phosphor-status-icon"
                 prefix: "status"
                 title: modelData.title
@@ -191,7 +190,7 @@ Column {
                 listChoices: [i18n("Always"), i18n("Hidden")].concat((root.controller?.icons ?? []).map(icon => icon.condition))
                 choice: policies.indexOf(modelData.visibility)
                 onChosen: (index, reason) => {
-                    // The change can make this row again.
+                    // The focus shows a ring after a choice with a key.
                     Qt.callLater(root.focusPolicy, key, 0, reason);
                     root.controller.setVisibility(key, policies[index]);
                 }

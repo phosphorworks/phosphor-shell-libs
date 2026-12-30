@@ -188,15 +188,18 @@ FocusScope {
             columns: root.columns
             visible: root.overflowItems.length > 0
 
-            Repeater {
+            KeyedRepeater {
                 id: tiles
 
-                model: root._cells
+                entries: root._cells
+                keyOf: entry => entry.instanceKey
+                fallback: empty
 
                 TrayTile {
                     id: tile
 
-                    required property var modelData
+                    required property string key
+                    readonly property var modelData: tiles.entryOf(key)
 
                     width: grid.cell
                     entry: modelData

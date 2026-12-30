@@ -247,15 +247,16 @@ FocusScope {
                 event.accepted = true;
             }
 
-            Repeater {
+            KeyedRepeater {
                 id: rows
 
-                model: StatusGlyphs.chipIcons(root.controller, root.bell).overflow
+                entries: StatusGlyphs.chipIcons(root.controller, root.bell).overflow
 
                 PanelRow {
                     id: indicator
 
-                    required property var modelData
+                    required property string key
+                    readonly property var modelData: rows.entryOf(key)
 
                     objectName: "statusOverflow-" + modelData.id
                     icon: StatusGlyphs.glyph(modelData)

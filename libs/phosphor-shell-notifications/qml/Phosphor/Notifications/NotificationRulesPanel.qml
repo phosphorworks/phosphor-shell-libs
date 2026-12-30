@@ -6,6 +6,7 @@ import QtQuick.Controls
 import QtQuick.Templates as T
 import Phosphor.Design as Design
 import Phosphor.Style as Style
+import Phosphor.Widgets
 
 // Per-app notification rules editor. Opens as a sub-view inside
 // NotificationCenter, or embeds in a settings page with `canGoBack: false`.
@@ -36,7 +37,6 @@ FocusScope {
 
     property int _modelRev: 0
     property int _historyRev: 0
-    property list<string> _visibleKeys: []
 
     readonly property real _pad: Design.Metrics.pad
     readonly property real _topPad: Design.Metrics.space8
@@ -156,26 +156,6 @@ FocusScope {
         return null;
     }
 
-    function _syncVisibleKeys(): void {
-        const list = _filteredRules;
-        const next = [];
-        for (let i = 0; i < list.length; ++i)
-            next.push(_ruleKey(list[i]));
-        if (next.length === _visibleKeys.length) {
-            let same = true;
-            for (let i = 0; i < next.length; ++i) {
-                if (next[i] !== _visibleKeys[i]) {
-                    same = false;
-                    break;
-                }
-            }
-            if (same)
-                return;
-        }
-        _visibleKeys = next;
-    }
-
-    on_FilteredRulesChanged: _syncVisibleKeys()
     on_ActiveRulesChanged: {
         if ((_activeRules || []).length === 0 && filterQuery !== "")
             filterQuery = "";
@@ -185,10 +165,13 @@ FocusScope {
     onModeChanged: {
         if (mode !== "add") {
             addQuery = "";
+            // A control of the hidden view would keep the focus and its keys.
+            const focused = root.activeFocus ? root.Window.activeFocusItem : null;
+            if (focused && focused !== root)
+                focused.focus = false;
             root.forceActiveFocus();
         }
     }
-    Component.onCompleted: _syncVisibleKeys()
 
     function _toneColor(name: string): color {
         const c = Design.Theme[name];
@@ -424,18 +407,20 @@ FocusScope {
                     placeholderText: qsTr("Filter apps")
                 }
 
-                Repeater {
+                KeyedRepeater {
                     id: rulesRepeater
 
                     objectName: "rulesRepeater"
-                    model: root._visibleKeys
+                    entries: root._filteredRules
+                    keyOf: root._ruleKey
 
                     Rectangle {
                         id: card
 
-                        required property string modelData
-                        readonly property string ruleKey: modelData
-                        readonly property var ruleData: root._ruleByKey(ruleKey)
+                        required property string key
+                        readonly property var ruleData: rulesRepeater.entryOf(key)
+                        readonly property string ruleKey: root._ruleKey(ruleData)
+                        readonly property Item control: rowButton
                         readonly property bool suppressed: ruleData ? ruleData.suppress === true : false
                         readonly property int timeoutMs: ruleData && ruleData.timeout !== undefined ? Number(ruleData.timeout) : -1
                         readonly property string appLabel: ruleData ? String(ruleData.app || ruleData.appName || ruleKey) : ruleKey
@@ -898,17 +883,19 @@ FocusScope {
                     spacing: Design.Metrics.space2
                     visible: root._availableRecent.length > 0
 
-                    Repeater {
+                    KeyedRepeater {
                         id: recentRepeater
 
                         objectName: "recentAppsRepeater"
-                        model: root._availableRecent
+                        entries: root._availableRecent
+                        keyOf: app => root._normKey(app.appId || app.app)
 
                         T.AbstractButton {
                             id: candidateRow
                             Keys.forwardTo: Design.HeldKeys
 
-                            required property var modelData
+                            required property string key
+                            readonly property var modelData: recentRepeater.entryOf(key)
                             readonly property string appLabel: modelData ? String(modelData.app || modelData.appName || modelData.appId || "") : ""
                             readonly property string iconName: modelData ? String(modelData.icon || "bell") : "bell"
                             readonly property color toneColor: root._toneColor(modelData ? String(modelData.tone || "blue") : "blue")

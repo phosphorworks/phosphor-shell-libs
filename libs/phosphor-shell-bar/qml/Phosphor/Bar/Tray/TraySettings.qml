@@ -3,6 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Theme
+import Phosphor.Widgets
 
 // The settings of the tray: which apps show in the bar, and in which order.
 QuickDetailFrame {
@@ -14,7 +15,7 @@ QuickDetailFrame {
 
     readonly property var filtered: TrayModel.items.filter(entry => TrayModel.title(entry).toLocaleLowerCase().includes(search.text.trim().toLocaleLowerCase()))
 
-    // A choice or a move makes the rows again. The same app keeps the focus.
+    // Gives the focus to the row of an app after a choice or a move.
     // `direction` is 0 for the choice, or the step that the user made.
     function focusApp(key: string, direction: int, reason: int): void {
         for (let i = 0; i < rows.count; ++i) {
@@ -109,20 +110,20 @@ QuickDetailFrame {
     Column {
         width: parent.width
 
-        Repeater {
+        KeyedRepeater {
             id: rows
 
-            model: root.filtered
+            entries: root.filtered
+            // Two apps can have the same one, and the key of the second row then has an end of its own.
+            keyOf: entry => entry.preferenceKey
 
             ArrangeRow {
                 id: row
 
-                required property var modelData
-                required property int index
+                readonly property var modelData: rows.entryOf(key)
                 readonly property int position: TrayModel.items.findIndex(entry => entry.instanceKey === modelData.instanceKey)
                 readonly property var policies: ["pinned", "auto", "overflow", "hidden"]
 
-                key: modelData.preferenceKey
                 group: "phosphor-tray-app"
                 prefix: "tray"
                 title: TrayModel.title(modelData)
@@ -131,16 +132,20 @@ QuickDetailFrame {
                 choices: [qsTr("In the bar"), qsTr("Automatic"), qsTr("In overflow"), qsTr("Hidden")]
                 choice: policies.indexOf(modelData.visibility)
                 onChosen: (index, reason) => {
-                    // The change makes this row again.
+                    // The focus shows a ring after a choice with a key.
                     Qt.callLater(root.focusApp, key, 0, reason);
-                    TrayModel.setVisibility(key, policies[index]);
+                    TrayModel.setVisibility(modelData.preferenceKey, policies[index]);
                 }
                 onStepped: (direction, reason) => {
-                    // The change makes this row again.
+                    // At the end of the list, the button is not enabled.
                     Qt.callLater(root.focusApp, key, direction, reason);
-                    TrayModel.step(key, direction);
+                    TrayModel.step(modelData.preferenceKey, direction);
                 }
-                onDropped: source => TrayModel.move(source, key)
+                onDropped: source => {
+                    const app = rows.entryOf(source);
+                    if (app)
+                        TrayModel.move(app.preferenceKey, modelData.preferenceKey);
+                }
 
                 TrayIcon {
                     anchors.fill: parent

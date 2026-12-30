@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 // Overflow panel listing apps hidden behind AppStrip's "more" button with the
 // same icons and running/focused/attention states.
@@ -27,14 +28,19 @@ Item {
         padding: Design.Metrics.space10
         spacing: Design.Metrics.space4
 
-        Repeater {
-            model: root.hiddenApps
+        KeyedRepeater {
+            id: apps
+
+            entries: root.hiddenApps
+            // An app can have an entry for each of its windows.
+            keyOf: app => JSON.stringify([app.id || app.appId, app.windowId])
 
             T.AbstractButton {
                 id: rowBtn
                 Keys.forwardTo: Design.HeldKeys
 
-                required property var modelData
+                required property string key
+                readonly property var modelData: apps.entryOf(key)
 
                 readonly property string appId: String(modelData.id || modelData.appId || "")
                 readonly property bool running: modelData.running === true

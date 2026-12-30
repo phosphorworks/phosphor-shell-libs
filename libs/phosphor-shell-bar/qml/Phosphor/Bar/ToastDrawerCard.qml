@@ -123,12 +123,17 @@ Item {
                         onClicked: root.fullMessageRequested(root._id)
                     }
 
-                    Repeater {
-                        model: root._actions
+                    KeyedRepeater {
+                        id: buttons
+
+                        entries: root._actions
+                        keyOf: action => action.key
+                        subjectOf: () => root.notification?.id
 
                         Design.PushButton {
-                            required property var modelData
+                            required property string key
                             required property int index
+                            readonly property var modelData: buttons.entryOf(key)
 
                             objectName: "toastAction-" + modelData.key
                             width: Math.min(implicitWidth, actions.width)

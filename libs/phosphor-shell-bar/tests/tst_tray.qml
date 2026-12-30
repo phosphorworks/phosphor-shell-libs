@@ -661,10 +661,9 @@ Item {
             later.forceActiveFocus();
             keyClick(Qt.Key_Space);
             tryVerify(() => order()[1] === key, busTimeout, "the app moved one place");
-            tryVerify(() => {
-                const again = findChild(panel, "trayLater-" + key);
-                return again !== null && again !== later && again.activeFocus;
-            }, busTimeout, "the next press moves it again");
+            wait(0);
+            compare(findChild(panel, "trayLater-" + key), later);
+            verify(later.activeFocus, "the next press moves it again");
             const beforeLast = order()[order().length - 2];
             control(panel, "trayLater-" + beforeLast).forceActiveFocus();
             keyClick(Qt.Key_Space);
@@ -677,6 +676,72 @@ Item {
             seed("empty", 0);
             tryCompare(panel, "overflowItems", [], busTimeout);
             compare(panel.shownItems.length, 0);
+        }
+
+        // An app that needs the user changes its entry, so the list of the apps is a new one.
+        function test_aNewStateOfAnAppLeavesTheFocus_data() {
+            return [
+                {
+                    tag: "in the panel",
+                    settings: false
+                },
+                {
+                    tag: "in the settings",
+                    settings: true
+                }
+            ];
+        }
+        function test_aNewStateOfAnAppLeavesTheFocus(data) {
+            const panel = panelFor();
+            if (data.settings)
+                panel.showSettings(true);
+            const focused = control(panel, (data.settings ? "trayVisibility-" : "trayApp-") + key("steam"));
+            // The panel gives the focus to its first control in a later step.
+            wait(0);
+            focused.forceActiveFocus(Qt.TabFocusReason);
+            verify(focused.activeFocus);
+            for (const id of ["steam", "nextcloud"]) {
+                verify(!!trayFixture.call("SetStatus", [id, "NeedsAttention"]));
+                tryVerify(() => entry(id).attention, busTimeout);
+                wait(0);
+                verify(focused.activeFocus, "a new state of " + id);
+            }
+            verify(!!trayFixture.call("Remove", ["discord"]));
+            tryVerify(() => !entry("discord"), busTimeout);
+            wait(0);
+            verify(focused.activeFocus, "a different app goes away");
+            const keys = TrayModel.items.map(item => item.preferenceKey);
+            const next = keys[keys.indexOf(key("steam")) + 1] ?? keys[keys.length - 2];
+            verify(!!trayFixture.call("Remove", ["steam"]));
+            tryVerify(() => !entry("steam"), busTimeout);
+            wait(0);
+            const after = control(panel, (data.settings ? "trayVisibility-" : "trayApp-") + next);
+            verify(after.activeFocus, "the next app has the focus");
+            if (!data.settings) {
+                seed("empty", 0);
+                tryVerify(() => control(panel, "trayEmpty").activeFocus, busTimeout, "no app is left");
+            }
+        }
+
+        function test_aNewStateOfAnAppLeavesTheFocusInTheBar() {
+            for (const id of ["steam", "discord"])
+                TrayModel.setVisibility(entry(id).preferenceKey, "pinned");
+            tryVerify(() => TrayModel.barItems.length === 2, busTimeout);
+            const tray = createTemporaryObject(trayWidgetComponent, root, {
+                maximumWidth: 400
+            });
+            tryVerify(() => tray.shownItems.length === 2, busTimeout);
+            const button = title => FocusChecks.itemsUnder(tray, node => typeof node.clicked === "function" && node.Accessible.name === title)[0];
+            const focused = button("Steam");
+            focused.forceActiveFocus(Qt.TabFocusReason);
+            verify(focused.activeFocus);
+            verify(!!trayFixture.call("SetStatus", ["discord", "NeedsAttention"]));
+            tryVerify(() => entry("discord").attention, busTimeout);
+            wait(0);
+            verify(focused.activeFocus);
+            verify(!!trayFixture.call("Remove", ["steam"]));
+            tryVerify(() => tray.shownItems.length === 1, busTimeout);
+            verify(button("Discord").activeFocus, "the next app has the focus");
         }
 
         function test_checkboxDispatchUpdatesTheOpenMenu() {

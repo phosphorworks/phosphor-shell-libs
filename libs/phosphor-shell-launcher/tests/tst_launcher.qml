@@ -18,6 +18,7 @@ import QtTest
 import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Launcher
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 import "../../../tests/qml/TextMenuChecks.js" as TextMenuChecks
 
 TestCase {
@@ -1244,6 +1245,23 @@ TestCase {
         waitForRendering(entry);
         mouseClick(entry);
         verify(!menu.shown);
+    }
+    function test_aNewListLeavesTheFocusOnAPinnedApp() {
+        const s = menuScene(true);
+        const app = name => ({
+                    "id": name,
+                    "name": name,
+                    "iconName": "edit"
+                });
+        s.catalog.pinnedApplications = ["Editor", "Mail", "Web"].map(app);
+        const tile = name => FocusChecks.itemsUnder(s.launcher, node => typeof node.clicked === "function" && node.Accessible.name === name && node.modelData?.id === name)[0];
+        const focused = tile("Mail");
+        verify(focused);
+        focused.forceActiveFocus(Qt.TabFocusReason);
+        s.catalog.pinnedApplications = ["Files", "Editor", "Mail", "Web"].map(app);
+        verify(focused.activeFocus);
+        s.catalog.pinnedApplications = ["Files", "Editor", "Web"].map(app);
+        verify(tile("Web").activeFocus);
     }
     function test_theMenuOfAResultPinsTheApp() {
         const s = menuScene(false);
