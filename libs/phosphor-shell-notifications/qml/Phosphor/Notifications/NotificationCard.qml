@@ -349,22 +349,26 @@ FocusScope {
                     font.pixelSize: Design.Metrics.textBody
                     Accessible.name: label
                     // A button with the focus of the keyboard can get a press of the pointer.
-                    property bool byKey: false
-                    // The platform sets the keys that press a button. The click comes after this signal.
-                    Keys.onReleased: event => {
-                        byKey = down;
-                        Qt.callLater(_forgetKey);
-                        event.accepted = false;
+                    // The button does not tell which key pressed it, so this looks at the pointer.
+                    property bool byPointer: false
+                    PointHandler {
+                        id: pointer
+                        onActiveChanged: {
+                            if (active)
+                                byPointer = true;
+                            else
+                                Qt.callLater(_forgetPointer);
+                        }
                     }
-                    // The button is also down while the pointer holds it, and the click of the pointer comes later.
-                    function _forgetKey(): void {
-                        byKey = false;
+                    // The click of the pointer comes after the handler sees the release.
+                    function _forgetPointer(): void {
+                        byPointer = pointer.active;
                     }
                     onClicked: {
                         if (modelData.key === "inline-reply") {
                             root.replying = !root.replying;
                             if (root.replying)
-                                replyInput.forceActiveFocus(byKey ? Qt.TabFocusReason : Qt.OtherFocusReason);
+                                replyInput.forceActiveFocus(byPointer ? Qt.OtherFocusReason : Qt.TabFocusReason);
                         } else if (root.backend) {
                             root.backend.activate(root.notification.id, modelData.key, root.Window.window);
                         }

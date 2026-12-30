@@ -299,7 +299,32 @@ TestCase {
         return center;
     }
 
-    function test_the_list_follows_the_keyboard_into_the_reply() {
+    function test_the_list_follows_the_keyboard_into_the_reply_data() {
+        return [
+            {
+                "tag": "Space",
+                "key": Qt.Key_Space
+            },
+            {
+                "tag": "Return",
+                "key": Qt.Key_Return
+            }
+        ];
+    }
+
+    Component {
+        id: plainButton
+        Design.PushButton {}
+    }
+
+    function test_the_list_follows_the_keyboard_into_the_reply(data) {
+        const plain = createTemporaryObject(plainButton, testCase);
+        let clicks = 0;
+        plain.clicked.connect(() => ++clicks);
+        plain.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(data.key);
+        if (clicks === 0)
+            skip("this version of Phosphor.Design does not press a button with this key");
         const list = findChild(replyCenter(), "notificationHistory");
         const last = list.itemAtIndex(11);
         findChild(last, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
@@ -307,7 +332,7 @@ TestCase {
         const button = findChild(last, "notificationReplyAction");
         tryVerify(() => button.visible);
         button.forceActiveFocus(Qt.TabFocusReason);
-        keyClick(Qt.Key_Space);
+        keyClick(data.key);
         const field = findChild(last, "notificationReply");
         tryVerify(() => field.activeFocus && field.height > 0);
         verify(waitForRendering(list));
@@ -365,7 +390,7 @@ TestCase {
     function test_a_press_on_a_focused_reply_button_keeps_the_place_data() {
         return [
             {
-                "tag": "after Return",
+                "tag": "after a key",
                 "held": false
             },
             {
@@ -385,10 +410,7 @@ TestCase {
         button.forceActiveFocus(Qt.TabFocusReason);
         verify(waitForRendering(list));
         const y = button.mapToItem(list, 0, 0).y;
-        // On most platforms, Return does not press a button.
-        keyClick(Qt.Key_Return);
-        if (findChild(last, "notificationReply").activeFocus)
-            skip("Return presses a button on this platform");
+        keyClick(Qt.Key_Shift);
         if (data.held) {
             keyPress(Qt.Key_Shift);
             mousePress(button);
@@ -403,6 +425,14 @@ TestCase {
         verify(waitForRendering(list));
         compare(field.focusReason, Qt.OtherFocusReason);
         compare(button.mapToItem(list, 0, 0).y, y);
+
+        // The next press with a key is a key again.
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => !field.activeFocus);
+        button.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        tryVerify(() => field.activeFocus);
+        compare(field.focusReason, Qt.TabFocusReason);
     }
 
     // The list does not move under a press, or the button would miss its click.
