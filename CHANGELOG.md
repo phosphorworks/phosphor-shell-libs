@@ -56,7 +56,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   be pasted again. The app reads and writes the clipboard. The result of `rename()` and of its undo now has `oldNames`,
   as the one of `renameAll()`. (phosphorworks/workspace#287)
 - phosphor-service-files: an action goes on when the disk did a rename and reported an error, such as when it lost the
-  answer of its server. (phosphorworks/workspace#287)
+  answer of its server. When the disk then refuses each look, `reason` tells the name that the entry can have, also
+  after `renameAll()`. (phosphorworks/workspace#287)
 - phosphor-service-files: `canBeInTrash` tells after a move to the trash and after the undo of a copy or of a new text
   file that the disk failed, and that the entry can be in the trash. `isInTrash` tells after the undo of a move to the
   trash that an entry is still there. (phosphorworks/workspace#287)
