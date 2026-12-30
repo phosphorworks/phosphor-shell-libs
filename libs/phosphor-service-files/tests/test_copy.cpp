@@ -608,9 +608,9 @@ private Q_SLOTS:
         QVERIFY(put(from("a"), "text"));
         const QByteArray path = from("a");
         FileCalls::setHook([=, isDone = false, looks = 0](const Call& call) mutable {
-            // The count looks at the name, then the copy. No third call uses it.
+            // The count opens the name, then the transfer, and then the copy. No other call uses it.
             looks += call.function == "openat" && call.from == "a" ? 1 : 0;
-            if (!isDone && call.function == "openat" && (looks == 3 || call.from.startsWith("/proc/self/fd/"))) {
+            if (!isDone && call.function == "openat" && (looks == 4 || call.from.startsWith("/proc/self/fd/"))) {
                 isDone = true;
                 ::unlink(path.constData());
                 ::mkfifo(path.constData(), 0600);

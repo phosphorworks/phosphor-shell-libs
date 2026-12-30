@@ -40,8 +40,11 @@ struct CopyTarget
     const QByteArray& path;
 };
 
-/// The fault is `TargetMoved` when the path does not lead to the open folder.
+/// The fault is `TargetMoved` when the path does not lead to the open folder, and
+/// `PlaceUnknown` when it cannot be read.
 [[nodiscard]] std::expected<void, CopyFault> checkPlace(const CopyTarget& target);
+/// Where the target folder is now, for a failure that left something in it.
+[[nodiscard]] TargetFolder placeOf(const CopyTarget& target);
 
 /// An entry that a copy made. Its undo moves it to the trash.
 struct CopiedEntry
@@ -108,6 +111,8 @@ public:
     [[nodiscard]] bool hasRead(const TreeRecord& record) const;
     /// The id of the entry that the copy had open as its source. Empty before `make()`.
     [[nodiscard]] NodeId readId() const;
+    /// The complete copy with its hidden name.
+    [[nodiscard]] CopiedEntry hiddenEntry() const;
     /// The hidden names that a copy has when the caller lets it stay.
     [[nodiscard]] QByteArrayList hiddenNames() const;
     /// Removes only what this copy made. What another program put into the hidden

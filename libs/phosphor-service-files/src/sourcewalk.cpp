@@ -97,8 +97,9 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     if (isSpecial && m_specials == Specials::Refuse) {
         return fault(CopyFault::Kind::SpecialFile);
     }
+    const NodeId holder = m_levels.empty() ? NodeId{} : m_levels.back().node.id;
     if (!S_ISDIR(node->mode)) {
-        return Item{Step::Entry, name, *node, std::move(found)};
+        return Item{Step::Entry, name, *node, std::move(found), holder};
     }
     // The same folder has the same id through each link and each mount.
     if (m_forbidden && node->id == *m_forbidden) {
@@ -115,7 +116,7 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     if (!listing) {
         return fault(CopyFault::Kind::Source, errno);
     }
-    Level level{name, *node, m_levels.empty() ? NodeId{} : m_levels.back().node.id, {}};
+    Level level{name, *node, holder, {}};
     while (const char* const item = nextName(listing)) {
         level.names.append(item);
     }
@@ -124,7 +125,7 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     }
     m_levels.push_back(std::move(level));
     m_folder = std::move(folder);
-    return Item{Step::Enter, name, *node};
+    return Item{Step::Enter, name, *node, Descriptor(), holder};
 }
 
 std::expected<SourceWalk::Item, CopyFault> SourceWalk::leave()
@@ -132,7 +133,7 @@ std::expected<SourceWalk::Item, CopyFault> SourceWalk::leave()
     const Level level = std::move(m_levels.back());
     m_levels.pop_back();
     if (m_levels.empty()) {
-        return Item{Step::Leave, level.name, level.node, std::exchange(m_folder, Descriptor())};
+        return Item{Step::Leave, level.name, level.node, std::exchange(m_folder, Descriptor()), level.parent};
     }
     // ".." is the folder that holds this one now. When another program moved
     // this folder, that is a folder with other files.
@@ -144,7 +145,7 @@ std::expected<SourceWalk::Item, CopyFault> SourceWalk::leave()
     if (node->id != level.parent) {
         return std::unexpected(CopyFault{CopyFault::Kind::Changed, 0, pathOf(level.name)});
     }
-    return Item{Step::Leave, level.name, level.node, std::exchange(m_folder, std::move(above))};
+    return Item{Step::Leave, level.name, level.node, std::exchange(m_folder, std::move(above)), level.parent};
 }
 
 } // namespace PhosphorServiceFiles

@@ -72,10 +72,12 @@ bool removeFolder(int folder, const QByteArray& name, const Node& node)
 bool isDeleted(const Descriptor& entry, const Node& before)
 {
     const auto now = entry.isValid() ? nodeOf(entry.get()) : std::unexpected(EBADF);
-    if (!now || now->id != before.id) {
+    // Some disks have no count of the links of a folder, and it is always 0 there.
+    if (!now || before.links == 0) {
         return false;
     }
-    return S_ISDIR(before.mode) ? now->links == 0 : now->links < before.links;
+    // Another name of a file can be the one that went.
+    return (S_ISDIR(before.mode) ? now->links == 0 : now->links < before.links) && !hasPlace(entry, now->id);
 }
 
 /// False too when a part cannot be read.
@@ -98,12 +100,14 @@ bool isAllRecorded(const Descriptor& parent, const QByteArray& name, const TreeR
 
 } // namespace
 
-void TreeRecord::add(const Node& node)
+void TreeRecord::add(const SourceWalk::Item& item)
 {
+    const Node& node = item.node;
     if (m_entries.empty()) {
         m_top = node.id;
     }
-    m_entries.push_back({node.id, node.mode, node.size, node.modified, node.changed, node.links});
+    m_entries.push_back(
+        {node.id, node.mode, node.size, node.modified, node.changed, node.links, item.parent, item.name});
 }
 
 void TreeRecord::close()
@@ -222,7 +226,7 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
         if (isHeld(folders.back(), item->node)) {
             return refuse(EPERM);
         }
-        record.add(item->node);
+        record.add(*item);
         if (item->step == SourceWalk::Step::Enter) {
             if (const int error = removalError(walk.folder())) {
                 return refuse(error);
@@ -296,9 +300,12 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const O
         const auto left = nodeAt(parent.get(), name);
         const bool isFree = !left && left.error() == ENOENT;
         removal.isGone = isFree && top && isDeleted(entry.file, *top);
-        removal.isElsewhere = isFree && !removal.isGone;
+        // After a read error of the name, it can be there.
+        const bool hasAny = left || (top && hasPlace(entry.file, top->id));
+        removal.isElsewhere = isFree && !removal.isGone && hasAny;
+        removal.isLost = !removal.isGone && !hasAny;
     }
-    if (!removal.isGone && !removal.isElsewhere && !shouldStop()) {
+    if (!removal.isGone && !removal.isElsewhere && !removal.isLost && !shouldStop()) {
         removal.isRestKnown = isAllRecorded(parent, removal.leftAt.isEmpty() ? name : removal.leftAt, known);
     }
     return removal;

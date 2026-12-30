@@ -138,8 +138,11 @@ class MoveEndsTest : public QObject
         m_actions = std::make_unique<Session>();
     }
 
-    /// `original` and `made` are the folders that hold "top".
-    static QByteArray findLie(const FileActionResult& result, const QByteArray& original, const QByteArray& made)
+    /// `original` and `made` are the folders that hold "top". With `isBlind`, each later call of
+    /// the disk fails, so the library cannot know that the original is there. Then it must not
+    /// promise the original or a complete new one.
+    static QByteArray findLie(const FileActionResult& result, const QByteArray& original, const QByteArray& made,
+                              bool isBlind = false)
     {
         const bool isOriginal = exists(original + "/top");
         const bool isWhole = isTop(original + "/top");
@@ -178,7 +181,8 @@ class MoveEndsTest : public QObject
         case FileOutcome::OriginalPartial:
             return isOriginal && !isWhole && isMade ? "" : "a part stays";
         case FileOutcome::OriginalGone:
-            return !isOriginal && isMade ? "" : "the original is gone";
+            return isBlind ? (failure.isNewComplete ? "the new one is complete" : "")
+                           : (!isOriginal && isMade ? "" : "the original is gone");
         case FileOutcome::NewPartial:
             break;
         }
@@ -265,7 +269,9 @@ private Q_SLOTS:
             id = isUndo ? (*m_actions)->undo() : (*m_actions)->moveHere(pathsOf({"top"}));
             const FileActionResult result = waitFast(id);
             FileCalls::setHook({});
-            const QByteArray lie = isUndo ? findLie(result, desktop(), from()) : findLie(result, from(), desktop());
+            const bool isBlind = event == "faults from here on";
+            const QByteArray lie =
+                isUndo ? findLie(result, desktop(), from(), isBlind) : findLie(result, from(), desktop(), isBlind);
             QVERIFY2(lie.isEmpty(),
                      qPrintable(QString::fromUtf8(lie) + QLatin1String(" | ") + result.reason
                                 + QLatin1String(" | call ") + QString::number(moments) + QLatin1String(": ")
@@ -410,21 +416,33 @@ private Q_SLOTS:
         QVERIFY(isTop(from("top")));
     }
 
-    /// Another program takes the source away after the copy.
+    void sourceThatIsTakenAwayIsNotThere_data()
+    {
+        QTest::addColumn<bool>("isDeleted");
+        QTest::newRow("moved") << false;
+        QTest::newRow("deleted") << true;
+    }
+
+    /// Another program takes the source away after the copy, or deletes it.
     void sourceThatIsTakenAwayIsNotThere()
     {
-        QVERIFY(putTop());
-        FileCalls::setHook([](const Call& call) {
+        QFETCH(bool, isDeleted);
+        QVERIFY(putTop() && putFolder(from("taken")));
+        FileCalls::setHook([=](const Call& call) {
             if (call.function == "fsync" && call.folder == desktop()) {
-                ::rename(from("top").constData(), QByteArray(root() + "/taken").constData());
+                ::rename(from("top").constData(), from("taken/top").constData());
+                if (isDeleted) {
+                    clear(from("taken/top"));
+                }
             }
             return 0;
         });
         const FileActionResult result = move({"top"});
-        clear(root() + "/taken");
+        const QByteArray lie = findLie(result, isDeleted ? from() : from("taken"), desktop());
+        clear(from("taken"));
         ENDS(result, SourceKept);
-        QCOMPARE(findLie(result, from(), desktop()), QByteArray());
-        QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(lie, QByteArray());
+        QCOMPARE(result.failures[0].outcome, isDeleted ? FileOutcome::OriginalGone : FileOutcome::BothStay);
     }
 
     void copyThatIsTakenAwayIsNotThere()

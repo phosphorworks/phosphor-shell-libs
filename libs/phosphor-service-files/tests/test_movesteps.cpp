@@ -744,6 +744,61 @@ private Q_SLOTS:
         QCOMPARE(looksAfterTheFirst, 2);
     }
 
+    /// The clock stands still for the first entry. It goes on before the record of the second
+    /// one, or that one is on another disk. So the second one gets a wait of its own.
+    void clockThatStoodStillIsAskedAgain_data()
+    {
+        QTest::addColumn<bool>("isOtherDisk");
+        QTest::newRow("it goes on") << false;
+        QTest::newRow("another disk") << true;
+    }
+    void clockThatStoodStillIsAskedAgain()
+    {
+        QFETCH(bool, isOtherDisk);
+        QVERIFY(putFolder(from("1")) && putFolder(from("2")));
+        FileCalls::setDisks({{from("1"), 77}, {from("2"), isOtherDisk ? 78U : 77U}});
+        m_clock.start(1, false);
+        QVERIFY(put(from("1/a"), "a") && put(from("2/b"), "b"));
+        int looks = 0;
+        FileCalls::setHook([&, isDone = false](const Call& call) mutable {
+            if (!isDone && call.function == "fsync" && call.folder == desktop()) {
+                isDone = true;
+                if (!isOtherDisk) {
+                    m_clock.tick();
+                    put(from("2/b"), "b");
+                }
+            }
+            if (call.function == "openat" && isHidden(call.to) && call.folder == from("2") && ++looks == 2) {
+                m_clock.tick();
+            }
+            return 0;
+        });
+        const FileActionResult result = move({"1/a", "2/b"});
+        ENDS(result, SourceKept);
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(names(from("1")), List{"a"});
+        QCOMPARE(names(from("2")), List());
+    }
+
+    /// The clock goes on with each look, but it never comes to the time of the source.
+    void slowClockKeepsTheSource()
+    {
+        QVERIFY(put(from("a"), "text"));
+        const qint64 start = ::time(nullptr);
+        FileCalls::setStat([=, looks = 0U](const QByteArray& path, struct statx& info) mutable {
+            if (path == from("a")) {
+                info.stx_mtime = info.stx_ctime = {start + 1, 0, 0};
+            } else if (isHidden(path.sliced(path.lastIndexOf('/') + 1)) && path.startsWith(from())) {
+                info.stx_mtime = info.stx_ctime = {start, ++looks, 0};
+            }
+        });
+        QElapsedTimer timer;
+        timer.start();
+        ENDS(move({"a"}), SourceKept);
+        QVERIFY(timer.elapsed() < 20000);
+        QCOMPARE(names(from()), List{"a"});
+    }
+
     /// The time of its content is far in the future, and the folder has more hard links
     /// than one. That does not count for a folder.
     void folderWithATimeInTheFuture()

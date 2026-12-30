@@ -123,6 +123,7 @@ private Q_SLOTS:
             return;
         }
         QCOMPARE(failure.outcome, FileOutcome::OriginalGone);
+        QCOMPARE(failure.isNewComplete, isMove);
         QCOMPARE(failure.hiddenNames, names(from("other/Work")));
         QCOMPARE(failure.hiddenNames.size(), 1);
         QCOMPARE(content(from("other/Work/") + failure.hiddenNames[0]), QByteArray("text"));
@@ -201,17 +202,19 @@ private Q_SLOTS:
             return 0;
         });
         const FileActionResult result = transfer(true, {"a"}, from("Work"));
-        ENDS(result, SourceKept);
+        const bool isDeleted = how == "deleted";
+        const FileActionError expected =
+            isDeleted && isGone ? FileActionError::SourceMissing : FileActionError::SourceKept;
+        QVERIFY2(result.error == expected, qPrintable(result.reason));
         QCOMPARE(result.failures.size(), 1);
         const FileActionFailure& failure = result.failures[0];
-        const bool isDeleted = how == "deleted";
         QCOMPARE(failure.targetFolder, isDeleted ? TargetFolder::Deleted : TargetFolder::Moved);
         QCOMPARE(failure.newName, QByteArray(isDeleted ? "" : "a"));
         QCOMPARE(result.fileNames, isDeleted ? List() : List{"a"});
         QCOMPARE(failure.outcome,
-                 isDeleted    ? FileOutcome::Unchanged
-                     : isGone ? FileOutcome::OriginalGone
-                              : FileOutcome::BothStay);
+                 isGone          ? FileOutcome::OriginalGone
+                     : isDeleted ? FileOutcome::Unchanged
+                                 : FileOutcome::BothStay);
         QCOMPARE(exists(at("a")), !isGone);
         QVERIFY(isDeleted || content(from("other/Work/a")) == "text");
     }

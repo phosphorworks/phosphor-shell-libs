@@ -39,8 +39,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the copy read another entry than the recorded one, because another program exchanged them during the copy. A file
   with a time in the future goes too, unless the clock of its disk comes to that time.
   `FileActionFailure::outcome`, `isNewComplete`, `hiddenNames` and `newName` tell what is where after a failure, and
-  `targetFolder` tells if the target folder was moved or deleted. An undo moves the entries back. What a `cancel()` of
-  the undo left can be undone again. (phosphorworks/workspace#287)
+  `targetFolder` tells if the target folder was moved or deleted. `writeError` tells that the disk reported an error at
+  the last write of a new one that stays. An undo moves the entries back. What a `cancel()` of the undo left can be
+  undone again. (phosphorworks/workspace#287)
 - phosphor-service-files: `rename()`, `moveToTrash()` and `moveTo()` take the id of each file beside its name (role
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.

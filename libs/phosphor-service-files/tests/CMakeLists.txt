@@ -95,6 +95,9 @@ target_link_libraries(test_phosphorservicefiles_moveread PRIVATE ${CMAKE_DL_LIBS
 _phosphorservicefiles_test(test_phosphorservicefiles_movesteps
     test_movesteps.cpp stepclock.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_movesteps PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_moveresults
+    test_moveresults.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_moveresults PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_targetfolder
     test_targetfolder.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_targetfolder PRIVATE ${CMAKE_DL_LIBS})

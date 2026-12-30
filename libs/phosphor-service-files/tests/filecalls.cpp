@@ -32,6 +32,7 @@ namespace {
 
 FileCalls::Hook s_hook;
 FileCalls::Stat s_stat;
+std::function<int(const QByteArray&)> s_statError;
 QList<FileCalls::Disk> s_disks;
 /// See setForgets().
 struct Forgets
@@ -261,6 +262,11 @@ QStringList FileCalls::idsIn(const QByteArray& folder, const QByteArrayList& nam
     return ids;
 }
 
+void FileCalls::setStatError(std::function<int(const QByteArray& path)> error)
+{
+    s_statError = std::move(error);
+}
+
 bool FileCalls::isOpen(const QByteArray& path)
 {
     for (const auto& item : std::filesystem::directory_iterator("/proc/self/fd")) {
@@ -299,6 +305,7 @@ void FileCalls::reset()
     s_user.reset();
     s_hook = {};
     s_stat = {};
+    s_statError = {};
     s_forgets.reset();
     s_disks.clear();
     s_ignoresCase = false;
@@ -417,6 +424,14 @@ FAKE statx(int folder, const char* __restrict from, int flags, unsigned int mask
 {
     static auto* const call = real<int(int, const char*, int, unsigned int, struct statx*)>("statx");
     if (from[0] == '\0') {
+        if (s_statError && isFaked()) {
+            t_isInHook = true;
+            const int error = s_statError(pathOf(folder));
+            t_isInHook = false;
+            if (error != 0) {
+                return fail(error);
+            }
+        }
         const int result = call(folder, from, flags, mask, info);
         if (result == 0) {
             change(pathOf(folder), *info);

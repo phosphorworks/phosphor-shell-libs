@@ -5,6 +5,7 @@
 
 #include "clockwait.h"
 #include "folderplace.h"
+#include "moveplaces.h"
 #include "nametext.h"
 #include "sourceremoval.h"
 #include "treerecord.h"
@@ -15,6 +16,7 @@
 #include <optional>
 #include <utility>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 
 namespace PhosphorServiceFiles {
@@ -176,11 +178,14 @@ private:
         }
         Outcome copied = copy(&*before);
         if (copied && copied->problems.empty()) {
-            if (auto kept = removeSource(m_source, *before, m_plan.target, copied->entry,
-                                         m_calls.progress.meter.shouldStop, m_calls.isEnding)) {
-                copied->isNewThere = !kept->newName.isEmpty();
-                copied->problems.push_back(std::move(*kept));
+            auto removed = removeSource(m_source, *before, {m_entry, m_opened}, m_plan.target, copied->entry,
+                                        m_calls.progress.meter.shouldStop, m_calls.isEnding);
+            if (!removed) {
+                copied->isNewThere = !removed.error().newName.isEmpty();
+                copied->problems.push_back(std::move(removed.error()));
                 copied->isFinal = true;
+            } else if (!removed->isEmpty()) {
+                copied->entry.left.append(*std::move(removed));
             }
         }
         return copied;
@@ -189,24 +194,35 @@ private:
     /// `record` is the source of a move, and learns if the copy read just that.
     Outcome copy(SourceRecord* record = nullptr)
     {
+        // Later, it tells if a source with no name is deleted or has another place.
+        m_entry =
+            Descriptor(::openat(m_source.folder.get(), m_source.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+        m_opened = nodeOf(m_entry.get()).value_or(Node{});
+        if (record ? !record->tree.has(m_opened) : m_opened.id != m_plan.incoming.id) {
+            m_entry = Descriptor(); // another program replaced it just now
+        }
         EntryCopy work(m_source, m_plan.newName, m_plan.target, m_calls.progress,
                        m_plan.isMove ? Durability::Synced : Durability::Cached);
         if (const auto made = work.make(); !made) {
-            return endCopy(work, made.error());
+            const CopyFault& fault = made.error();
+            const bool isWrite = fault.kind == Kind::Target;
+            return endCopy(work, fault, record, isWrite ? errorOf(fault.error) : FileActionError::NoError);
         }
         if (record) {
             record->isRead = work.hasRead(record->tree);
             // Another entry can have had the name just for the copy.
             if (!record->isRead && !isGiven(work.readId())) {
-                return endCopy(work, CopyFault{Kind::Changed, 0, m_source.name});
+                return endCopy(work, CopyFault{Kind::Changed, 0, m_source.name}, record);
             }
         }
         auto named = work.takeName(m_plan.firstNumber, m_plan.lastNumber);
-        return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, named.error());
+        return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, named.error(), record);
     }
 
     /// After a fault. A complete copy goes away only when the source is still there.
-    Outcome endCopy(EntryCopy& work, const CopyFault& fault)
+    /// `writeError` is the error of the disk when it did not take the last bytes of the copy.
+    Outcome endCopy(EntryCopy& work, const CopyFault& fault, const SourceRecord* record,
+                    FileActionError writeError = FileActionError::NoError)
     {
         if (!work.isComplete() || work.isSourceAsRead()) {
             return dropCopy(work, failure(fault));
@@ -216,35 +232,73 @@ private:
         if (!named && !work.isComplete()) {
             return dropCopy(work, failure(named.error())); // another program replaced it
         }
-        const auto left = freshNodeAt(m_source.folder.get(), m_source.name);
-        const bool isGone = !left && left.error() == ENOENT;
         TransferFailure result = failure(fault);
+        if (m_plan.isMove) {
+            // The copy can be the only one, so its name goes to the disk too.
+            const auto synced = syncFolder(m_plan.target.folder);
+            writeError = synced || writeError != FileActionError::NoError ? writeError : errorOf(synced.error());
+        }
+        // After the flush, which can take long.
+        const NewEntry made = lookAtNew(m_plan.target, named ? *named : work.hiddenEntry());
+        const bool isOldThere = isOriginalThere(m_source.folder, m_source.name, {m_entry, m_opened});
+        const bool hasAll = record && work.hasRead(record->tree) && writeError == FileActionError::NoError;
+        const MovePlaces places = placesOf(made, isOldThere, hasAll);
+        if (made.isTaken()) {
+            return notThere(std::move(result), places, named ? named->left : work.hiddenNames());
+        }
+        result.problem.writeError = writeError;
+        result.problem.isNewComplete = places.isNewComplete;
         if (named) {
-            const FileOutcome outcome = isGone ? FileOutcome::OriginalGone : FileOutcome::BothStay;
-            result.problem.outcome = outcome;
+            result.problem.outcome = places.outcome;
             result.problem.error = m_plan.isMove ? FileActionError::SourceKept : result.problem.error;
             // The file of the user has its name again, and the copy is of another one.
+            const auto left = freshNodeAt(m_source.folder.get(), m_source.name);
             const bool isBack = left && left->id == m_plan.incoming.id && !isGiven(work.readId());
             result.problem.reason = quotedName(m_source.name)
                 + QLatin1String(isBack ? ": another program put its own file at the name, and that one was copied"
                                        : " is copied, but the old one is gone, changed or cannot be read")
-                + outcomeText(outcome, false);
+                + places.text;
+            if (writeError != FileActionError::NoError) {
+                result.problem.reason += QLatin1String(". The disk did not confirm the new one");
+            }
             result.problem.newName = named->name;
+            result.problem.targetFolder = placeOf(m_plan.target);
             return Transferred{.entry = std::move(*named),
                                .problems = {std::move(result.problem)},
                                .isFinal = m_plan.isMove};
         }
-        if (named.error().kind == Kind::TargetMoved) {
-            result.problem.targetFolder = whereIs(m_plan.target.folder);
+        if (const TargetFolder place = placeAfter(m_plan.target.folder, named.error());
+            place != TargetFolder::AtItsPlace) {
+            result.problem.targetFolder = place;
         }
         // With only a hidden name, there is no new one for the user.
-        result.problem.outcome = isGone ? FileOutcome::OriginalGone : FileOutcome::Unchanged;
+        result.problem.outcome = isOldThere ? FileOutcome::Unchanged : FileOutcome::OriginalGone;
         result.problem.reason +=
-            QLatin1String(isGone ? ". The old one is gone, so the complete copy stays"
-                                 : ". The old one is changed or cannot be read, so the complete copy stays");
+            QLatin1String(isOldThere ? ". The old one is changed or cannot be read, so the complete copy stays"
+                                     : ". The old one is gone or cannot be read, so the complete copy stays");
         for (const QByteArray& name : work.hiddenNames()) {
             tellHidden(result.problem, name);
         }
+        return std::unexpected(std::move(result));
+    }
+
+    /// Another program took the complete copy away. A hidden name can still have it, so this
+    /// removes nothing.
+    [[nodiscard]] Outcome notThere(TransferFailure result, const MovePlaces& places, const QByteArrayList& left) const
+    {
+        result.problem.outcome = places.outcome;
+        if (places.outcome == FileOutcome::OriginalGone) {
+            result.problem.error = FileActionError::SourceMissing;
+        } else if (m_plan.isMove) {
+            result.problem.error = FileActionError::SourceKept;
+        }
+        result.problem.reason =
+            quotedName(m_source.name) + QLatin1String(" is copied, but the copy is not there") + places.text;
+        result.problem.targetFolder = placeOf(m_plan.target);
+        for (const QByteArray& name : left) {
+            tellHidden(result.problem, name);
+        }
+        result.stopsEachCopy = false; // the error is not that of the disk any more
         return std::unexpected(std::move(result));
     }
 
@@ -260,6 +314,9 @@ private:
     const CopySource& m_source;
     const TransferCalls& m_calls;
 
+    /// The source from before the copy.
+    Descriptor m_entry;
+    Node m_opened;
     /// The entry after its rename.
     Node m_node;
     QString m_wrongText;

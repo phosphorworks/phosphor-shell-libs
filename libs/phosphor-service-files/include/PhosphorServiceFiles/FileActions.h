@@ -33,6 +33,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(QByteArrayList hiddenNames MEMBER hiddenNames)
     Q_PROPERTY(QByteArray newName MEMBER newName)
     Q_PROPERTY(PhosphorServiceFiles::TargetFolder targetFolder MEMBER targetFolder)
+    Q_PROPERTY(PhosphorServiceFiles::FileActionError writeError MEMBER writeError)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -47,8 +48,11 @@ public:
     bool isPartial = false;
     /// What is on the disk now.
     FileOutcome outcome = FileOutcome::Unchanged;
-    /// Only for `OriginalPartial`: all that is left of the original is in the new one
-    /// too, as it was at the copy (the same identity, size and time). It is false when
+    /// Only for `OriginalPartial` and `OriginalGone`. For `OriginalGone` after a move or its
+    /// undo: the new one has all that the original had before the copy. It is always false
+    /// after a copy, with a `writeError`, and when the disk does not show the new one. For
+    /// `OriginalPartial`: all that is left of the original is in the new one too, as it was
+    /// at the copy (the same identity, size and time). It is false when
     /// the library cannot know that. It tells nothing about a change of another program
     /// inside a new folder. Two changes of the original in a very short moment are not
     /// seen: a file that comes into a folder after its last read, and a write with
@@ -64,6 +68,10 @@ public:
     QByteArray newName = {};
     /// Only for a copy, a move and the undo of a move.
     TargetFolder targetFolder = TargetFolder::AtItsPlace;
+    /// Only for a copy, a move and the undo of a move: the new one stays, but its disk reported
+    /// this error at the last write. So a part of it can be lost, such as after a power cut.
+    /// `NoError` when there is no such error.
+    FileActionError writeError = FileActionError::NoError;
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };
@@ -260,9 +268,10 @@ public:
     Q_INVOKABLE void answer(quint64 question, PhosphorServiceFiles::FileConflictAnswer answer, bool forAll = false);
     /// Stops a `listTrash()`, an `emptyTrash()` at the next file, a copy, a move or
     /// the undo of a move, also one that waits for an answer. It then ends with
-    /// `Canceled`. What is deleted stays deleted, and an entry with a complete copy
-    /// keeps it. The source of a move then stays too, with `SourceKept`, when its
-    /// removal did not begin. It does nothing for another action.
+    /// `Canceled`, when an entry was still to do. What is deleted stays deleted, and an entry
+    /// with a complete copy keeps it. The source of a move then stays too, with `SourceKept`,
+    /// when its removal did not begin. A move of only this entry ends with `SourceKept`, and
+    /// not with `Canceled`. It does nothing for another action.
     Q_INVOKABLE void cancel(quint64 id);
     /// Takes back the last action that is not undone, also one of a call that
     /// still waits. A copy or a move counts from its `finished()` on. 50 actions can

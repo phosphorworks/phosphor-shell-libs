@@ -67,6 +67,8 @@ void setStat(Stat change);
 /// hook. Call it in the main thread.
 [[nodiscard]] QString idAt(const QByteArray& path);
 [[nodiscard]] QStringList idsIn(const QByteArray& folder, const QByteArrayList& names);
+/// Makes statx() of an open file fail. It gets the path, and gives an `errno` value or 0.
+void setStatError(std::function<int(const QByteArray& path)> error);
 
 /// This process has a descriptor of the file at a path. Another link of the file does
 /// not count.

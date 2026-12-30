@@ -31,6 +31,9 @@ struct CopyFault
         Replaced,
         /// The target folder is not at its path any more, or another one is there.
         TargetMoved,
+        /// The path of the target folder cannot be read, so nobody knows if the folder is
+        /// there. `error` is the `errno` value.
+        PlaceUnknown,
         /// A file with no size that has no end.
         Endless,
         /// The target disk refuses a character of the name, or takes two names
@@ -59,6 +62,9 @@ struct CopyFault
 /// `name` is the entry to copy or to move.
 [[nodiscard]] ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& name,
                                         bool isMove);
+
+/// Where the target folder is after a fault of `checkPlace()`. `AtItsPlace` for each other one.
+[[nodiscard]] TargetFolder placeAfter(const Descriptor& target, const CopyFault& fault);
 
 /// True when each other entry would fail in the same way: the disk is full or
 /// read-only, or the folder is gone or has another place.

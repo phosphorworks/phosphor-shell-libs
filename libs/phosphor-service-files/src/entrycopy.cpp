@@ -220,7 +220,7 @@ public:
                 return now == m_read;
             }
             if (item->step != SourceWalk::Step::Leave) {
-                now.add(item->node);
+                now.add(*item);
             }
         }
     }
@@ -233,6 +233,11 @@ public:
     [[nodiscard]] NodeId readId() const
     {
         return m_read.top();
+    }
+
+    [[nodiscard]] CopiedEntry hiddenEntry() const
+    {
+        return {m_private, m_top, {}, m_hasSureId};
     }
 
     [[nodiscard]] QByteArrayList hiddenNames() const
@@ -282,7 +287,7 @@ private:
                 lookAfterRead(item->file, item->node);
                 done = leaveFolder(item->file);
             } else {
-                m_read.add(item->node);
+                m_read.add(*item);
                 m_path =
                     item->step == SourceWalk::Step::Entry ? m_walk.pathOf(item->name) : m_walk.pathOf({}).chopped(1);
                 m_progress.onEntry(item->name);
@@ -412,10 +417,7 @@ private:
                 return fail(Kind::Changed);
             }
         }
-        if (Done done = finishCopy(source, m_into, level.rights, level.modified); !done) {
-            return done;
-        }
-        if (Done done = sync(m_into); !done) {
+        if (Done done = finishAndSync(source, m_into, level.rights, level.modified); !done) {
             return done;
         }
         m_into = std::move(above);
@@ -453,10 +455,7 @@ private:
             setComplete();
         }
         copyAttributes(source, file);
-        if (Done done = finishCopy(source, file, rights, item.node.modified); !done) {
-            return done;
-        }
-        if (Done done = sync(file); !done) {
+        if (Done done = finishAndSync(source, file, rights, item.node.modified); !done) {
             return done;
         }
         return closeWritten(file);
@@ -489,9 +488,13 @@ private:
         return {};
     }
 
-    [[nodiscard]] Done sync(const Descriptor& written) const
+    /// The content goes to the disk after a fault too, because the copy can be the only one
+    /// then.
+    [[nodiscard]] Done finishAndSync(const Descriptor& source, const Descriptor& written, mode_t rights,
+                                     qint64 modified) const
     {
-        return m_isSynced && ::fsync(written.get()) != 0 ? fail(Kind::Target, errno) : Done();
+        Done done = finishCopy(source, written, rights, modified);
+        return m_isSynced && ::fsync(written.get()) != 0 ? fail(Kind::Target, errno) : done;
     }
 
     /// Finds the call that will give the copy its name, before the long work. The
@@ -668,7 +671,13 @@ std::expected<void, CopyFault> checkPlace(const CopyTarget& target)
         return node->id == target.node.id ? Done() : fail(Kind::TargetMoved);
     }
     const bool isGone = node.error() == ENOENT || node.error() == ENOTDIR || node.error() == ELOOP;
-    return isGone ? fail(Kind::TargetMoved) : fail(Kind::Target, node.error());
+    return isGone ? fail(Kind::TargetMoved) : fail(Kind::PlaceUnknown, node.error());
+}
+
+TargetFolder placeOf(const CopyTarget& target)
+{
+    const auto placed = checkPlace(target);
+    return placed ? TargetFolder::AtItsPlace : placeAfter(target.folder, placed.error());
 }
 
 bool EntryCopy::isComplete() const
@@ -689,6 +698,11 @@ bool EntryCopy::hasRead(const TreeRecord& record) const
 NodeId EntryCopy::readId() const
 {
     return m_work->readId();
+}
+
+CopiedEntry EntryCopy::hiddenEntry() const
+{
+    return m_work->hiddenEntry();
 }
 
 QByteArrayList EntryCopy::hiddenNames() const

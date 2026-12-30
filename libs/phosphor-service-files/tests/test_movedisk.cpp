@@ -433,6 +433,7 @@ private Q_SLOTS:
         const QByteArray source = isUndo ? desktop() : from();
         const QByteArray target = isUndo ? from() : desktop();
         const QByteArray away = root() + "/away";
+        FileCalls::setDisks({{from(), 77}, {isUndo ? away : from(), 77}}); // a folder that moves stays on its disk
         bool isDone = false;
         FileCalls::setHook([&, isNamed = false](const Call& call) mutable {
             isNamed = isNamed || (call.function == "fsync" && call.folder == target);
