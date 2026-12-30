@@ -928,6 +928,45 @@ private Q_SLOTS:
         QCOMPARE(names(from()), List{"a"});
     }
 
+    void clockIsJustBeforeThePhoto_data()
+    {
+        QTest::addColumn<int>("seconds");
+        QTest::newRow("1 s") << 1;
+        QTest::newRow("2 s") << 2;
+    }
+
+    /// The disk has one time, and its clock is one step before the time of the photo at each
+    /// look before the removal. The next step begins directly after the last look, when a
+    /// program that has the file open writes into it. So its text gets the time of the photo.
+    void clockIsJustBeforeThePhoto()
+    {
+        QFETCH(int, seconds);
+        QVERIFY(put(from("a"), "draft 1") && setTime(from("a"), m_later));
+        m_clock.start(seconds, true);
+        bool isNear = false;
+        bool isSaved = false;
+        QByteArray aside;
+        tickAt(0, [&](const Call& call) {
+            if (!isNear && call.function == "fsync" && call.folder == desktop()) {
+                isNear = true;
+                m_clock.set(m_later - seconds);
+            } else if (isRemovalOf(call, "a")) {
+                aside = call.to;
+            } else if (!isSaved && !aside.isEmpty() && call.function == "statx" && call.from == aside) {
+                m_clock.set(m_later);
+                isSaved = put(from(aside), "draft 2");
+            }
+        });
+        const FileActionResult result = move({"a"});
+        QVERIFY(isNear);
+        QVERIFY(!isSaved || hasText("draft 2"));
+        ENDS(result, SourceKept);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::BothStay);
+        QCOMPARE(content(from("a")), QByteArray("draft 1"));
+        QCOMPARE(content(at("a")), QByteArray("draft 1"));
+        QCOMPARE(names(from()), List{"a"});
+    }
+
     /// The clock is far from the time of the photo, so each save shows.
     void saveOfAPhotoOfAnotherTimeZone_data()
     {
