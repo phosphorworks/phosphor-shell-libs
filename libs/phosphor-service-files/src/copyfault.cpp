@@ -50,6 +50,7 @@ ActionProblem targetProblem(const Descriptor& target, int error, const QString& 
     case FileActionError::FolderUnusable:
         problem.reason = QStringLiteral("the target folder is gone");
         problem.folderState = FolderState::Missing;
+        problem.targetFolder = whereIs(target);
         break;
     case FileActionError::InvalidName:
         problem.reason = QLatin1String("the disk cannot take a name as long as that of ") + entry;
