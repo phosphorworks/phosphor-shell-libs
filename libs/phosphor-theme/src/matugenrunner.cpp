@@ -534,7 +534,8 @@ void MatugenRunner::disposeProcess()
     // signal already in flight resolves to a no-op. The proc-identity
     // check in the lambdas catches the case where m_process has been
     // replaced. The released QProcess is self-managed from here on. It
-    // self-destructs when QProcess::finished fires from the OS. A
+    // self-destructs when QProcess::finished fires from the OS, or at once
+    // when the child has ended already, because `finished` then comes no more. A
     // safety-net singleShot of 5 seconds also schedules deleteLater so
     // the object cannot leak even if the child somehow never reports
     // finished (orphaned by zombie reaping, kernel bug). ~QProcess
@@ -551,6 +552,10 @@ void MatugenRunner::disposeProcess()
     QProcess* released = m_process.release();
     released->setParent(nullptr);
     released->disconnect(this);
+    if (released->state() == QProcess::NotRunning) {
+        released->deleteLater();
+        return;
+    }
     connect(released, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), released, &QObject::deleteLater);
     QTimer::singleShot(5000, released, &QObject::deleteLater);
 }

@@ -4,6 +4,7 @@
 #include <PhosphorTheme/MatugenRunner.h>
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -17,6 +18,8 @@
 #include <QUrl>
 #include <QVariantMap>
 
+#include <utility>
+
 using namespace PhosphorTheme;
 
 // Matugen integration is exercised via parseMatugenJson with prebaked
@@ -28,6 +31,7 @@ class TestMatugenRunner : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void cleanup();
     void parse_handlesWrappedDarkLight();
     void parse_handlesSingleModeColorsObject();
     void parse_handlesBareModeAtRoot();
@@ -49,7 +53,15 @@ private Q_SLOTS:
     void run_givesAnImageThatMatugenCannotReadAsAPng();
     void run_failsAtOnceOnAnImageThatQtCannotCopy();
     void cancel_dropsTheCopyOfTheImage();
+    void run_deletesItsProcessWhenItEnds_data();
+    void run_deletesItsProcessWhenItEnds();
 };
+
+// A runner deletes its process with an event, and a test can end before it.
+void TestMatugenRunner::cleanup()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
 
 void TestMatugenRunner::parse_handlesWrappedDarkLight()
 {
@@ -561,9 +573,47 @@ void TestMatugenRunner::cancel_dropsTheCopyOfTheImage()
     QVERIFY(image.open(QIODevice::ReadOnly));
     const QString copyPath = QString::fromUtf8(image.readAll());
     QVERIFY(QFileInfo::exists(copyPath));
+    const QPointer<QProcess> process = r.findChild<QProcess*>();
+    QVERIFY(process);
     r.cancel();
     QVERIFY(!r.isRunning());
     QVERIFY(!QFileInfo::exists(copyPath));
+    // The canceled process is deleted when it has ended.
+    QTRY_VERIFY(!process);
+}
+
+void TestMatugenRunner::run_deletesItsProcessWhenItEnds_data()
+{
+    QTest::addColumn<QByteArray>("script");
+    QTest::newRow("no colors") << QByteArray("#!/bin/sh\n");
+    QTest::newRow("an error") << QByteArray("#!/bin/sh\nexit 1\n");
+    QTest::newRow("a crash") << QByteArray("#!/bin/sh\nkill -9 $$\n");
+}
+
+// The process of a run that ended must not stay until the 5 s limit, which is
+// for a process that never tells its end.
+void TestMatugenRunner::run_deletesItsProcessWhenItEnds()
+{
+    QFETCH(QByteArray, script);
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString wallpaper = tmp.filePath(QStringLiteral("w.png"));
+    const QString binary = tmp.filePath(QStringLiteral("matugen"));
+    for (const auto& [name, content] : {std::pair(wallpaper, QByteArray("image")), std::pair(binary, script)}) {
+        QFile f(name);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(content);
+    }
+    QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    MatugenRunner r;
+    r.setMatugenBinary(binary);
+    QSignalSpy failedSpy(&r, &MatugenRunner::failed);
+    r.run(wallpaper);
+    const QPointer<QProcess> process = r.findChild<QProcess*>();
+    QVERIFY(process);
+    QTRY_COMPARE(failedSpy.count(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(!process, 2000);
 }
 
 QTEST_MAIN(TestMatugenRunner)
