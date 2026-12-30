@@ -9,10 +9,11 @@
 #include "stalefolders.h"
 #include "workerthreads.h"
 
+#include <PhosphorNameOrder/NameCollator.h>
+
 #include <QDateTime>
 #include <QDir>
 #include <QHash>
-#include <QLocale>
 #include <QLoggingCategory>
 #include <QMutexLocker>
 #include <QStandardPaths>
@@ -32,13 +33,6 @@ Q_LOGGING_CATEGORY(lcDesktopFolder, "phosphor.service.files")
 /// A new order with more moves than this is one `layoutChanged`.
 constexpr qsizetype kMaxMoves = 32;
 
-/// The collation of the C locale has no numeric mode.
-QLocale collationLocale()
-{
-    const QLocale locale = QLocale().collation();
-    return locale.language() == QLocale::C ? QLocale(QLocale::English) : locale;
-}
-
 } // namespace
 
 struct DesktopFolderModel::Scanner
@@ -55,9 +49,8 @@ struct DesktopFolderModel::Scanner
 DesktopFolderModel::DesktopFolderModel(QObject* parent)
     : QAbstractListModel(parent)
     , m_scanner(std::make_unique<Scanner>())
-    , m_collator(collationLocale())
+    , m_collator(PhosphorNameOrder::nameCollator())
 {
-    m_collator.setNumericMode(true);
     connect(m_scanner->worker, &FolderWorker::resultReady, this, &DesktopFolderModel::takeResult);
     connect(m_scanner->worker, &FolderWorker::userDirsChanged, this, &DesktopFolderModel::refresh);
     connect(&StaleFolders::shared(), &StaleFolders::found, this, &DesktopFolderModel::refresh);
