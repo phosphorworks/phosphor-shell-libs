@@ -9,6 +9,7 @@
 #include <QRandomGenerator>
 
 #include <cerrno>
+#include <tuple>
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -149,17 +150,38 @@ std::expected<void, int> moveKnown(int fromFolder, const QByteArray& from, int t
                                    const NodeId& id)
 {
     const auto moved = moveNoReplace(fromFolder, from, toFolder, to);
-    // These two errors come before any change.
-    if (moved || moved.error() == EEXIST || moved.error() == EXDEV) {
+    // `EXDEV` comes before any change.
+    if (moved || moved.error() == EXDEV || !isMoved(fromFolder, from, toFolder, to, id)) {
         return moved;
     }
+    return {};
+}
+
+bool isMoved(int fromFolder, const QByteArray& from, int toFolder, const QByteArray& to, const NodeId& id)
+{
     const auto after = freshNodeAt(toFolder, to);
     if (!after || after->id != id) {
-        return moved;
+        return false;
     }
     // It can also be a second hard link.
     const auto before = freshNodeAt(fromFolder, from);
-    return before && before->id == id ? moved : std::expected<void, int>();
+    return before ? before->id != id : before.error() == ENOENT;
+}
+
+std::expected<void, int> moveSeen(int fromFolder, const QByteArray& from, int toFolder, const QByteArray& to)
+{
+    const auto node = freshNodeAt(fromFolder, from);
+    return node ? moveKnown(fromFolder, from, toFolder, to, node->id) : moveNoReplace(fromFolder, from, toFolder, to);
+}
+
+QByteArray takeBack(int folder, const QByteArray& privateName, const QByteArray& name)
+{
+    if (!canBeThere(folder, privateName)) {
+        return {};
+    }
+    // It never replaces an entry, and the look after it tells the result.
+    std::ignore = moveNoReplace(folder, privateName, name);
+    return canBeThere(folder, privateName) ? privateName : QByteArray();
 }
 
 std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to, const NodeId& id)
@@ -172,10 +194,11 @@ std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, c
         return std::unexpected(MoveProblem{moved.error(), from});
     }
     const QByteArray between = privateName();
-    if (const auto first = moveNoReplace(folder, from, between); !first) {
-        return std::unexpected(MoveProblem{first.error(), from});
+    if (const auto first = moveKnown(folder, from, folder, between, id); !first) {
+        const QByteArray left = takeBack(folder, between, from);
+        return std::unexpected(MoveProblem{first.error(), left.isEmpty() ? from : left});
     }
-    if (const auto second = moveNoReplace(folder, between, to); !second) {
+    if (const auto second = moveKnown(folder, between, folder, to, id); !second) {
         return std::unexpected(MoveProblem{second.error(), putBack(folder, between, from)});
     }
     return {};
@@ -187,7 +210,7 @@ QByteArray putBack(int folder, const QByteArray& privateName, const QByteArray& 
     const NumberedName numbered = numberedName(name, node && S_ISDIR(node->mode));
     for (int number = 1; number <= kMaxNumber; ++number) {
         const QByteArray free = number == 1 ? name : numbered.withNumber(number);
-        const auto moved = moveNoReplace(folder, privateName, free);
+        const auto moved = moveSeen(folder, privateName, folder, free);
         if (moved) {
             return free;
         }

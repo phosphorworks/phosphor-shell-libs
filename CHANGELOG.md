@@ -49,6 +49,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
   (phosphorworks/workspace#287)
+- phosphor-service-files: An action goes on when the disk did a rename and reported an error, such as when it lost the
+  answer of its server. (phosphorworks/workspace#287)
 - phosphor-service-files: `canBeInTrash` tells after the undo of a copy or of a new text file that the disk failed, and
   that the entry can be in the trash. `isInTrash` tells after the undo of a move to the trash that an entry is still
   there. (phosphorworks/workspace#287)

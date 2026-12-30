@@ -93,11 +93,13 @@ struct Linked
 std::expected<Linked, int> moveWithLink(int folder, const QByteArray& from, const QByteArray& to, const NodeId& own,
                                         bool numbersNames)
 {
-    if (::linkat(folder, from.constData(), folder, to.constData(), 0) != 0) {
-        return std::unexpected(errno);
-    }
+    const int fault = ::linkat(folder, from.constData(), folder, to.constData(), 0) == 0 ? 0 : errno;
     const auto before = freshNodeAt(folder, from);
     const auto after = freshNodeAt(folder, to);
+    // A disk can do it and report an error.
+    if (fault != 0 && (!after || after->id != own)) {
+        return std::unexpected(fault);
+    }
     const bool isOwn = before && before->id == own;
     Linked linked;
     if (after && after->id != own) {
@@ -108,7 +110,8 @@ std::expected<Linked, int> moveWithLink(int folder, const QByteArray& from, cons
         linked.otherId = after->id;
     }
     if (isOwn) {
-        linked.error = ::unlinkat(folder, from.constData(), 0) == 0 ? 0 : errno;
+        const int error = ::unlinkat(folder, from.constData(), 0) == 0 ? 0 : errno;
+        linked.error = error != 0 && canBeThere(folder, from) ? error : 0;
     } else if (!before && before.error() != ENOENT) {
         linked.error = before.error();
     }
@@ -505,22 +508,27 @@ private:
     {
         const QByteArray start = m_private + ' ';
         const QByteArray named = start + NumberedName{m_newName, {}}.withNumber(1, kMaxFileNameBytes - start.size());
-        const auto moved = moveNoReplace(m_target.get(), m_private, named);
+        const auto moved = moveKnown(m_target.get(), m_private, m_target.get(), named, m_top.id);
         if (moved) {
             m_private = named;
             return {};
         }
         if (!isUnknownCall(moved.error())) {
-            return moved.error() == ENAMETOOLONG ? Done() : fail(Kind::Target, moved.error());
+            if (moved.error() == ENAMETOOLONG) {
+                return {};
+            }
+            m_second = named; // the disk can have stopped between the two names
+            return fail(Kind::Target, moved.error());
         }
         const QByteArray other = privateName();
-        if (moveNoReplace(m_target.get(), m_private, other)) {
+        if (moveKnown(m_target.get(), m_private, m_target.get(), other, m_top.id)) {
             m_private = other;
             return fail(Kind::NameRefused);
         }
         // The kernel gives no second hard link to a folder, so a folder ends here.
         const auto linked = moveWithLink(m_target.get(), m_private, other, m_top.id, true);
         if (!linked) {
+            m_second = other;
             return fail(Kind::CannotPromise);
         }
         if (linked->isReplaced) {

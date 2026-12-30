@@ -70,6 +70,10 @@ void setStat(Stat change);
 /// Makes statx() of an open file fail. It gets the path, and gives an `errno` value or 0.
 void setStatError(std::function<int(const QByteArray& path)> error);
 
+/// The disk does each renameat2(), and then it can report an error, as a disk that loses the
+/// answer of its server. Gives an `errno` value or 0. It gets only the renames that were done.
+void setRenameFault(Hook fault);
+
 /// This process has a descriptor of the file at a path. Another link of the file does
 /// not count.
 [[nodiscard]] bool isOpen(const QByteArray& path);

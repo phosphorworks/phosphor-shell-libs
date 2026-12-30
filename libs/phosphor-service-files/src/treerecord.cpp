@@ -43,8 +43,8 @@ RemovedFile removeFile(int folder, const QByteArray& name, const Node& node, con
                        const std::function<bool()>& mayGo)
 {
     const QByteArray aside = privateName();
-    if (!moveNoReplace(folder, name, aside)) {
-        return {};
+    if (!moveKnown(folder, name, folder, aside, node.id)) {
+        return {false, takeBack(folder, aside, name)};
     }
     // Before the last look at the file, which must come directly before its removal.
     const bool isAllowed = mayGo();

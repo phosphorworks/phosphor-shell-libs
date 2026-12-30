@@ -109,11 +109,15 @@ std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder)
     }
     const auto node = nodeOf(file.get());
     const QByteArray second = privateName();
-    const auto moved = moveNoReplace(folder.get(), first, second);
+    const auto moved = moveSeen(folder.get(), first, folder.get(), second);
     if (!removeOwnFile(folder.get(), moved ? second : first, file.get())) {
         // Another program can have put its own file there.
-        const bool isBack = !moved || moveNoReplace(folder.get(), second, first);
+        const bool isBack = !moved || moveSeen(folder.get(), second, folder.get(), first);
         return std::unexpected(RenameFault{EAGAIN, isBack ? first : second});
+    }
+    // The disk can have stopped between the two names.
+    if (!moved && !removeOwnFile(folder.get(), second, file.get())) {
+        return std::unexpected(RenameFault{moved.error(), second});
     }
     if (!moved || !node) {
         return std::unexpected(RenameFault{moved ? node.error() : moved.error()});

@@ -361,6 +361,14 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         if (problem.error == FileActionError::SourceMissing) {
             return gone(QStringLiteral("It is not in the trash any more"));
         }
+        // The disk can have done it, with this entry or with one that another program put there.
+        if (moved->error() != EEXIST && !canBeThere(trash->files.get(), entry.trashName)
+            && canBeThere(folder.get(), entry.name)) {
+            removeInfo(trash->info, entry.trashName, entry.info);
+            problem.leftAt = entry.name;
+            problem.reason +=
+                QLatin1String(". It is not in the trash any more. It or another file can have its name now");
+        }
         return std::unexpected(std::move(problem));
     }
     const auto after = freshNodeAt(folder.get(), entry.name);

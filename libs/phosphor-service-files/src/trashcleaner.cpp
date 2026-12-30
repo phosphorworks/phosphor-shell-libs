@@ -108,7 +108,7 @@ std::expected<void, ActionProblem> checkSure(const TrashFolder& trash, const Tra
     return {};
 }
 
-/// Gives an entry its private name.
+/// Gives an entry its private name. The disk can do it and report an error.
 std::expected<void, int> takeName(const TrashFolder& trash, const QByteArray& name, const QByteArray& aside)
 {
     const auto moved = moveNoReplace(trash.files.get(), name, aside);
@@ -142,22 +142,26 @@ bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::option
         }
         info = std::move(*copied);
     }
-    if (moveNoReplace(trash.files.get(), aside, entry.name)) {
+    if (moveKnown(trash.files.get(), aside, trash.files.get(), entry.name, entry.id)) {
         if (asideInfo && !removeInfo(trash.info, aside, std::move(*asideInfo))) {
             tellLeft(problem, infoName(aside));
         }
         return true;
     }
-    if (info && !removeInfo(trash.info, entry.name, std::move(*info))) {
+    // The disk can also have stopped between the two names. An entry keeps its info file then.
+    const auto old = freshNodeAt(trash.files.get(), entry.name);
+    const bool isFree = old ? old->id != entry.id : old.error() == ENOENT;
+    if (info && isFree && !removeInfo(trash.info, entry.name, std::move(*info))) {
         tellLeft(problem, infoName(entry.name));
     }
     return false;
 }
 
 /// Logs it too, because nobody gets the result after the end of the object.
-void tellPrivateName(ActionProblem& problem, const QByteArray& aside, bool isSure = true)
+void tellPrivateName(ActionProblem& problem, const TrashFolder& trash, const QByteArray& aside)
 {
     problem.leftAt = aside;
+    const bool isSure = freshNodeAt(trash.files.get(), aside).has_value();
     problem.reason += QLatin1String(isSure ? ". It has the name " : ". It can have the name ") + quotedName(aside)
         + QLatin1String(" now");
     qCWarning(lcEmptyTrash).noquote() << problem.reason;
@@ -486,17 +490,17 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
         // A disk can do it and report an error, or stop between the two names.
         ActionProblem problem = removalProblem(trash, taken.error(), what);
         const auto there = freshNodeAt(trash.files.get(), aside);
+        const auto old = freshNodeAt(trash.files.get(), entry.name);
         if (!there && there.error() == ENOENT) {
             dropCopy(&problem);
-            if (taken.error() == ENOENT) {
+            if (taken.error() == ENOENT && !old && old.error() == ENOENT) {
                 return {};
             }
             return std::unexpected(Refusal{std::move(problem), isNoSpace(taken.error())});
         }
-        const auto old = freshNodeAt(trash.files.get(), entry.name);
         const bool isMoved = there && (old ? old->id != there->id : old.error() == ENOENT);
         if (!isMoved) {
-            tellPrivateName(problem, aside, false);
+            tellPrivateName(problem, trash, aside);
             return refuse(std::move(problem));
         }
     }
@@ -517,10 +521,10 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     if (refusal) {
         const bool isGone = after && *after == Look::Gone;
         // The info file at the name was not touched, so only the entry goes back.
-        if (isGone || moveNoReplace(trash.files.get(), aside, entry.name)) {
+        if (isGone || moveSeen(trash.files.get(), aside, trash.files.get(), entry.name)) {
             dropCopy(&*refusal);
         } else {
-            tellPrivateName(*refusal, aside);
+            tellPrivateName(*refusal, trash, aside);
         }
         return refuse(std::move(*refusal));
     }
@@ -556,7 +560,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     tellPart(problem, removed.error(), entry.id);
     tellLeft(problem, leftInfo);
     if (!giveNameBack(trash, aside, std::move(asideInfo), entry, problem)) {
-        tellPrivateName(problem, aside);
+        tellPrivateName(problem, trash, aside);
     }
     return refuse(std::move(problem));
 }

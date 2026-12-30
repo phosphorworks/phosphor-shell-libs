@@ -87,7 +87,20 @@ struct MoveProblem
 [[nodiscard]] std::expected<void, int> moveKnown(int fromFolder, const QByteArray& from, int toFolder,
                                                  const QByteArray& to, const NodeId& id);
 
-/// As `moveNoReplace()`. It can also change only the case of a name on a disk
+/// The entry has the new name and not the old one. For a rename that reported an error.
+[[nodiscard]] bool isMoved(int fromFolder, const QByteArray& from, int toFolder, const QByteArray& to,
+                           const NodeId& id);
+
+/// As `moveKnown()`, for the entry that has the name now.
+[[nodiscard]] std::expected<void, int> moveSeen(int fromFolder, const QByteArray& from, int toFolder,
+                                                const QByteArray& to);
+
+/// After a rename to a private name that failed. The disk can have done it, or have stopped
+/// between the two names. So what has the private name gets its name again. Gives the private
+/// name when an entry can still have it, and else nothing.
+[[nodiscard]] QByteArray takeBack(int folder, const QByteArray& privateName, const QByteArray& name);
+
+/// As `moveKnown()`. It can also change only the case of a name on a disk
 /// that ignores case, where the kernel says that the name is taken.
 [[nodiscard]] std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to,
                                                          const NodeId& id);

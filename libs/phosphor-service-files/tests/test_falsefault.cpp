@@ -7,7 +7,9 @@
 #include "transfertest.h"
 
 #include <QCoreApplication>
+#include <QHash>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 
@@ -53,6 +55,21 @@ class FalseFaultTest : public QObject
     FileActionResult undo() const
     {
         return wait((*m_actions)->undo());
+    }
+
+    /// Starts the action on the entry "a".
+    quint64 start(const QByteArray& way) const
+    {
+        FileActions& actions = *m_actions->actions;
+        if (way == "rename" || way == "change of case") {
+            return actions.rename("a", idOf("a"), way == "rename" ? QStringLiteral("b") : QStringLiteral("A"));
+        }
+        return way == "folder"   ? actions.makeFolder(QStringLiteral("n"))
+            : way == "link"      ? actions.makeLink("a", QStringLiteral("n"))
+            : way == "text file" ? actions.makeTextFile(QStringLiteral("n"))
+            : way == "copy"      ? actions.copyHere(pathsOf({"a"}))
+            : way == "trash"     ? actions.moveToTrash({"a"}, idsOf({"a"}))
+                                 : actions.moveHere(pathsOf({"a"}));
     }
 
 private Q_SLOTS:
@@ -129,6 +146,70 @@ private Q_SLOTS:
         }
     }
 
+    void eachRenameWithAFalseFault_data()
+    {
+        QTest::addColumn<QByteArray>("way");
+        QTest::addColumn<bool>("isUndo");
+        QTest::addColumn<int>("error");
+        // A server that gets the call again says that the new name is taken.
+        for (const int error : {EIO, EEXIST}) {
+            const char* const text = error == EIO ? "fault" : "taken";
+            for (const char* const way :
+                 {"rename", "change of case", "folder", "link", "text file", "copy", "move", "other disk", "trash"}) {
+                QTest::addRow("%s, %s", way, text) << QByteArray(way) << false << error;
+                QTest::addRow("undo: %s, %s", way, text) << QByteArray(way) << true << error;
+            }
+            QTest::addRow("empty the trash, %s", text) << QByteArray("empty") << false << error;
+        }
+    }
+
+    /// Each rename of an action in turn is done and reports a fault. The end is always that of
+    /// a disk with no fault.
+    void eachRenameWithAFalseFault()
+    {
+        QFETCH(QByteArray, way);
+        QFETCH(bool, isUndo);
+        QFETCH(int, error);
+        List normal;
+        bool isEnd = false;
+        // The first turn has no fault.
+        for (int number = 0; !isEnd; ++number) {
+            cleanup();
+            init();
+            const bool isOutside = way == "copy" || way == "move" || way == "other disk";
+            QVERIFY(put(isOutside ? from("a") : at("a"), "text"));
+            FileCalls::setIgnoresCase(way == "change of case");
+            if (way == "other disk") {
+                FileCalls::setDisks({{from(), 77, false}});
+            } else if (way == "empty") {
+                ENDS(wait((*m_actions)->moveToTrash({"a"}, idsOf({"a"}))), NoError);
+            }
+            int count = 0;
+            const auto fault = [&](const Call&) {
+                return ++count == number ? error : 0;
+            };
+            if (!isUndo) {
+                FileCalls::setRenameFault(fault);
+            }
+            const FileActionResult done = way == "empty" ? m_actions->actions.empty() : wait(start(way));
+            FileCalls::setRenameFault({});
+            const QByteArray what = "rename " + QByteArray::number(number) + ": " + done.reason.toUtf8();
+            QVERIFY2(done.error == FileActionError::NoError, what.constData());
+            if (isUndo) {
+                FileCalls::setRenameFault(fault);
+                const FileActionResult undone = undo();
+                FileCalls::setRenameFault({});
+                QVERIFY2(undone.error == FileActionError::NoError, qPrintable(undone.reason));
+            }
+            const List now = names(desktop()) + List{"|"} + names(from()) + List{"|"} + names(trash() + "/files")
+                + List{"|"} + names(trash() + "/info");
+            normal = number == 0 ? now : normal;
+            QCOMPARE(now, normal);
+            QCOMPARE(std::ranges::count_if(now, isHidden), 0);
+            isEnd = number > 0 && count < number;
+        }
+    }
+
     /// Both names are hard links of one file. A look at the new one alone is no proof.
     void hardLinkAtTheNewName()
     {
@@ -145,6 +226,33 @@ private Q_SLOTS:
         ENDS(result, OtherError);
         QCOMPARE(names(desktop()), (List{"a", "z"}));
         QVERIFY(!(*m_actions)->canUndo());
+    }
+
+    /// The disk gives each name its own number, so only the open file proves the rename.
+    void renameOnADiskThatNumbersNames_data()
+    {
+        QTest::addColumn<int>("error");
+        QTest::newRow("fault") << EIO;
+        QTest::newRow("taken") << EEXIST;
+        QTest::newRow("gone") << ENOENT;
+    }
+
+    void renameOnADiskThatNumbersNames()
+    {
+        QFETCH(int, error);
+        QVERIFY(put(at("z"), "text"));
+        FileCalls::setStat([](const QByteArray& path, struct statx& info) {
+            if (path.startsWith(QByteArray(desktop() + '/'))) {
+                info.stx_ino = qHashMulti(1, path, info.stx_ino) | 1U;
+            }
+        });
+        FileCalls::setRenameFault([error](const Call&) {
+            return error;
+        });
+        ENDS(wait((*m_actions)->rename("z", idOf("z"), QStringLiteral("a"))), NoError);
+        QCOMPARE(names(desktop()), List{"a"});
+        ENDS(undo(), NoError);
+        QCOMPARE(names(desktop()), List{"z"});
     }
 
     /// The same with a copy that is the only one then. The kernel gives a deleted entry a path
@@ -215,24 +323,92 @@ private Q_SLOTS:
         QCOMPARE(result.reason.contains(QString::fromUtf8(trashed("a"))), isTaken);
     }
 
+    void otherFileAtTheNewPlace_data()
+    {
+        QTest::addColumn<int>("error");
+        QTest::newRow("fault") << EIO;
+        QTest::newRow("taken") << EEXIST;
+    }
+
     /// The rename of a move takes the file that another program just saved, and reports a fault.
     void otherFileAtTheNewPlace()
     {
+        QFETCH(int, error);
         QVERIFY(put(from("a"), "text"));
-        FileCalls::setHook([isDone = false](const Call& call) mutable {
+        FileCalls::setHook([error, isDone = false](const Call& call) mutable {
             if (isDone || call.function != "renameat2" || call.to != "a") {
                 return 0;
             }
             isDone = true;
             putAnother(from("a"), "saved");
             ::rename(from("a").constData(), at("a").constData());
-            return EIO;
+            return error;
         });
         const FileActionResult result = wait((*m_actions)->moveHere(pathsOf({"a"})));
         FileCalls::setHook({});
-        ENDS(result, OtherError);
+        QCOMPARE(result.error, error == EIO ? FileActionError::OtherError : FileActionError::SourceMissing);
         QCOMPARE(content(at("a")), QByteArray("saved"));
         QVERIFY2(tells(result, "in the new folder, with the name \"a\""), qPrintable(result.reason));
+    }
+
+    /// The same for a rename in the folder. `fileName` tells the place.
+    void otherFileThatGotTheNewName()
+    {
+        QVERIFY(put(at("z"), "text"));
+        FileCalls::setHook([](const Call& call) {
+            if (call.function == "renameat2") {
+                putAnother(at("z"), "saved");
+            }
+            return 0;
+        });
+        FileCalls::setRenameFault([](const Call&) {
+            return EIO;
+        });
+        const FileActionResult result = wait((*m_actions)->rename("z", idOf("z"), QStringLiteral("a")));
+        FileCalls::setHook({});
+        FileCalls::setRenameFault({});
+        ENDS(result, OtherError);
+        QCOMPARE(result.fileName, QByteArray("a"));
+        QCOMPARE(names(desktop()), List{"a"});
+        QCOMPARE(content(at("a")), QByteArray("saved"));
+        QVERIFY2(tells(result, "It has the name \"a\" now"), qPrintable(result.reason));
+    }
+
+    void restoreThatNobodyCanSee_data()
+    {
+        QTest::addColumn<bool>("isOther");
+        QTest::newRow("no look at the desktop") << false;
+        QTest::newRow("another file from the trash") << true;
+    }
+
+    /// The undo of the trash is done and reports a fault, and no look tells what came back. The
+    /// trash is empty, and the reason must tell that.
+    void restoreThatNobodyCanSee()
+    {
+        QFETCH(bool, isOther);
+        QVERIFY(put(at("a"), "text"));
+        ENDS(wait((*m_actions)->moveToTrash({"a"}, idsOf({"a"}))), NoError);
+        FileCalls::setHook([isOther, isDone = false](const Call& call) mutable {
+            const bool isLook = isDone && call.function == "statx" && call.folder == desktop() && call.from == "a";
+            if (call.function == "renameat2") {
+                isDone = true;
+                if (isOther) {
+                    putAnother(trashed("a"), "saved");
+                }
+            }
+            return isLook && !isOther ? EIO : 0;
+        });
+        FileCalls::setRenameFault([](const Call&) {
+            return EIO;
+        });
+        const FileActionResult result = undo();
+        FileCalls::setHook({});
+        FileCalls::setRenameFault({});
+        ENDS(result, OtherError);
+        QCOMPARE(content(at("a")), QByteArray(isOther ? "saved" : "text"));
+        QCOMPARE(names(trash() + "/files") + names(trash() + "/info"), List());
+        QVERIFY(!result.failures[0].isInTrash);
+        QVERIFY2(tells(result, "It is not in the trash any more"), qPrintable(result.reason));
     }
 
     void entryWithNoOrigin_data()

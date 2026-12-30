@@ -85,11 +85,14 @@ private:
             const int error = moved.error();
             const bool isGone = error == ENOENT && !nodeAt(m_source.folder.get(), m_source.name);
             // The disk can have moved the file that another program saved just before.
-            if (error != EEXIST && error != EXDEV && !canBeThere(m_source.folder.get(), m_source.name)
+            if (error != EXDEV && !canBeThere(m_source.folder.get(), m_source.name)
                 && canBeThere(m_plan.target.folder.get(), name)) {
-                m_wrongText = QLatin1String(
-                                  ". It has no old name any more, and another file is in the new folder,"
-                                  " with the name ")
+                // With `EEXIST`, the file there can be older than the move.
+                m_wrongText =
+                    QLatin1String(error == EEXIST
+                                      ? ". It has no old name any more. It can be in the new folder, with the name "
+                                      : ". It has no old name any more, and another file is in the new folder,"
+                                        " with the name ")
                     + quotedName(name);
             }
             return std::unexpected(CopyFault{isGone ? Kind::Source : Kind::Rename, error, m_source.name});
@@ -100,7 +103,7 @@ private:
             return {};
         }
         // Another program can have taken it away.
-        if (!moveNoReplace(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name)
+        if (!moveKnown(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name, now->id)
             && canBeThere(m_plan.target.folder.get(), name)) {
             m_wrongText = QLatin1String(". The other one is in the new folder, with the name ") + quotedName(name);
         }
