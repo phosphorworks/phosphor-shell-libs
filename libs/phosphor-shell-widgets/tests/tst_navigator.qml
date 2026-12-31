@@ -90,6 +90,30 @@ TestCase {
         map.cells = windows.slice(0, 3);
         return map;
     }
+    // No row of the list of names takes the focus, so a new window leaves it where it is.
+    function test_aNewWindowLeavesTheFocusOfTheNavigator() {
+        const map = populate(4);
+        const navigator = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(navigator);
+        navigator.forceActiveFocus(Qt.TabFocusReason);
+        const before = navigator.Window.window.activeFocusItem;
+        verify(before && navigator.activeFocus);
+        const list = findChild(navigator, "windowTitles");
+        const count = list.count;
+        map.windows = [Object.assign({}, map.windows[0], {
+                id: "new",
+                windowId: "new",
+                title: "A new window",
+                focused: false
+            })].concat(map.windows);
+        map.changed();
+        tryCompare(list, "count", count + 1);
+        waitForRendering(navigator);
+        compare(navigator.Window.window.activeFocusItem, before);
+        verify(!list.activeFocus);
+    }
     Component {
         id: miniatureComponent
         PlacementMiniature {

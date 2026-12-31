@@ -130,6 +130,7 @@ FocusScope {
         if (!backend)
             return;
         const next = backend.presentation(false, byApp, expandedGroups);
+        const held = _heldFocus();
         let stack = [];
         for (let i = 0; i < next.length; ++i) {
             // The cards of an open stack are closer together than two stacks.
@@ -153,6 +154,86 @@ FocusScope {
         }
         if (rows.count > next.length)
             rows.remove(next.length, rows.count - next.length);
+        _passFocus(held);
+    }
+    // The place of the keyboard in the list, or null.
+    function _heldFocus(): var {
+        const item = inbox.focused;
+        if (!item || !inbox.activeFocus)
+            return null;
+        // The list can still have the places from before an earlier change.
+        inbox.forceLayout();
+        for (let i = 0; i < rows.count; ++i) {
+            const row = inbox.itemAtIndex(i);
+            let parent = item;
+            while (parent && parent !== row)
+                parent = parent.parent;
+            if (!row || !parent)
+                continue;
+            const keys = _keys();
+            return {
+                "item": item,
+                "key": keys[i],
+                "ids": _idsAt(i),
+                "after": keys.slice(i + 1),
+                "index": i,
+                "onDismiss": item === row.card.dismissButton,
+                // The user writes, and a card must take no key of the text.
+                "writes": item instanceof TextInput,
+                "reason": item.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason
+            };
+        }
+        return null;
+    }
+    function _keys(): var {
+        return Array.from({
+            length: rows.count
+        }, (_, at) => rows.get(at).key);
+    }
+    // An item in the card, and not the card itself.
+    function _isInCard(item: Item, card: Item): bool {
+        let parent = item ? item.parent : null;
+        while (parent && parent !== card)
+            parent = parent.parent;
+        return parent !== null;
+    }
+    // The messages of a card: the ones of the stack, or its own.
+    function _idsAt(at: int): var {
+        const payload = rows.get(at).payload;
+        return payload.groupIds ? Array.from(payload.groupIds) : [payload.id];
+    }
+    // When the card with the keyboard goes away, the card that now shows its message gets the keyboard, then the next
+    // one, then the last one. The keyboard goes to the same button there. A card without it does not get the keyboard:
+    // the next key of the user must not dismiss a message.
+    function _passFocus(held: var): void {
+        if (!held)
+            return;
+        inbox.forceLayout();
+        const keys = _keys();
+        let place = keys.indexOf(held.key);
+        // The card is still there, and it can have a new button with the focus. The list releases a card that moves far away.
+        if (place >= 0 && (inbox.focused === held.item || _isInCard(inbox.focused, inbox.itemAtIndex(place)?.card)))
+            return;
+        if (place < 0)
+            place = keys.findIndex((_, at) => _idsAt(at).some(id => held.ids.includes(id)));
+        if (place < 0)
+            place = keys.indexOf(held.after.find(key => keys.includes(key)));
+        if (place < 0)
+            place = Math.min(held.index, keys.length - 1);
+        if (place >= 0 && !held.writes) {
+            // The list does not move under the pointer.
+            if (held.reason === Qt.TabFocusReason && !inbox.itemAtIndex(place))
+                inbox.positionViewAtIndex(place, ListView.Contain);
+            const card = inbox.itemAtIndex(place)?.card;
+            const button = held.onDismiss ? card?.dismissButton : card?.openerButton;
+            if (button?.enabled) {
+                button.forceActiveFocus(held.reason);
+                return;
+            }
+        }
+        // The list is a scope and would keep the focus.
+        inbox.focus = false;
+        root.forceActiveFocus();
     }
     Connections {
         target: root.backend
@@ -273,6 +354,9 @@ FocusScope {
                 contentY = Math.max(originY - topMargin, Math.min(y, originY + contentHeight + bottomMargin - height));
             }
             model: rows
+            // The list gives the focus to its current row at each change of the rows, and the cards have the focus here.
+            currentIndex: -1
+            keyNavigationEnabled: false
             cacheBuffer: 1200
             ScrollBar.vertical: ScrollBar {
                 width: 4
