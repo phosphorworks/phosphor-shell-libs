@@ -41,6 +41,14 @@ bool IconDragData::hasFormat(const QString& format) const
     return format != QLatin1String("text/uri-list") && QMimeData::hasFormat(format);
 }
 
+QVariant IconDragData::retrieveData(const QString& format, QMetaType type) const
+{
+    if (format == QLatin1String("application/vnd.portal.filetransfer")) {
+        return QByteArrayLiteral("none");
+    }
+    return QMimeData::retrieveData(format, type);
+}
+
 void IconDrag::start(const QVariantList& names, const QStringList& fileIds, const QByteArray& fileList, int grabbed,
                      const QImage& picture, QSizeF size)
 {
