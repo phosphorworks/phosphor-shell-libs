@@ -79,6 +79,8 @@ public:
 
     void connectToWatcher();
     void registerHost();
+    bool claimHostName();
+    void announceHost();
     /// @p skipZombieReap is true only for the seed issued by a passive→active
     /// promotion: that seed's authoritative list is empty (items registered
     /// with the prior owner, not with us) and tray apps do not re-register on
@@ -174,6 +176,11 @@ void StatusNotifierHost::Private::connectToWatcher()
                              [this](const QString& c) {
                                  onItemUnregistered(c);
                              });
+            // The host was registered only with the watcher that ended. Some apps show no item until the watcher
+            // tells that it has a host.
+            if (claimHostName()) {
+                announceHost();
+            }
             // Issue the promotion's own seed HERE, tagged to skip the zombie
             // reaper: its authoritative list is empty (items registered with
             // the prior owner, not with us) and tray apps do not re-register
@@ -185,32 +192,53 @@ void StatusNotifierHost::Private::connectToWatcher()
     }
 }
 
-void StatusNotifierHost::Private::registerHost()
+bool StatusNotifierHost::Private::claimHostName()
 {
-    auto bus = QDBusConnection::sessionBus();
+    // applicationPid() is process-stable, so the host name is too; claim it once and reuse it.
+    if (!hostServiceName.isEmpty()) {
+        return true;
+    }
     // interface() is null on an unconnected bus (no DBUS_SESSION_BUS_ADDRESS:
-    // headless CI, stripped container). Every deref below goes through this
-    // local, so a bus-less start degrades with a warning instead of a crash.
-    QDBusConnectionInterface* iface = bus.interface();
+    // headless CI, stripped container), so a bus-less start degrades with a
+    // warning instead of a crash.
+    QDBusConnectionInterface* iface = QDBusConnection::sessionBus().interface();
     if (!iface) {
         qCWarning(lcSniHost) << "no session bus connection; SNI host disabled";
-        return;
+        return false;
     }
-    // applicationPid() is process-stable, so the host name is too;
-    // recompute once and reuse. Subsequent calls (after the watcher
-    // respawned) only need to re-issue the RegisterStatusNotifierHost
-    // notification + the item seed, not the local name claim.
-    bool isFirstRegistration = false;
-    if (hostServiceName.isEmpty()) {
-        hostServiceName = QStringLiteral("org.kde.StatusNotifierHost-%1").arg(QCoreApplication::applicationPid());
-        const auto reply = iface->registerService(hostServiceName, QDBusConnectionInterface::DontQueueService);
-        if (!reply.isValid() || reply.value() != QDBusConnectionInterface::ServiceRegistered) {
-            qCWarning(lcSniHost) << "failed to register host service" << hostServiceName << ":"
-                                 << (reply.isValid() ? QStringLiteral("not registered") : reply.error().message());
-            hostServiceName.clear();
-            return;
+    const auto name = QStringLiteral("org.kde.StatusNotifierHost-%1").arg(QCoreApplication::applicationPid());
+    const auto reply = iface->registerService(name, QDBusConnectionInterface::DontQueueService);
+    if (!reply.isValid() || reply.value() != QDBusConnectionInterface::ServiceRegistered) {
+        qCWarning(lcSniHost) << "failed to register host service" << name << ":"
+                             << (reply.isValid() ? QStringLiteral("not registered") : reply.error().message());
+        return false;
+    }
+    hostServiceName = name;
+    return true;
+}
+
+void StatusNotifierHost::Private::announceHost()
+{
+    QDBusMessage registerCall = QDBusMessage::createMethodCall(watcherService(), watcherPath(), watcherInterface(),
+                                                               QStringLiteral("RegisterStatusNotifierHost"));
+    registerCall << hostServiceName;
+    // Surface a rejected host registration: silently dropping the reply
+    // would leave IsStatusNotifierHostRegistered false with a clean log.
+    auto* registerWatcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(registerCall), q);
+    QObject::connect(registerWatcher, &QDBusPendingCallWatcher::finished, q, [](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        const QDBusPendingReply<> reply = *w;
+        if (reply.isError()) {
+            qCWarning(lcSniHost) << "RegisterStatusNotifierHost rejected:" << reply.error().message();
         }
-        isFirstRegistration = true;
+    });
+}
+
+void StatusNotifierHost::Private::registerHost()
+{
+    const bool isFirstRegistration = hostServiceName.isEmpty();
+    if (!claimHostName()) {
+        return;
     }
 
     // Tell whichever process owns the Watcher service that we're a
@@ -225,25 +253,14 @@ void StatusNotifierHost::Private::registerHost()
     // tray. That is reachable on a real desktop every time the watcher is
     // briefly gone (a Plasma restart), not just under test. `isServiceRegistered`
     // asks the bus daemon, which is always present and answers immediately, and
-    // the call below is built as a plain message so nothing introspects at all.
-    const bool watcherPresent = iface->isServiceRegistered(watcherService()).value();
+    // announceHost() builds its call as a plain message so nothing introspects at all.
+    const bool watcherPresent =
+        QDBusConnection::sessionBus().interface()->isServiceRegistered(watcherService()).value();
     if (isFirstRegistration) {
         qCInfo(lcSniHost) << "host name registered:" << hostServiceName << "watcher present?" << watcherPresent;
     }
     if (watcherPresent) {
-        QDBusMessage registerCall = QDBusMessage::createMethodCall(watcherService(), watcherPath(), watcherInterface(),
-                                                                   QStringLiteral("RegisterStatusNotifierHost"));
-        registerCall << hostServiceName;
-        // Surface a rejected host registration: silently dropping the reply
-        // would leave IsStatusNotifierHostRegistered false with a clean log.
-        auto* registerWatcher = new QDBusPendingCallWatcher(bus.asyncCall(registerCall), q);
-        QObject::connect(registerWatcher, &QDBusPendingCallWatcher::finished, q, [](QDBusPendingCallWatcher* w) {
-            w->deleteLater();
-            const QDBusPendingReply<> reply = *w;
-            if (reply.isError()) {
-                qCWarning(lcSniHost) << "RegisterStatusNotifierHost rejected:" << reply.error().message();
-            }
-        });
+        announceHost();
         seedExistingItems(false);
     } else if (!isFirstRegistration) {
         // Deferred-retry path: the watcher disappeared between our
@@ -435,8 +452,7 @@ StatusNotifierHost::StatusNotifierHost(QObject* parent)
         // registerHost() there would issue a second seed with the zombie
         // reaper armed, against our own freshly promoted watcher whose item
         // set is still empty, and reap every inherited item. The promotion
-        // handler has already issued the correct seed, and there is no foreign
-        // watcher to re-register with when we are the owner.
+        // handler has already registered the host and issued the correct seed.
         if (d->watcher && d->watcher->isServiceOwner()) {
             qCDebug(lcSniHost) << "watcher name registered by our own promotion; keeping the promotion's seed";
             return;
