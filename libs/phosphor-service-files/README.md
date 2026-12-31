@@ -858,6 +858,10 @@ Other programs can change the trash at the same time. These cases stay open:
 - When the process ends just after empty gave an entry its hidden name, the entry counts as not sure. It then stays in
   the trash with that name. The same is true when the disk reports an error for the hidden name and the library cannot
   see that only this name is left. An info file with the hidden name and no entry can then stay too.
+- A disk can delete an entry and still report an error. The entry counts as deleted when a look proves it. When no look
+  can tell, `isInTrash` is false, and the `reason` tells that and the error of the disk. The info file then stays,
+  because the entry can still be there. On NFS, there is often no proof, and for a
+  file never.
 - When the file goes away during a move to the trash, an info file with no entry can stay. It can also stay after a
   move that failed while an `emptyTrash()` with an older list worked on an entry with the same name.
 - When the `emptyTrash()` of another process hides an entry at the moment of the looks after a move with an error, the

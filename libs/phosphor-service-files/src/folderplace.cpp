@@ -111,7 +111,7 @@ namespace {
 std::expected<NodeId, int> idAt(const QByteArray& path)
 {
     const Descriptor there(::openat(AT_FDCWD, path.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
-    const auto found = there.isValid() ? nodeOf(there.get()) : std::unexpected(errno);
+    const auto found = there.isValid() ? freshNodeOf(there.get()) : std::unexpected(errno);
     return found ? std::expected<NodeId, int>(found->id) : std::unexpected(found.error());
 }
 
@@ -126,7 +126,8 @@ bool hasPlace(const Descriptor& entry, const NodeId& id)
 
 bool isDeleted(const Descriptor& entry, const Node& before)
 {
-    const auto now = entry.isValid() ? nodeOf(entry.get()) : std::unexpected(EBADF);
+    // The old data of a network disk would show an entry that its server deleted.
+    const auto now = entry.isValid() ? freshNodeOf(entry.get()) : std::unexpected(EBADF);
     // Some disks have no count of the links of a folder, and it is always 0 there.
     if (!now || before.links == 0) {
         return false;

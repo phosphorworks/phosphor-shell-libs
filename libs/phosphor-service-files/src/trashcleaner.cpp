@@ -64,6 +64,27 @@ ActionProblem removalProblem(const TrashFolder& trash, int error, const QString&
     }
 }
 
+/// `left` is a later look at the name. It can find an entry that the first look did not see.
+RemovalFault lookedAgain(RemovalFault fault, const std::expected<Node, int>& left, const NodeId& id)
+{
+    fault.isUnknown = fault.isUnknown && !(left && left->id == id);
+    return fault;
+}
+
+/// The removal of the entry itself failed. When nobody can tell if the entry is deleted, the
+/// reason says that, and it does not say that another program did something.
+ActionProblem faultProblem(const TrashFolder& trash, const RemovalFault& fault, bool isGone, const QString& what)
+{
+    if (!fault.isUnknown) {
+        return isGone ? changedProblem(what) : removalProblem(trash, fault.error, what);
+    }
+    const FileActionError error = errorOf(fault.error);
+    const bool isOfEntry = error == FileActionError::SourceMissing || error == FileActionError::FolderUnusable;
+    return {.error = isOfEntry ? FileActionError::OtherError : error,
+            .reason = what + QLatin1String(": ") + errorText(fault.error)
+                + QLatin1String(". The disk does not tell if it is deleted")};
+}
+
 enum class Look : quint8 {
     /// It is the entry of the list, with the same info file.
     Same,
@@ -595,16 +616,21 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
         Removals::shared().forgetHidden(entry.id);
         return {};
     }
-    const auto left = nodeAt(trash.files.get(), aside);
-    if (!left && left.error() == ENOENT) {
-        // Another program took it. Its origin stays, because that program can
+    const auto left = freshNodeAt(trash.files.get(), aside);
+    const bool isGone = !left && left.error() == ENOENT;
+    const RemovalFault fault = lookedAgain(removed.error(), left, entry.id);
+    ActionProblem problem = faultProblem(trash, fault, isGone, what);
+    if (isGone) {
+        // Another program took it, or nobody can tell. Its origin stays, because that program can
         // need it.
-        ActionProblem problem = changedProblem(what);
+        if (fault.isUnknown) {
+            keepHidden();
+        }
         tellPart(problem, removed.error(), entry.id);
         tellLeft(problem, leftInfo);
+        tellInfo(problem);
         return refuse(std::move(problem));
     }
-    ActionProblem problem = removalProblem(trash, removed.error().error, what);
     tellPart(problem, removed.error(), entry.id);
     tellLeft(problem, leftInfo);
     if (!giveNameBack(trash, aside, std::move(asideInfo), entry, problem)) {
@@ -648,9 +674,13 @@ TrashCleaner::Removed TrashCleaner::removeDirectly(const TrashFolder& trash, con
         Removals::shared().forgetHidden(entry.id);
         return {};
     }
-    const auto left = nodeAt(trash.files.get(), entry.name);
+    const auto left = freshNodeAt(trash.files.get(), entry.name);
     const bool isGone = !left && left.error() == ENOENT;
-    ActionProblem problem = isGone ? changedProblem(what) : removalProblem(trash, removed.error().error, what);
+    const RemovalFault fault = lookedAgain(removed.error(), left, entry.id);
+    ActionProblem problem = faultProblem(trash, fault, isGone, what);
+    if (fault.isUnknown) {
+        Removals::shared().keepHidden(entry.id); // an undo must not say that it left the trash
+    }
     tellPart(problem, removed.error(), entry.id);
     return std::unexpected(Refusal{std::move(problem)});
 }

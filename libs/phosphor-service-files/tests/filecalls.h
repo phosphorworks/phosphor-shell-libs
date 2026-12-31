@@ -67,8 +67,12 @@ void setStat(Stat change);
 /// hook. Call it in the main thread.
 [[nodiscard]] QString idAt(const QByteArray& path);
 [[nodiscard]] QStringList idsIn(const QByteArray& folder, const QByteArrayList& names);
-/// Makes statx() of an open file fail. It gets the path, and gives an `errno` value or 0.
-void setStatError(std::function<int(const QByteArray& path)> error);
+/// Makes statx() of an open file fail. It gets the path and the flags of the call, and gives an
+/// `errno` value or 0.
+void setStatError(std::function<int(const QByteArray& path, int flags)> error);
+
+/// Each disk is of this kind for fstatfs(), such as NFS_SUPER_MAGIC. 0 gives the real kind.
+void setDiskKind(long kind);
 
 /// The disk does each renameat2(), and then it can report an error, as a disk that loses the
 /// answer of its server. Gives an `errno` value or 0. It gets only the renames that were done.

@@ -69,6 +69,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: each failure of `emptyTrash()` tells with `isInTrash` if the entry was seen in the trash, and
   with `isUnsure` if the library possibly put it there by mistake. When a trash moves away during the work, each entry
   that is left has a failure. (phosphorworks/workspace#287)
+- phosphor-service-files: `emptyTrash()` counts an entry as deleted when the disk deletes it and reports an error, and its
+  info file goes. When no look can tell if the entry is deleted, `reason` says that, and the info file stays.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: `FileConflictAnswer::Replace` puts the old file in the trash, and the new one gets its name.
   `FileConflict::canReplace` is false when the old file has no trash or when the disk has no safe rename. When one of
   the two files changed since the question, the question comes again. `FileActionFailure::replacedAt` tells where the
