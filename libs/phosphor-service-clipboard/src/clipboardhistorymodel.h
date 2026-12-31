@@ -16,6 +16,9 @@
 #include <QHash>
 #include <QList>
 #include <QPointer>
+#include <QTimer>
+
+#include <chrono>
 
 namespace PhosphorServiceClipboard {
 
@@ -37,6 +40,11 @@ public:
     /// Watch @p source for selection changes and record each new selection.
     /// Passing nullptr detaches from the current source.
     void setSource(IClipboardSource* source);
+
+    /// How long a read goes on after the next selection came. Default 5 seconds. The
+    /// history has one read at a time, so another program that never finishes would
+    /// else stop it.
+    void setReadGrace(std::chrono::milliseconds grace);
 
     /// Maximum number of entries kept. Default 100. Lowering it evicts oldest rows immediately.
     void setMaxEntries(int max);
@@ -68,7 +76,9 @@ Q_SIGNALS:
 
 private:
     void onSelectionChanged(const QStringList& mimeTypes);
-    void onDataReceived(const QString& mimeType, const QByteArray& data);
+    void onReadFinished(quint64 id, bool ok, const QByteArray& data);
+    void giveUpRead();
+    void cancelRead();
     void startNextRead();
     void recordEntry(const QByteArray& content, const QString& mimeType, const QStringList& offeredTypes);
     void enforceCap();
@@ -76,12 +86,13 @@ private:
     QPointer<IClipboardSource> m_source;
     ClipboardHistoryStore m_store;
 
-    // Reads are serialized so an async delivery is never mis-attributed.
+    // One read at a time, so that the entries come in the order of the selections.
     QStringList m_latestTypes;
     QStringList m_readTypes;
     QString m_readMime;
-    bool m_reading = false;
+    quint64 m_readId = 0; // 0 is no read
     bool m_selectionChangedWhileReading = false;
+    QTimer m_grace; // runs from the first change during a read
 };
 
 } // namespace PhosphorServiceClipboard

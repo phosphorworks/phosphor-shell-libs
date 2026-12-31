@@ -3,6 +3,7 @@
 
 #include <PhosphorServiceClipboard/QmlRegistration.h>
 
+#include <PhosphorServiceClipboard/ClipboardFormats.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 
 #include <QQmlEngine>
@@ -29,6 +30,7 @@ void registerQmlTypes()
         // Instantiable host. The shell constructs the service in QML and binds
         // its history model; a plain type, NOT a singleton.
         qmlRegisterType<ClipboardService>(kModule, kModuleVersionMajor, kModuleVersionMinor, "ClipboardService");
+        qmlRegisterType<ClipboardFormats>(kModule, kModuleVersionMajor, kModuleVersionMinor, "ClipboardFormats");
     });
 }
 

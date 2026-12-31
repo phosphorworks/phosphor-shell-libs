@@ -29,6 +29,8 @@ import Phosphor.Service.Clipboard 1.0
 QtObject {
     id: root
     property ClipboardService service: ClipboardService {}
+    property ClipboardFormats files: ClipboardFormats { formats: ["text/uri-list"] }
+    readonly property bool isWritten: root.files.supported || root.files.write({ "text/uri-list": "a" })
     readonly property bool serviceSupported: root.service.supported
     readonly property var historyModel: root.service.history
     readonly property int historyCount: root.service.count
@@ -69,6 +71,7 @@ void ClipboardQmlFacadeTest::moduleLoadsAndServiceBinds()
     QCOMPARE(root->property("serviceSupported").toBool(), false);
     QVERIFY(root->property("historyModel").value<QObject*>() != nullptr);
     QVERIFY(root->property("historyCount").toInt() >= 0);
+    QCOMPARE(root->property("isWritten").toBool(), false);
 }
 
 void ClipboardQmlFacadeTest::invokablesAreCallable()

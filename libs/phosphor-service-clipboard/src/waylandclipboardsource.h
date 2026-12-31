@@ -4,10 +4,8 @@
 #pragma once
 
 // Internal (not installed) IClipboardSource backed by the foundation
-// data-control client. The production facade wires this to the history
-// model; it forwards PhosphorWayland::ClipboardDevice's selectionChanged /
-// dataReceived signals into the seam, and adds the write path (setSelection)
-// the copy action uses.
+// data-control client. It forwards the calls and the signals of
+// PhosphorWayland::ClipboardDevice.
 
 #include "iclipboardsource.h"
 
@@ -26,11 +24,11 @@ class WaylandClipboardSource : public IClipboardSource
 public:
     explicit WaylandClipboardSource(QObject* parent = nullptr);
 
-    void receive(const QString& mimeType) override;
-
-    /// Take ownership of the clipboard selection, offering @p data keyed by MIME
-    /// type (the copy-an-entry-back path). Beyond the read-only seam.
-    void setSelection(const QMap<QString, QByteArray>& data);
+    [[nodiscard]] quint64 read(const QString& mimeType, qint64 maxBytes) override;
+    void cancelRead(quint64 id) override;
+    [[nodiscard]] bool ownsSelection() const override;
+    void setSelection(const QMap<QString, QByteArray>& data) override;
+    void clearSelection() override;
 
 private:
     PhosphorWayland::ClipboardDevice m_device;

@@ -101,6 +101,34 @@ set_tests_properties(test_phosphorserviceclipboard_historymodel PROPERTIES
     LABELS "phosphorserviceclipboard"
 )
 
+# ClipboardFormats with a fake clipboard. It compiles the class, because only a
+# friend can give it the fake.
+add_executable(test_phosphorserviceclipboard_formats
+    test_clipboardformats.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include/PhosphorServiceClipboard/ClipboardFormats.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/clipboardformats.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/clipboardhistorystore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/iclipboardsource.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/waylandclipboardsource.cpp
+)
+target_compile_definitions(test_phosphorserviceclipboard_formats
+    PRIVATE PHOSPHORSERVICECLIPBOARD_STATIC_DEFINE
+)
+target_include_directories(test_phosphorserviceclipboard_formats
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include
+        ${CMAKE_CURRENT_BINARY_DIR}/..
+)
+target_link_libraries(test_phosphorserviceclipboard_formats
+    PRIVATE Qt6::Test Qt6::Qml PhosphorWayland::PhosphorWayland)
+add_test(NAME test_phosphorserviceclipboard_formats COMMAND test_phosphorserviceclipboard_formats)
+phosphor_apply_test_isolation(test_phosphorserviceclipboard_formats)
+phosphor_append_test_environment(test_phosphorserviceclipboard_formats "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorserviceclipboard_formats PROPERTIES
+    LABELS "phosphorserviceclipboard"
+)
+
 # Store unit test: round-trips entries through a temp directory (no real user
 # data). Compiles clipboardstore.cpp directly, with no compositor; it links
 # only PhosphorPaths, through which the store names its default directory.

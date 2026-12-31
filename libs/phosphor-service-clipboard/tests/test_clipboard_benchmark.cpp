@@ -82,22 +82,37 @@ void logBench(const char* name, int items, long long us, const AllocScope& alloc
 #endif
 }
 
-// Zero-overhead fake source delivering a pre-selected payload synchronously.
+// Zero-overhead fake source that answers the one read of each selection.
 class BenchClipboardSource final : public IClipboardSource
 {
 public:
-    void receive(const QString& mimeType) override
+    quint64 read(const QString&, qint64) override
     {
-        Q_EMIT dataReceived(mimeType, m_current);
+        return ++m_lastId;
+    }
+    void cancelRead(quint64) override
+    {
+    }
+    bool ownsSelection() const override
+    {
+        return false;
+    }
+    void setSelection(const QMap<QString, QByteArray>&) override
+    {
+    }
+    void clearSelection() override
+    {
     }
 
     void push(const QStringList& offered, const QByteArray& bytes)
     {
         m_current = bytes;
         Q_EMIT selectionChanged(offered);
+        Q_EMIT readFinished(m_lastId, true, m_current);
     }
 
 private:
+    quint64 m_lastId = 0;
     QByteArray m_current;
 };
 
