@@ -126,6 +126,9 @@ target_link_libraries(test_phosphorservicefiles_trashdoubtraces PRIVATE ${CMAKE_
 _phosphorservicefiles_test(test_phosphorservicefiles_targetfolder
     test_targetfolder.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_targetfolder PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_intofolder
+    test_intofolder.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_intofolder PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_onlycopy
     test_onlycopy.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_onlycopy PRIVATE ${CMAKE_DL_LIBS})

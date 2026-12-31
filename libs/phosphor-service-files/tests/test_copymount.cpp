@@ -8,6 +8,8 @@
 #include "testmounts.h"
 #include "trashtest.h"
 
+#include <PhosphorServiceFiles/FileClipboard.h>
+
 #include <QCoreApplication>
 #include <QFile>
 #include <QTest>
@@ -58,6 +60,56 @@ FileActionResult replaceWith(Actions& actions, const QByteArray& path, const QBy
     return result;
 }
 
+/// A folder goes into itself through a second mount or a bind mount, in each of the calls with a folder icon. `second`
+/// is another mount of `disk`. Neither the bytes of the paths nor a way up shows it.
+int iconsIntoThemselves(const QByteArray& disk, const QByteArray& second)
+{
+    const QByteArray top = disk + "/icons/top";
+    const QByteArray below = root() + "/below";
+    CHECK(putFolder(top + "/in/deep") && put(top + "/x", "x") && bindAt(top + "/in", below));
+    const QByteArray folder = disk + "/icons";
+    CHECK(putLink(folder + "/second", second + "/icons/top/in") && putLink(folder + "/bind", below)
+          && putLink(folder + "/deep", below + "/deep"));
+    // The icon is a mounted folder itself.
+    CHECK(bindAt(top + "/in", folder + "/mounted"));
+    Actions actions;
+    actions->setFolder(QFile::decodeName(folder));
+    for (const QByteArray name : {"second", "bind", "deep", "mounted"}) {
+        const QString id = FileIds::idAt(folder + '/' + name);
+        const QByteArrayList paths{second + "/icons/top"};
+        for (const quint64 call :
+             {actions->copyInto({"top"}, name, id), actions->moveInto({"top"}, idsOf(actions, {"top"}), name, id),
+              actions->copyPathsInto(paths, name, id), actions->movePathsInto(paths, name, id)}) {
+            const FileActionResult result = actions.wait(call);
+            CHECK(result.error == FileActionError::IntoItself && result.failures.size() == 1);
+            CHECK(result.failures[0].outcome == FileOutcome::Unchanged);
+            CHECK(names(top) == (QByteArrayList{"in", "x"}) && names(top + "/in") == QByteArrayList{"deep"});
+            CHECK(names(top + "/in/deep").isEmpty());
+        }
+        FileClipboard clipboard;
+        clipboard.setActions(&*actions);
+        QVariantMap contents;
+        QObject::connect(&clipboard, &FileClipboard::offered, &clipboard, [&contents](const QVariantMap& offered) {
+            contents = offered;
+        });
+        CHECK(clipboard.cut({"top"}, idsOf(actions, {"top"})));
+        clipboard.setContents(1, contents);
+        CHECK(actions.wait(clipboard.pasteInto(name, id).id).error == FileActionError::IntoItself);
+        CHECK(content(top + "/x") == "x" && names(top + "/in/deep").isEmpty());
+    }
+    // The icon leads to a disk that is mounted in the source.
+    CHECK(mountAt(top + "/usb") && putLink(folder + "/usb", top + "/usb"));
+    const QString usb = FileIds::idAt(folder + "/usb");
+    CHECK(actions.wait(actions->copyInto({"top"}, "usb", usb)).error == FileActionError::IntoItself);
+    CHECK(actions.wait(actions->moveInto({"top"}, idsOf(actions, {"top"}), "usb", usb)).error
+          == FileActionError::IntoItself);
+    CHECK(names(top + "/usb").isEmpty() && content(top + "/x") == "x");
+    CHECK(::umount(QByteArray(top + "/usb").constData()) == 0);
+    CHECK(::umount(QByteArray(folder + "/mounted").constData()) == 0 && ::umount(below.constData()) == 0);
+    clear(folder);
+    return 0;
+}
+
 int moveBetweenDisks()
 {
     const QByteArray disk = root() + "/stage";
@@ -96,6 +148,9 @@ int moveBetweenDisks()
     CHECK(actions.wait(actions->moveTo({"dir"}, idsOf(actions, {"dir"}), second + "/dir/in")).error
           == FileActionError::IntoItself);
     CHECK(names(disk + "/dir") == (QByteArrayList{"in", "l"}));
+    if (const int code = iconsIntoThemselves(disk, second); code != 0) {
+        return code;
+    }
 
     // A bind mount leads into the folder to replace, and no way up shows that.
     const QByteArray inner = root() + "/inner";

@@ -88,6 +88,10 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
             return std::nullopt;
         }
     }
+    // The same folder has the same id through each link and each mount. So this comes before the look at the mount.
+    if (m_forbidden && node->id == *m_forbidden) {
+        return fault(CopyFault::Kind::IntoItself);
+    }
     if (!m_start) {
         m_start = *node;
     } else if (!isOnMount(*node, *m_start)) {
@@ -99,10 +103,6 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     }
     if (!S_ISDIR(node->mode)) {
         return Item{Step::Entry, name, *node, std::move(found)};
-    }
-    // The same folder has the same id through each link and each mount.
-    if (m_forbidden && node->id == *m_forbidden) {
-        return fault(CopyFault::Kind::IntoItself);
     }
 
     Descriptor folder(::openat(found.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));

@@ -54,6 +54,8 @@ private:
         std::unique_ptr<UndoMark> mark = {};
     };
 
+    /// The folder of the call. Another one at its path is a problem when the call held the folder.
+    [[nodiscard]] std::expected<Descriptor, ActionProblem> openOwnFolder() const;
     /// Counts for the progress only. The old folder can be missing until a later
     /// entry is back, so its turn tells if the way back is free.
     void countFirst(Entry& entry);

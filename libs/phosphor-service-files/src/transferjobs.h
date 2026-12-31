@@ -27,7 +27,8 @@ class TransferJobs : public QObject
     Q_OBJECT
 
 public:
-    /// Keeps the call until `start()`.
+    /// Keeps the call until `start()`. One with `TransferRequest::findsIds` gets its thread at once, and looks
+    /// at its files.
     void add(TransferRequest request);
     void start(quint64 id);
     /// The call with this id is an undo. It can become the undo of a copy or a
@@ -56,11 +57,15 @@ private:
         quint64 question = 0;
         /// Lives in `thread`, and is deleted there.
         TransferTask* task = nullptr;
+        bool isStarted = false;
         std::unique_ptr<WorkerThread> thread;
     };
 
+    /// Makes the task and its thread.
     template<typename MakeTask>
-    void run(Job& job, MakeTask makeTask);
+    void make(Job& job, MakeTask makeTask);
+    void makeTransfer(Job& job);
+    static void run(Job& job);
     /// Gives the job whose question this is, and takes the question.
     [[nodiscard]] Job* takeQuestion(quint64 question);
     /// Keeps the question. False when the call is over for the user.

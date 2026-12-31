@@ -129,6 +129,7 @@ FileActions {
 // actions.copyTo([fileName], "/home/maya/Documents")
 // actions.duplicate([fileName])
 // actions.moveHere(paths) and actions.moveTo([fileName], [fileId], "/home/maya/Documents")
+// actions.copyInto([fileName], folderName, folderId), for a drop onto a folder icon
 // The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
 // The click on "Replace": actions.answer(conflict.question, Files.Replace, forAll)
 // The close button of the task: actions.cancel(id)
@@ -229,9 +230,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 
 ## Actions
 
-- **The file that the user saw.** `rename()`, `renameAll()`, `moveToTrash()` and `moveTo()` take the `fileId` of each
-  row. When the name has another file now, that entry gives `ChangedSince` and nothing of it changes. The next try can
-  use the new id. The user can still want that, so do not try again without the user.
+- **The file that the user saw.** `rename()`, `renameAll()`, `moveToTrash()`, `moveTo()` and `moveInto()` take the
+  `fileId` of each row. When the name has another file now, that entry gives `ChangedSince` and nothing of it changes.
+  The next try can use the new id. The user can still want that, so do not try again without the user.
 - **The view after a refusal.** Each `DesktopFolderModel` of the process reads its folder again after `ChangedSince`,
   `SourceMissing` and `SourceKept`. The scan begins after `finished()`, so a slot of that signal still sees the old
   `fileId`.
@@ -244,8 +245,8 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   name, and it never replaces an entry. When its name is taken by then, it stays where it is. For `rename()`, `fileName`
   tells the place. For the trash and a move, `reason` tells it.
 - **Actions with no id.** `moveHere()` has only paths, because a drop of another program has no more. It moves what is
-  at the path when its turn comes. `moveAppLinksToTrash()` looks at the content of each file. `makeLink()` and the
-  copies take no original away.
+  at the path when its turn comes. `movePathsInto()` finds the ids itself. `moveAppLinksToTrash()` looks at the content
+  of each file. `makeLink()` and the copies take no original away.
 - **Names.** A new entry with a name that is taken gets the next free number, before the extension: "New text file
   2.txt". A base name that is too long gets shorter, and no character is divided. `rename()` never uses a number.
 - **Several entries.** `renameAll()` gives entries one name and a number, in the order of the list. It takes the text
@@ -601,6 +602,55 @@ These cases stay open:
 - An empty folder that another program puts at the hidden name of the copy can go away.
 - An end of the process can leave a hidden, incomplete entry, or both the source and the copy.
 
+## Into a folder icon
+
+`copyInto()`, `moveInto()`, `copyPathsInto()` and `movePathsInto()` copy and move into a folder icon of `folder`. The
+first two take entries of `folder`, and the other two take paths of any place. The rules are those of `copyTo()` and
+`moveTo()`. These come with them:
+
+- **The folder that the user saw.** The icon is a folder or a link to one. `folderName` and `folderId` are the roles
+  `fileName` and `fileId` of its row. For a link, both are those of the link, because the row knows no more. When the
+  work begins and the name has another entry, or the id cannot be read, the call does nothing and gives `ChangedSince`.
+- **Opened once.** The call opens the folder at its start and works only in that one. It reads the text of a link from
+  the link that it compared. A relative text counts from the open desktop folder. So a link that gets another target
+  during the work changes nothing: all files go to the first folder. No id tells if another folder came to the target of
+  the link before the start.
+- **The files of `movePathsInto()`.** The call has no ids. So it looks at the paths at once, also while it waits for
+  earlier actions, and then moves only these files. A file that another program puts at a path after that stays, with
+  `ChangedSince`. So does one that comes to a path that was empty. The look comes a moment after the call, in its own
+  thread. An exchange in this moment is not seen.
+- **A disk that is mounted on demand.** The first call mounts it. After that, the row can still have the id of the empty
+  folder, and the next call gives `ChangedSince`. Then the model reads the folder again, and the row has the new id. The
+  same is true when the disk goes away again.
+- **A folder into itself** gives `IntoItself`, also through a link, a second mount and a bind mount. The library
+  compares the identity of the folders and not their paths. It does this before it writes or moves something of that
+  entry. When the entry has another fault too, such as a pipe, the failure can have that one.
+- **A link to the desktop folder.** For an entry that is there already, a copy gets a number, and a move puts it in
+  `skipped`.
+- **Undo.** It works only in the folder that the call had open. When nothing is at the path of that folder any more, the
+  undo changes nothing and gives `FolderUnusable`. When the path leads to another folder, it gives `ChangedSince`. The
+  link of the icon does not count.
+
+When the call did not begin, `failures` is empty, and `FileActionResult::error` counts for all entries. Else each entry
+that is not done has a failure. Two kinds have none: the entries in `skipped`, and the ones that had no turn after a
+`cancel()`. This is what the values tell about the folder:
+
+| What happened | `error` | `targetFolder` | `outcome` | More |
+| --- | --- | --- | --- | --- |
+| The name had another entry at the start | `ChangedSince` of the result | none | none | No `failures`: nothing changed. |
+| The icon was gone at the start, or its link led nowhere | `FolderUnusable` of the result | none | none | No `failures`: nothing changed. `folderState` tells why. |
+| The folder went away or was exchanged before the first file | `FolderUnusable` | `Moved` or `Deleted` | `Unchanged` | `fileNames` is empty. Each entry has a failure. |
+| The same after the first of several files | `FolderUnusable` | `Moved` or `Deleted` | `Unchanged` | `fileNames` has the complete ones. Each other entry has a failure. |
+| The same during the copy of the only file | `FolderUnusable` | `Moved` or `Deleted` | `Unchanged` | The copy goes away again. `fileNames` is empty. |
+| The same after the copy of a move, and before its original goes | `SourceKept` | `Moved` | `BothStay` | `newName` is the name in the moved folder. |
+| The same after the original is gone | `SourceKept` | `Moved` | `OriginalGone` | `newName` as above. `isNewComplete` tells if it has all. |
+| A hidden part stays in the old folder | The error that ended the copy, such as `DiskFull` | `Moved` | As in the other rows | `hiddenNames` has the part. |
+
+A folder that another one replaced counts as `Moved` while the old one still exists, because the library follows the
+open folder. `NotFound` comes in place of `Moved` when nothing tells where the folder is, such as after its disk went
+away. When the folder is deleted with the copy in it, a move whose original is there gives `SourceKept` with `Unchanged`
+and no `newName`. When the original is gone too, the error is `SourceMissing`.
+
 ## Replace
 
 `FileConflictAnswer::Replace` puts the old entry in the trash, and the new one gets its name. A folder is replaced as a
@@ -696,9 +746,9 @@ These cases stay open:
   the name and stays there. The result is `ChangedSince`.
 - The library knows the disk of the old entry only by its device number. When another disk is mounted at the same path
   with the same number, and its trash does not have the entry, `replacedState` is `NotInTrash`.
-- A folder can have a device number of its own, such as a btrfs subvolume and maybe a folder on some overlay disks. After
-  the Replace of such a folder and an `emptyTrash()`, the undo cannot see that the old entry is gone. `replacedState` is
-  then `CanBeInTrash` and not `NotInTrash`. The undo changes nothing, and no file is lost.
+- A folder can have a device number of its own, such as a btrfs subvolume and maybe a folder on some overlay disks.
+  After the Replace of such a folder and an `emptyTrash()`, the undo cannot see that the old entry is gone.
+  `replacedState` is then `CanBeInTrash` and not `NotInTrash`. The undo changes nothing, and no file is lost.
 - An `emptyTrash()` with an older list can give the old entry a hidden name and fail to give its name back. When the
   disk also refuses the look at the hidden name, the library does not know which entry has it. `replacedState` can then
   be `NotInTrash`, although the old entry is in the trash with the hidden name.
@@ -733,8 +783,9 @@ FileClipboard {
   wrong escape. The limits are 10000 files and 4 MiB for each format.
 - **Cut or copy.** It is a cut only when a format says so, and no other one says that it is a copy or names other files.
   Else a paste copies.
-- **A paste is an action.** It is `copyHere()`, `moveHere()`, `copyTo()` or `moveTo()`, with the same questions, results
-  and undo. It replaces no file, starts nothing and approves no app link.
+- **A paste is an action.** `paste()` is `copyHere()` or `moveHere()`. `pasteInto(folderName, folderId)` is one of the
+  four calls into a folder icon. The questions, the results and the undo are the same. A paste replaces no file, starts
+  nothing and approves no app link.
 - **The present content counts.** A paste takes what the clipboard has at that moment. While a new content is not read
   yet, `paste()` gives `NoFiles`. After `cut()` and `copy()`, only a content with a larger `number` counts.
 - **Only the move removes an original.** After a paste of a cut, the programs above change only the clipboard: they
@@ -747,14 +798,16 @@ FileClipboard {
   gone after a fault of the disk. A file with a complete copy that is still there (`SourceKept`, or `hasHiddenCopy`), so
   that a second paste makes no second copy. A folder of which a part is gone (`OriginalPartial`). A file with
   `ChangedSince`, because another file can be at its name. That is so too when only the old file of a "Replace" changed
-  at that moment. The user can cut it again.
+  at that moment. The user can cut it again. When the whole `pasteInto()` gives `ChangedSince` with no `failures`,
+  nothing moved, and all files can be pasted again.
 - **A cut of the own folder.** `cut()` takes the `fileId` of each file, and `pasteInto()` moves only that file. A file
   that got a new name with `rename()` or `renameAll()`, or went away with `moveToTrash()`, is not cut any more. Another
   folder of `actions` ends the cut. After the paste, `offered()` gives the files that stayed, or an empty content. So
   other programs do not see old paths. When the clipboard has another content at that moment, this comes only when the
   cut comes back, such as from a history.
 - **A cut and a paste in the same folder.** Nothing moves. A cut of `cut()` ends, and the `id` is 0 with no error. For a
-  cut of another program, a move runs that puts all files in `skipped`, and the cut stays.
+  cut of another program, a move runs that puts all files in `skipped`, and the cut stays. That is so too for
+  `pasteInto()` with a link to the folder of `actions`.
 - **A content of another program stays.** `isUpdate` of `offered()` is false only after `cut()` and `copy()`. Else, the
   app must write the contents only when the clipboard still has the last ones of this object. The news of another
   content can be on its way. `offered()` comes only after `cut()` or `copy()`, or while the clipboard has the content of
@@ -762,15 +815,14 @@ FileClipboard {
 
 These limits stay:
 
-- `pasteInto()` into another folder takes only files of `cut()` and `copy()`, and only while `actions` has their folder.
-  For other files, `canPasteInto` is false and the call gives `NotIntoFolder`.
 - The undo of a new entry or of a copy, and a `moveTo()` without this object, do not end the cut of a file. Its old path
   stays on the clipboard. The paste of `cut()` then fails for this file and moves no other one. Another program that
   pastes takes what is at the path.
 - When `actions` gets another folder, a rename or a move to the trash in the old one can still have no result. The undo
   of a rename can work in the old one too. Each ends the cut of a file with the same name in the new folder. The user
   can cut it again.
-- A cut of another program has no file ids. The move takes the file that is at the path when its turn comes.
+- A cut of another program has no file ids. `paste()` moves the file that is at the path when its turn comes, and
+  `pasteInto()` the one that is there a moment after the call.
 - After a paste of a cut of another program, the clipboard keeps the old content. This library does not clear it.
 - The format for files of a sandbox (`application/vnd.portal.filetransfer`) is not read. A program in a sandbox that
   gives only this format gives `NoFiles`.

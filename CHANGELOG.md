@@ -57,6 +57,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   A paste is an action of `FileActions`. A cut works once, and after a failure or a stop, only the files that stayed can
   be pasted again. The app reads and writes the clipboard. The result of `rename()` and of its undo now has `oldNames`,
   as the one of `renameAll()`. (phosphorworks/workspace#287)
+- **Breaking:** phosphor-service-files: `copyInto()`, `moveInto()`, `copyPathsInto()` and `movePathsInto()` copy and move
+  files into a folder icon, which can be a link to a folder. They take its name and its `fileId`, and change nothing when
+  the name has another folder now. The folder is opened once, so a link that changes during the work has no effect, and
+  the undo works only in that folder. `movePathsInto()` looks at the paths directly after the call, and moves only the
+  files that it finds then. `FileClipboard::pasteInto()` takes the name and the id of the icon in place of a path, and
+  also pastes files of other programs. `canPasteInto` and `NotIntoFolder` are gone. (phosphorworks/workspace#287)
 - phosphor-service-files: an action goes on when the disk did a rename and reported an error, such as when it lost the
   answer of its server. When the disk then refuses each look, `reason` tells the name that the entry can have, also
   after `renameAll()`. (phosphorworks/workspace#287)

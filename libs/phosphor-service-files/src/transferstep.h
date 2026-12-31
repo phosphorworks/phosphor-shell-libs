@@ -37,6 +37,8 @@ struct Transfers
     /// The path of the folder.
     QByteArray folder;
     std::vector<TransferredEntry> entries;
+    /// The folder itself, when the undo must refuse another one at the path.
+    std::optional<NodeId> folderId = {};
 };
 
 } // namespace PhosphorServiceFiles

@@ -23,6 +23,14 @@
 
 namespace PhosphorServiceFiles {
 
+/// A folder icon of the folder of the `FileActions`.
+struct FolderIcon
+{
+    QByteArray name;
+    /// The one that the user saw. For a link, it is that of the link. Empty when nobody can read it.
+    std::optional<NodeId> id;
+};
+
 /// One call that copies or moves entries.
 struct TransferRequest
 {
@@ -33,13 +41,17 @@ struct TransferRequest
     QString folder;
     QString home;
     TrashEnvironment trash;
-    /// The path of the target, or nothing when it is `folder`.
+    /// The path of the target. With no `target` and no `icon`, it is `folder`.
     std::optional<QByteArray> target;
+    /// The target, when it is an entry of `folder`.
+    std::optional<FolderIcon> icon = {};
     /// Names of entries in `folder`, or absolute paths when `arePaths` is true.
     QByteArrayList entries;
     bool arePaths = false;
     /// The files that the user saw. Nothing for a call that takes no ids.
     std::optional<KnownIds> ids = {};
+    /// `prepare()` finds the ids, and the call acts only on these files. For a call that has only paths.
+    bool findsIds = false;
 };
 
 /// Does one call that copies or moves entries, and asks the user.
@@ -54,6 +66,7 @@ class TransferWorker : public TransferTask
 public:
     TransferWorker(TransferRequest request, TransferStop stop);
 
+    void prepare() override;
     void run() override;
     void answer(quint64 question, FileConflictAnswer answer, bool forAll) override;
     void wake() override;
@@ -122,6 +135,7 @@ private:
     [[nodiscard]] std::expected<void, ActionProblem> openFolders();
     [[nodiscard]] CopyTarget place() const;
     void addEntries();
+    void findIds();
     void countAll();
     void countEntry(Entry& entry);
     [[nodiscard]] std::optional<ActionProblem> problemOf(const Entry& entry,
@@ -164,6 +178,9 @@ private:
     void end();
 
     const TransferRequest m_request;
+    /// Those of the request, or what `findIds()` found. The key is what the call gave.
+    std::optional<KnownIds> m_ids;
+    bool m_isPrepared = false;
 
     QByteArray m_targetPath;
     Descriptor m_target;

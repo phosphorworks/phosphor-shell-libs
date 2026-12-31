@@ -48,11 +48,8 @@ class PHOSPHORSERVICEFILES_EXPORT FileClipboard : public QObject
     Q_OBJECT
     Q_DISABLE_COPY_MOVE(FileClipboard)
     Q_PROPERTY(PhosphorServiceFiles::FileActions* actions READ actions WRITE setActions NOTIFY actionsChanged)
-    /// `paste()` has something to do.
+    /// `paste()` and `pasteInto()` have something to do.
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY changed)
-    /// `pasteInto()` has something to do. It works only with files that `cut()` or
-    /// `copy()` of this object took.
-    Q_PROPERTY(bool canPasteInto READ canPasteInto NOTIFY changed)
     /// The files of the last `cut()` that wait for a paste, and their ids in the same
     /// order.
     Q_PROPERTY(QByteArrayList cutNames READ cutNames NOTIFY changed)
@@ -65,7 +62,6 @@ public:
     [[nodiscard]] FileActions* actions() const;
     void setActions(FileActions* actions);
     [[nodiscard]] bool canPaste() const;
-    [[nodiscard]] bool canPasteInto() const;
     [[nodiscard]] QByteArrayList cutNames() const;
     [[nodiscard]] QStringList cutIds() const;
 
@@ -86,8 +82,9 @@ public:
 
     /// Pastes into the folder of `actions`.
     Q_INVOKABLE PhosphorServiceFiles::FilePaste paste();
-    /// Pastes into another folder. `folder` has the exact bytes of its absolute path.
-    Q_INVOKABLE PhosphorServiceFiles::FilePaste pasteInto(const QByteArray& folder);
+    /// Pastes into a folder icon of the folder of `actions`. The name and the id are as in
+    /// `FileActions::copyInto()`.
+    Q_INVOKABLE PhosphorServiceFiles::FilePaste pasteInto(const QByteArray& folderName, const QString& folderId);
 
 Q_SIGNALS:
     void actionsChanged();
@@ -107,7 +104,7 @@ private:
     void offer(bool isUpdate);
     void offerAgain();
     bool take(const QByteArrayList& fileNames, const QStringList& fileIds, bool isCut);
-    FilePaste start(const QByteArray& folder);
+    [[nodiscard]] FilePaste used(quint64 id, const QByteArrayList& entries);
 
     std::unique_ptr<State> d;
 };

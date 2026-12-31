@@ -30,7 +30,7 @@ struct Call
     QByteArray from;
     /// The name that the call makes. Empty when it has none.
     QByteArray to;
-    /// The flags of statx(), else 0.
+    /// The flags of statx() and openat(), else 0.
     int flags = 0;
     /// The path of the open folder of `from`, or that of the file of a call that
     /// has only a descriptor: write(), pread(), pwrite(), copy_file_range() (the

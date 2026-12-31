@@ -220,6 +220,45 @@ quint64 FileActions::moveTo(const QByteArrayList& fileNames, const QStringList& 
     return startTransfer(std::move(request));
 }
 
+quint64 FileActions::copyInto(const QByteArrayList& fileNames, const QByteArray& folderName, const QString& folderId)
+{
+    TransferRequest request;
+    request.entries = fileNames;
+    request.icon = {folderName, nodeIdFromText(folderId)};
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::copyPathsInto(const QByteArrayList& paths, const QByteArray& folderName, const QString& folderId)
+{
+    TransferRequest request;
+    request.entries = paths;
+    request.arePaths = true;
+    request.icon = {folderName, nodeIdFromText(folderId)};
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::moveInto(const QByteArrayList& fileNames, const QStringList& fileIds, const QByteArray& folderName,
+                              const QString& folderId)
+{
+    TransferRequest request;
+    request.action = FileAction::Move;
+    request.entries = fileNames;
+    request.ids = knownIds(fileNames, fileIds);
+    request.icon = {folderName, nodeIdFromText(folderId)};
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::movePathsInto(const QByteArrayList& paths, const QByteArray& folderName, const QString& folderId)
+{
+    TransferRequest request;
+    request.action = FileAction::Move;
+    request.entries = paths;
+    request.arePaths = true;
+    request.findsIds = true;
+    request.icon = {folderName, nodeIdFromText(folderId)};
+    return startTransfer(std::move(request));
+}
+
 void FileActions::answer(quint64 question, FileConflictAnswer answer, bool forAll)
 {
     m_queue->transfers.answer(question, answer, forAll);
