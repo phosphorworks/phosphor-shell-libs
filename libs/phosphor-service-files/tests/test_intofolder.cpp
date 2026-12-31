@@ -458,9 +458,9 @@ private Q_SLOTS:
         QVERIFY(!makeIcon(false).isEmpty() && put(from("a"), "a") && put(from("b"), "b") && put(from("d"), "d"));
         Gate gate;
         QSemaphore seen;
-        FileCalls::setHook([&, isHeld = false](const Call& call) mutable {
-            if (!isHeld && call.function == "mkdirat") {
-                isHeld = true;
+        // Two threads ask at the same time.
+        FileCalls::setHook([&, isHeld = std::make_shared<std::atomic_bool>()](const Call& call) {
+            if (call.function == "mkdirat" && !isHeld->exchange(true)) {
                 gate.reached.release();
                 gate.goOn.acquire();
             }
@@ -995,9 +995,9 @@ private Q_SLOTS:
         QVERIFY(!makeIcon(false).isEmpty() && put(from("a"), "a"));
         Gate gate;
         QSemaphore seen;
-        FileCalls::setHook([&, isHeld = false](const Call& call) mutable {
-            if (!isHeld && call.function == "mkdirat") {
-                isHeld = true;
+        // Two threads ask at the same time.
+        FileCalls::setHook([&, isHeld = std::make_shared<std::atomic_bool>()](const Call& call) {
+            if (call.function == "mkdirat" && !isHeld->exchange(true)) {
                 gate.reached.release();
                 gate.goOn.acquire();
             }
