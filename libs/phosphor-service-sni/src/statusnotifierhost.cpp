@@ -150,6 +150,8 @@ public:
 
     void connectToWatcher();
     void registerHost();
+    bool claimHostName();
+    void announceHost();
     void seedExistingItems(bool skipZombieReap);
     void onItemRegistered(const QString& canonical);
     void onItemLoaded(const QString& canonical, quint64 generation);
@@ -214,48 +216,66 @@ void StatusNotifierHost::Private::connectToWatcher()
                              [this](const QString& c) {
                                  onItemUnregistered(c);
                              });
+            // The host was registered only with the watcher that ended. Some apps show no item until the watcher
+            // tells that it has a host.
+            if (claimHostName()) {
+                announceHost();
+            }
             seedExistingItems(true);
         });
     }
 }
 
-void StatusNotifierHost::Private::registerHost()
+bool StatusNotifierHost::Private::claimHostName()
 {
-    auto bus = QDBusConnection::sessionBus();
-    QDBusConnectionInterface* iface = bus.interface();
+    if (!hostServiceName.isEmpty()) {
+        return true;
+    }
+    QDBusConnectionInterface* iface = QDBusConnection::sessionBus().interface();
     if (!iface) {
         qCWarning(lcSniHost) << "no session bus connection; SNI host disabled";
+        return false;
+    }
+    const auto name = QStringLiteral("org.kde.StatusNotifierHost-%1").arg(QCoreApplication::applicationPid());
+    const auto reply = iface->registerService(name, QDBusConnectionInterface::DontQueueService);
+    if (!reply.isValid() || reply.value() != QDBusConnectionInterface::ServiceRegistered) {
+        qCWarning(lcSniHost) << "failed to register host service" << name << ":"
+                             << (reply.isValid() ? QStringLiteral("not registered") : reply.error().message());
+        return false;
+    }
+    hostServiceName = name;
+    return true;
+}
+
+void StatusNotifierHost::Private::announceHost()
+{
+    QDBusMessage registerCall = QDBusMessage::createMethodCall(watcherService(), watcherPath(), watcherInterface(),
+                                                               QStringLiteral("RegisterStatusNotifierHost"));
+    registerCall << hostServiceName;
+    auto* registerWatcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(registerCall), q);
+    QObject::connect(registerWatcher, &QDBusPendingCallWatcher::finished, q, [](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        const QDBusPendingReply<> reply = *w;
+        if (reply.isError()) {
+            qCWarning(lcSniHost) << "RegisterStatusNotifierHost rejected:" << reply.error().message();
+        }
+    });
+}
+
+void StatusNotifierHost::Private::registerHost()
+{
+    const bool isFirstRegistration = hostServiceName.isEmpty();
+    if (!claimHostName()) {
         return;
     }
-    bool isFirstRegistration = false;
-    if (hostServiceName.isEmpty()) {
-        hostServiceName = QStringLiteral("org.kde.StatusNotifierHost-%1").arg(QCoreApplication::applicationPid());
-        const auto reply = iface->registerService(hostServiceName, QDBusConnectionInterface::DontQueueService);
-        if (!reply.isValid() || reply.value() != QDBusConnectionInterface::ServiceRegistered) {
-            qCWarning(lcSniHost) << "failed to register host service" << hostServiceName << ":"
-                                 << (reply.isValid() ? QStringLiteral("not registered") : reply.error().message());
-            hostServiceName.clear();
-            return;
-        }
-        isFirstRegistration = true;
-    }
 
-    const bool watcherPresent = iface->isServiceRegistered(watcherService()).value();
+    const bool watcherPresent =
+        QDBusConnection::sessionBus().interface()->isServiceRegistered(watcherService()).value();
     if (isFirstRegistration) {
         qCInfo(lcSniHost) << "host name registered:" << hostServiceName << "watcher present?" << watcherPresent;
     }
     if (watcherPresent) {
-        QDBusMessage registerCall = QDBusMessage::createMethodCall(watcherService(), watcherPath(), watcherInterface(),
-                                                                   QStringLiteral("RegisterStatusNotifierHost"));
-        registerCall << hostServiceName;
-        auto* registerWatcher = new QDBusPendingCallWatcher(bus.asyncCall(registerCall), q);
-        QObject::connect(registerWatcher, &QDBusPendingCallWatcher::finished, q, [](QDBusPendingCallWatcher* w) {
-            w->deleteLater();
-            const QDBusPendingReply<> reply = *w;
-            if (reply.isError()) {
-                qCWarning(lcSniHost) << "RegisterStatusNotifierHost rejected:" << reply.error().message();
-            }
-        });
+        announceHost();
         seedExistingItems(false);
     } else if (!isFirstRegistration) {
         qCInfo(lcSniHost) << "watcher iface not available, deferring registration for" << hostServiceName;

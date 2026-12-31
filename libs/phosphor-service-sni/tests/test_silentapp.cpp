@@ -307,6 +307,10 @@ protected:
             }
             m_ready.release();
             exec();
+            // The bus sees the end of the connection only later, and the next host would find the name taken.
+            if (m_ownsWatcher) {
+                bus.unregisterService(watcherName);
+            }
         }
         QDBusConnection::disconnectFromBus(m_connection);
     }
@@ -589,6 +593,21 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(wentAway, 6000);
         QTest::qWait(50);
         QCOMPARE(late, 0);
+    }
+
+    // The next host must not find the name of the watcher taken: an item that registers then is lost. The copy of the
+    // connection keeps it open, so the bus frees the name only when the app gives it back.
+    void anAppGivesTheNameOfTheWatcherBackAtItsEnd()
+    {
+        const auto name = QStringLiteral("owner-app");
+        auto owner = std::make_unique<App>(true, name);
+        const QDBusConnection open(name);
+        QVERIFY(open.isConnected());
+        owner.reset();
+        StatusNotifierHost host;
+        App app;
+        app.registerItem();
+        QTRY_COMPARE_WITH_TIMEOUT(host.itemCount(), 1, 5000);
     }
 
     // The place of an item in the bar does not depend on how fast its app answers.
