@@ -14,7 +14,8 @@ import Phosphor.Design
 // with one field at the first of them. The app gets F2 when this view cannot rename them. Escape
 // clears the selection, and the Menu key or Shift+F10 asks for the menu. Ctrl+X, Ctrl+C and Ctrl+V ask
 // for a cut, a copy and a paste. The pointer selects with a click, with Ctrl and a click, and with a
-// frame. It drags the icons to another place or monitor, onto a folder and onto the trash.
+// frame. It drags the icons to another place or monitor, onto a folder and onto the trash, and to
+// other programs.
 //
 //   DesktopIcons {
 //       places: root.places
@@ -46,11 +47,14 @@ FocusScope {
     // The icon of such a file has the look of a cut one.
     property list<var> cutNames: []
     property list<string> cutIds: []
-    // The app copies and moves files. Without it, a drag of the icons only changes their places.
+    // The app copies and moves files. Without it, a drag on the desktop only changes the places of the icons.
     property bool acceptsFiles: false
     // The folders on the disk of the desktop, by their names. Files that the user drags there move, and those for
     // another folder are copied.
     property list<var> sameDiskFolders: []
+    // What other programs get of a drag. The function gets the names of the icons, and it returns the bytes of a
+    // "text/uri-list" with their files. With null or an empty list, other programs take nothing.
+    property var fileListOf: null
     // Why the folder cannot show, a value of Problem. A message then takes the place of the icons.
     property int problem: DesktopIcons.NoProblem
     // The space around the icons. A bar needs more on its side.
@@ -366,10 +370,29 @@ FocusScope {
         return board.childAt(inLayer.x, inLayer.y) === null && !(plate.visible && plate.contains(plate.mapFromItem(root, at)));
     }
 
+    // The list of the selected files for other programs, or no bytes. A fault of the app does not stop the drag.
+    function _fileList(): var {
+        const none = new ArrayBuffer(0);
+        const files = typeof fileListOf === "function" ? _pickFiles() : [];
+        if (files.length === 0)
+            return none;
+        try {
+            const list = fileListOf(files) ?? none;
+            if (list instanceof ArrayBuffer)
+                return list;
+            console.warn("DesktopIcons: fileListOf returned no bytes, so other programs take nothing");
+        } catch (error) {
+            console.warn("DesktopIcons: fileListOf failed, so other programs take nothing:", error);
+        }
+        return none;
+    }
+
     // Starts the drag of the selected icons, or of this one alone. The picture needs a moment.
     function _drag(icon: Delegate): void {
-        if (icon === null || icon === _field || (places.locked && !acceptsFiles))
+        if (icon === null || icon === _field || (places.locked && !acceptsFiles && typeof fileListOf !== "function"))
             return;
+        // The app can take its time for the list, and the user can hold another icon after that.
+        const hold = _hold;
         if (!icon.selected)
             selection.select([icon.placeName]);
         _focusIcons(false);
@@ -378,12 +401,14 @@ FocusScope {
         const names = [...selection.names];
         const ids = _fileIds(names);
         const grabbed = names.findIndex(name => selection.isSameName(name, icon.placeName));
+        const fileList = _fileList();
+        if (hold !== _hold || (places.locked && !acceptsFiles && fileList.byteLength === 0))
+            return;
         const scale = dragger.pictureScale();
         stack.count = names.length;
-        const hold = _hold;
         stack.grabToImage(result => {
             if (hold === root._hold)
-                dragger.start(names, ids, grabbed, result.image, Qt.size(stack.width, stack.height));
+                dragger.start(names, ids, fileList, grabbed, result.image, Qt.size(stack.width, stack.height));
         }, Qt.size(Math.ceil(stack.width * scale), Math.ceil(stack.height * scale)));
     }
 

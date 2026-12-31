@@ -277,6 +277,18 @@ private:
             property list<string> cutIds: []
             property bool acceptsFiles: false
             property list<var> sameDisk: []
+            // The list for other programs, and the names of each call for it.
+            property bool givesLists: false
+            // What the app does wrong: "undefined", "throws", "text" or "other bytes".
+            property string listFault
+            property var list
+            property var listed: []
+            function listOf(names) {
+                listed = listed.concat([names]);
+                if (listFault === "throws")
+                    throw new Error("no list");
+                return listFault === "text" ? "file:///d/a" : listFault === "other bytes" ? new Uint8Array(3) : list;
+            }
             // Each action of a drop, with what the app gets.
             property var drops: []
             function record(...what) {
@@ -331,6 +343,7 @@ private:
                 onCopyRequested: names => root.clips = root.clips.concat([["copy", names]])
                 onPasteRequested: root.clips = root.clips.concat([["paste"]])
                 acceptsFiles: root.acceptsFiles
+                fileListOf: !root.givesLists ? null : root.listFault === "undefined" ? undefined : root.listOf
                 sameDiskFolders: root.sameDisk
                 onCopyHereRequested: (names, column, row) => root.record("copyHere", names, column, row)
                 onCopyIntoRequested: (names, folder, folderId) => root.record("copyInto", names, folder, folderId)

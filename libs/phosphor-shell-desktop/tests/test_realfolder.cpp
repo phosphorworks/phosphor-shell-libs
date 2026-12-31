@@ -4,6 +4,7 @@
 // The view and the places with the real folder model of phosphor-service-files,
 // as a shell connects them. Only this test links both libraries.
 
+#include "dragwatch.h"
 #include "iconfiles.h"
 #include "iconscene.h"
 #include "testhome.h"
@@ -18,10 +19,13 @@
 #include <QImage>
 #include <QQmlComponent>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -786,6 +790,82 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings.filter(u"a.png"_s).size(), 1);
     }
 
+    // A file manager gets each file with its exact name, and moves it away itself. The icon goes with the file, and an
+    // undo of an earlier action finds no file and changes nothing.
+    void aFileManagerTakesTheFiles()
+    {
+        const DesktopHome home;
+        const QByteArray folder = QFile::encodeName(home.folder);
+        const QByteArray away = QFile::encodeName(home.path(u"HOME/away"_s));
+        const QByteArrayList odd{"b\xff.txt", "100% #1?;'.txt", "\xc3\xa4 \n b", "%41"};
+        // QTemporaryDir cannot remove a name that is not UTF-8.
+        const auto clean = qScopeGuard([&folder, &away] {
+            for (const QByteArray& place : {folder, away}) {
+                const QByteArray path = place + "/b\xff.txt";
+                ::unlink(path.constData());
+            }
+        });
+        for (const QByteArray& name : odd) {
+            const QByteArray path = folder + '/' + name;
+            const int file = ::open(path.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+            QVERIFY(file >= 0);
+            ::close(file);
+        }
+        home.add(u"old.txt"_s);
+        Files::DesktopFolderModel files;
+        Files::FileActions actions;
+        actions.setFolder(home.folder);
+        IconScene scene(&files);
+        QSignalSpy finished(&actions, &Files::FileActions::finished);
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 5);
+        actions.rename("old.txt", scene.places->iconData("old.txt", "fileId").toString(), u"new.txt"_s);
+        QTRY_COMPARE(finished.size(), 1);
+        QTRY_VERIFY(scene.icon("new.txt"));
+
+        QVariantList all;
+        for (const QByteArray& name : odd) {
+            all.append(name);
+        }
+        scene.selection->select(all << "new.txt"_ba);
+        QByteArrayList paths;
+        for (const QByteArray& name : scene.selection->names()) {
+            paths.append(folder + '/' + name);
+        }
+        const QByteArray list = Files::writeClipboardFiles({paths, false}).value(u"text/uri-list"_s);
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("list", list);
+        DragWatch watch;
+        const QPoint from = IconScene::centerOf(scene.icon("new.txt"));
+        scene.drag(from, from + QPoint(60, 60));
+        QTRY_COMPARE(watch.count, 1);
+        scene.release(from + QPoint(60, 60));
+        const auto got = Files::readClipboardFiles({{u"text/uri-list"_s, watch.list}});
+        QVERIFY(got);
+        QCOMPARE(got->paths, paths);
+        QVERIFY(!got->isCut);
+        QVERIFY(watch.list.contains("/b%FF.txt\r\n") && watch.list.contains("/%2541\r\n"));
+        QCOMPARE(watch.actions, Qt::CopyAction | Qt::MoveAction);
+        // The drag itself changes no file. Nobody took it here.
+        QCOMPARE(namesIn(folder), sorted(scene.selection->names()));
+        QCOMPARE(namesIn(folder).size(), 5);
+
+        QVERIFY(::mkdir(away.constData(), 0700) == 0);
+        for (const QByteArray& path : std::as_const(got->paths)) {
+            const QByteArray target = away + path.mid(path.lastIndexOf('/'));
+            QVERIFY(::rename(path.constData(), target.constData()) == 0);
+        }
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 0);
+        QCOMPARE(scene.selected(), QByteArrayList());
+
+        actions.undo();
+        QTRY_COMPARE(finished.size(), 2);
+        const auto result = finished[1][0].value<Files::FileActionResult>();
+        QCOMPARE(result.error, Files::FileActionError::SourceMissing);
+        QCOMPARE(namesIn(folder), QByteArrayList());
+        QCOMPARE(namesIn(away).size(), 5);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
     void aFolderThatGoesTakesTheIcons()
     {
         const DesktopHome home;
@@ -801,6 +881,21 @@ private Q_SLOTS:
     }
 
 private:
+    static QByteArrayList sorted(QByteArrayList names)
+    {
+        std::ranges::sort(names);
+        return names;
+    }
+    /// The exact names in a folder. QDir leaves out a name that is not UTF-8.
+    static QByteArrayList namesIn(const QByteArray& folder)
+    {
+        QByteArrayList names;
+        std::error_code fault;
+        for (const auto& entry : std::filesystem::directory_iterator(folder.toStdString(), fault)) {
+            names.append(QByteArray::fromStdString(entry.path().filename().native()));
+        }
+        return sorted(names);
+    }
     static QPointF placeOf(const IconScene& scene, const QByteArray& name)
     {
         return scene.icon(name)->position();

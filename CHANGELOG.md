@@ -118,6 +118,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   folder or the trash. A text at the pointer tells when a release copies or moves files. The app does this after
   `copyHereRequested()`, `copyIntoRequested()`, `moveIntoRequested()`, `trashRequested()` or `removeRequested()`, and it
   allows it with `acceptsFiles`. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: The user can drag the desktop icons to other programs, which copy or move the files. The app
+  gives the list of the files with `fileListOf`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopMenu` is the menu of the empty desktop, with New, View and Sort by. It shows the
   values that the app gives and asks for each action with a signal. `PopupMenu` shows any list of entries at a
   position. Each menu and submenu is a popup window, so it can show in front of the windows.

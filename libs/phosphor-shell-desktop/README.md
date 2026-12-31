@@ -73,6 +73,7 @@ DesktopIcons {
     onCopyRequested: names => root.copy(names)
     onPasteRequested: root.paste()
     acceptsFiles: true
+    fileListOf: names => root.fileListOf(names)
     sameDiskFolders: root.sameDiskFolders
     onCopyHereRequested: (names, column, row) => root.copyTo(names, "DP-1", column, row)
     onCopyIntoRequested: (names, folder, folderId) => root.copyInto(names, folder, folderId)
@@ -163,8 +164,18 @@ The model of the files has these roles for the view:
 - **The drop does what the last text said, or nothing.** When a file or the target goes away during the drag, or another
   file has its name, the text goes. The next move of the pointer shows what is possible then. The app still compares the
   ids before it moves a file, because a file can change after the drop.
-- **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. Other programs take nothing from the
-  desktop, and the desktop takes nothing from them.
+- **A drag to another program** needs `fileListOf`. The view calls this function one time at the start of a drag, with
+  the names of the icons. It returns the bytes of a `text/uri-list` with their files. In phosphor-service-files,
+  `writeClipboardFiles()` makes such a list with correct escapes, also for a name that is not UTF-8. Without the
+  function, or with an empty list, other programs take nothing. They also take nothing when the trash or the link of an
+  app is in the drag, because these have no copy.
+- **The other program decides** if it copies or moves the files, and does this itself. The desktop deletes no file after
+  a drag, whatever the other program answers. An icon goes when its file goes. Beside the pointer, only the stack shows
+  there, and no text.
+- **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. The desktop takes nothing from other
+  programs. A program in a sandbox can get the names of files that it cannot open, because the drag has no format of the
+  desktop portal. The list has the names from the start of the drag, so a file that gets a new name during the drag is
+  missing for the other program.
 - **A rename** starts with F2, `startRename()` or `renameSelected()`. The app gets `renameRequested()`, renames the
   file, and calls `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. When
   the source has the role `fileId`, `places.rename()` needs the id of the file too. With the text of an error, the field
