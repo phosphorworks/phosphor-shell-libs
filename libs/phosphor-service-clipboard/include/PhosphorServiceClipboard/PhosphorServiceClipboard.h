@@ -20,8 +20,11 @@
  *     a copy / remove / clear path).
  *   - `ClipboardHistoryStore`: read-only data-oriented access to the in-memory
  *     history table exposed through `ClipboardService::historyStore()`.
+ *   - `ClipboardFormats`: reads and writes contents in chosen formats, such as a
+ *     list of files.
  */
 
+#include <PhosphorServiceClipboard/ClipboardFormats.h>
 #include <PhosphorServiceClipboard/ClipboardHistoryStore.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorServiceClipboard/QmlRegistration.h>

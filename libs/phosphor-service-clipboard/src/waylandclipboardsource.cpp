@@ -11,17 +11,32 @@ WaylandClipboardSource::WaylandClipboardSource(QObject* parent)
     // The device's signals carry the same payloads as the seam's, so forward them
     // directly rather than through relay lambdas.
     connect(&m_device, &PhosphorWayland::ClipboardDevice::selectionChanged, this, &IClipboardSource::selectionChanged);
-    connect(&m_device, &PhosphorWayland::ClipboardDevice::dataReceived, this, &IClipboardSource::dataReceived);
+    connect(&m_device, &PhosphorWayland::ClipboardDevice::readFinished, this, &IClipboardSource::readFinished);
 }
 
-void WaylandClipboardSource::receive(const QString& mimeType)
+quint64 WaylandClipboardSource::read(const QString& mimeType, qint64 maxBytes)
 {
-    m_device.receive(mimeType);
+    return m_device.read(mimeType, maxBytes).value_or(0);
+}
+
+void WaylandClipboardSource::cancelRead(quint64 id)
+{
+    m_device.cancelRead(id);
+}
+
+bool WaylandClipboardSource::ownsSelection() const
+{
+    return m_device.ownsSelection();
 }
 
 void WaylandClipboardSource::setSelection(const QMap<QString, QByteArray>& data)
 {
     m_device.setSelection(data);
+}
+
+void WaylandClipboardSource::clearSelection()
+{
+    m_device.clearSelection();
 }
 
 } // namespace PhosphorServiceClipboard

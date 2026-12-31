@@ -3,21 +3,18 @@
 
 #pragma once
 
-// Internal (not installed) seam for the clipboard the history model watches.
-// Production wraps PhosphorWayland::ClipboardDevice (a data-control client);
-// tests substitute a fake that drives the selectionChanged / dataReceived edges
-// directly. Keeping the model behind this interface is what lets the dedup / cap
-// / preview logic be unit-tested without a live compositor.
+// Internal (not installed) seam for the clipboard that the history model and
+// ClipboardFormats use. Production wraps PhosphorWayland::ClipboardDevice (a
+// data-control client). Tests use a fake and need no live compositor.
 
 #include <QByteArray>
+#include <QMap>
 #include <QObject>
+#include <QString>
 #include <QStringList>
 
 namespace PhosphorServiceClipboard {
 
-/// The read surface of a clipboard the history model consumes: it announces the
-/// offered MIME types via `selectionChanged` and reads a chosen type on demand
-/// (asynchronously, so a large producer never blocks the loop).
 class IClipboardSource : public QObject
 {
     Q_OBJECT
@@ -31,24 +28,30 @@ public:
     // gives AUTOMOC a translation unit for the Q_OBJECT metaobject.
     ~IClipboardSource() override;
 
-    /// Asynchronously read the current selection as @p mimeType; the result
-    /// arrives via `dataReceived`.
+    /// Asynchronously read the current selection as @p mimeType. Returns the id of
+    /// the read, or 0 when none started.
     ///
-    /// Contract: every receive() MUST eventually emit exactly one `dataReceived`
-    /// carrying the SAME @p mimeType (with empty data on any failure). The model
-    /// serializes reads and waits for that matching reply, so a source that drops
-    /// a reply or echoes a different type would stall further captures. The
-    /// production `WaylandClipboardSource` honors this on every path
-    /// (no-offer / pipe-failure / EOF / read-error all emit the requested type).
-    virtual void receive(const QString& mimeType) = 0;
+    /// Contract: each started read emits `readFinished()` with its id exactly once,
+    /// never before this function returns, unless `cancelRead()` ends it. It emits
+    /// no other signal before it returns. The other program can also never finish,
+    /// so a caller that waits for the end must cancel.
+    [[nodiscard]] virtual quint64 read(const QString& mimeType, qint64 maxBytes) = 0;
+    /// End the read @p id with no signal. Other ids do nothing.
+    virtual void cancelRead(quint64 id) = 0;
+
+    /// The selection is the one of the last `setSelection()`, as far as this program
+    /// knows. Another program can already have replaced it.
+    [[nodiscard]] virtual bool ownsSelection() const = 0;
+    virtual void setSelection(const QMap<QString, QByteArray>& data) = 0;
+    /// Take only the selection of `setSelection()` away.
+    virtual void clearSelection() = 0;
 
 Q_SIGNALS:
     /// The clipboard selection changed; @p mimeTypes lists the offered types
     /// (empty when cleared).
     void selectionChanged(const QStringList& mimeTypes);
-    /// Asynchronous result of `receive()`. @p data is empty on failure;
-    /// @p mimeType is always the type that was requested.
-    void dataReceived(const QString& mimeType, const QByteArray& data);
+    /// The end of a read. @p data is empty when @p ok is false.
+    void readFinished(quint64 id, bool ok, const QByteArray& data);
 };
 
 } // namespace PhosphorServiceClipboard

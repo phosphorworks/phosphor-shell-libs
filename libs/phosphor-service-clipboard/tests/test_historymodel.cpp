@@ -10,85 +10,48 @@
 // the CLI demo against a real session.
 
 #include "clipboardhistorymodel.h"
-#include "iclipboardsource.h"
+#include "fakeclipboardsource.h"
 
 #include <QAbstractItemModelTester>
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTest>
+
+#include <chrono>
 
 using namespace PhosphorServiceClipboard;
 
 namespace {
 
-// A test double for IClipboardSource. pushSelection() simulates a clipboard
-// change and pre-loads the bytes the model will read back via receive().
-class FakeClipboardSource : public IClipboardSource
+// Answers each read at once, for the tests of what the history does with a content.
+class ReadyClipboardSource : public FakeClipboardSource
 {
 public:
-    void receive(const QString& mimeType) override
+    void push(const QStringList& mimeTypes, const QMap<QString, QByteArray>& contents)
     {
-        // The real client reads asynchronously; this fake delivers synchronously,
-        // which exercises every same-thread code path but cannot interleave two
-        // reads. The async interleaving (a stale same-MIME delivery) is covered by
-        // DeferringFakeClipboardSource below.
-        Q_EMIT dataReceived(mimeType, m_data.value(mimeType));
-    }
-
-    void pushSelection(const QStringList& mimeTypes, const QMap<QString, QByteArray>& data)
-    {
-        m_data = data;
-        Q_EMIT selectionChanged(mimeTypes);
+        pushSelection(mimeTypes, contents);
+        answerAll();
     }
     void pushText(const QByteArray& text)
     {
-        pushSelection({QStringLiteral("text/plain;charset=utf-8")},
-                      {{QStringLiteral("text/plain;charset=utf-8"), text}});
+        push({QStringLiteral("text/plain;charset=utf-8")}, {{QStringLiteral("text/plain;charset=utf-8"), text}});
     }
-    void clearSelection()
+    void clearText()
     {
-        m_data.clear();
-        Q_EMIT selectionChanged(QStringList());
+        push({}, {});
     }
-
-private:
-    QMap<QString, QByteArray> m_data;
 };
 
-// A fake whose reads are deferred: receive() captures the bytes to deliver (as
-// the real async client would, snapshotting the offer at request time) and
-// queues them; flushNext() delivers one, simulating an async completion. This
-// lets a test interleave two selections so a read is still in flight when the
-// next selection arrives.
-class DeferringFakeClipboardSource : public IClipboardSource
+const QString kText = QStringLiteral("text/plain;charset=utf-8");
+
+QStringList previews(const ClipboardHistoryModel& model)
 {
-public:
-    void receive(const QString& mimeType) override
-    {
-        m_queue.append({mimeType, m_data.value(mimeType)});
+    QStringList list;
+    for (int row = 0; row < model.rowCount(); ++row) {
+        list.append(model.data(model.index(row), ClipboardHistoryModel::PreviewRole).toString());
     }
-
-    void pushSelection(const QStringList& mimeTypes, const QMap<QString, QByteArray>& data)
-    {
-        m_data = data;
-        Q_EMIT selectionChanged(mimeTypes);
-    }
-    bool flushNext()
-    {
-        if (m_queue.isEmpty())
-            return false;
-        const auto [mime, data] = m_queue.takeFirst();
-        Q_EMIT dataReceived(mime, data);
-        return true;
-    }
-    [[nodiscard]] int pending() const
-    {
-        return m_queue.size();
-    }
-
-private:
-    QMap<QString, QByteArray> m_data;
-    QList<QPair<QString, QByteArray>> m_queue;
-};
+    return list;
+}
 
 QByteArray utf8(const char* s)
 {
@@ -112,7 +75,15 @@ private Q_SLOTS:
     void prefersUtf8Text();
     void binaryPreviewIsPlaceholder();
     void removeAndClear();
-    void asyncSameMimeReadsAreNotMisattributed();
+    void twoQuickCopiesAreBothKept();
+    void aSourceThatNeverFinishes();
+    void theGraceBelongsToOneRead();
+    void manyCopiesDoNotExtendTheGrace();
+    void aSlotThatCopies();
+    void aSlotThatCopiesBeforeTheEntry();
+    void aSecretEndsTheWait();
+    void aReadThatFails();
+    void anotherSourceEndsTheRead();
     void historyChangedFiresOnMutations();
     void setEntriesTrimsWithoutResave();
     void roleNamesAndRolesMap();
@@ -134,7 +105,7 @@ void ClipboardHistoryModelTest::startsEmpty()
 
 void ClipboardHistoryModelTest::recordsTextSelection()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
     QSignalSpy countSpy(&model, &ClipboardHistoryModel::countChanged);
@@ -155,20 +126,20 @@ void ClipboardHistoryModelTest::recordsTextSelection()
 
 void ClipboardHistoryModelTest::clearedSelectionKeepsHistory()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
     source.pushText(utf8("kept"));
     QCOMPARE(model.rowCount(), 1);
     // A cleared clipboard does not erase the history.
-    source.clearSelection();
+    source.clearText();
     QCOMPARE(model.rowCount(), 1);
 }
 
 void ClipboardHistoryModelTest::duplicateMovesToFront()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
@@ -188,7 +159,7 @@ void ClipboardHistoryModelTest::duplicateMovesToFront()
 
 void ClipboardHistoryModelTest::capEvictsOldest()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setMaxEntries(3);
     model.setSource(&source);
@@ -209,38 +180,38 @@ void ClipboardHistoryModelTest::capEvictsOldest()
 
 void ClipboardHistoryModelTest::sensitiveSelectionIsDropped()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
     // A password-manager hint marks the selection secret: never read, never kept.
-    source.pushSelection({QStringLiteral("text/plain;charset=utf-8"), QStringLiteral("x-kde-passwordManagerHint")},
-                         {{QStringLiteral("text/plain;charset=utf-8"), utf8("hunter2")}});
+    source.push({QStringLiteral("text/plain;charset=utf-8"), QStringLiteral("x-kde-passwordManagerHint")},
+                {{QStringLiteral("text/plain;charset=utf-8"), utf8("hunter2")}});
     QCOMPARE(model.rowCount(), 0);
 }
 
 void ClipboardHistoryModelTest::emptyDataIsIgnored()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
     // A selection whose read yields no bytes adds nothing.
-    source.pushSelection({QStringLiteral("text/plain;charset=utf-8")},
-                         {{QStringLiteral("text/plain;charset=utf-8"), QByteArray()}});
+    source.push({QStringLiteral("text/plain;charset=utf-8")},
+                {{QStringLiteral("text/plain;charset=utf-8"), QByteArray()}});
     QCOMPARE(model.rowCount(), 0);
 }
 
 void ClipboardHistoryModelTest::prefersUtf8Text()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
     // Offered both an image and utf-8 text: text wins, and that is what is read.
-    source.pushSelection({QStringLiteral("image/png"), QStringLiteral("text/plain;charset=utf-8")},
-                         {{QStringLiteral("text/plain;charset=utf-8"), utf8("pick me")},
-                          {QStringLiteral("image/png"), utf8("PNGDATA")}});
+    source.push({QStringLiteral("image/png"), QStringLiteral("text/plain;charset=utf-8")},
+                {{QStringLiteral("text/plain;charset=utf-8"), utf8("pick me")},
+                 {QStringLiteral("image/png"), utf8("PNGDATA")}});
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.data(model.index(0), ClipboardHistoryModel::MimeTypeRole).toString(),
              QStringLiteral("text/plain;charset=utf-8"));
@@ -249,11 +220,11 @@ void ClipboardHistoryModelTest::prefersUtf8Text()
 
 void ClipboardHistoryModelTest::binaryPreviewIsPlaceholder()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
-    source.pushSelection({QStringLiteral("image/png")}, {{QStringLiteral("image/png"), utf8("12345")}});
+    source.push({QStringLiteral("image/png")}, {{QStringLiteral("image/png"), utf8("12345")}});
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.data(model.index(0), ClipboardHistoryModel::PreviewRole).toString(),
              QStringLiteral("[image/png, 5 bytes]"));
@@ -261,7 +232,7 @@ void ClipboardHistoryModelTest::binaryPreviewIsPlaceholder()
 
 void ClipboardHistoryModelTest::removeAndClear()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
@@ -277,37 +248,187 @@ void ClipboardHistoryModelTest::removeAndClear()
     QCOMPARE(model.rowCount(), 0);
 }
 
-void ClipboardHistoryModelTest::asyncSameMimeReadsAreNotMisattributed()
+void ClipboardHistoryModelTest::twoQuickCopiesAreBothKept()
 {
-    DeferringFakeClipboardSource source;
+    FakeClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
-    const QString text = QStringLiteral("text/plain;charset=utf-8");
+    source.pushSelection({kText}, {{kText, utf8("AAA")}});
+    source.pushSelection({kText}, {{kText, utf8("BBB")}});
+    QCOMPARE(model.rowCount(), 0);
+    QCOMPARE(source.reads.size(), 1); // one read at a time
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList(QStringLiteral("AAA")));
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList({QStringLiteral("BBB"), QStringLiteral("AAA")}));
+    QVERIFY(!source.answer());
+    QVERIFY(source.canceled.isEmpty());
+}
 
-    // Selection A is read (request issued + queued); before its bytes arrive,
-    // selection B replaces it with the SAME MIME type. A naive single-slot
-    // pending state would record A's bytes under B's selection and drop B.
-    source.pushSelection({text}, {{text, utf8("AAA")}});
-    source.pushSelection({text}, {{text, utf8("BBB")}});
-    QCOMPARE(model.rowCount(), 0); // both reads deferred; nothing recorded yet
-    QCOMPARE(source.pending(), 1); // reads are serialized: only A is outstanding
+void ClipboardHistoryModelTest::aSourceThatNeverFinishes()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setReadGrace(std::chrono::milliseconds(1));
+    model.setSource(&source);
 
-    QVERIFY(source.flushNext()); // deliver A's bytes
-    QCOMPARE(model.rowCount(), 1);
-    QCOMPARE(model.data(model.index(0), ClipboardHistoryModel::PreviewRole).toString(), QStringLiteral("AAA"));
-    QCOMPARE(source.pending(), 1); // model then issued B's read
+    source.pushSelection({kText}, {{kText, utf8("never")}});
+    const quint64 stuck = source.lastId;
+    // Nobody waits, so the read goes on.
+    QTest::qWait(20);
+    QCOMPARE(source.reads.size(), 1);
+    QVERIFY(source.canceled.isEmpty());
+    source.pushSelection({kText}, {{kText, utf8("skipped")}});
+    source.pushSelection({kText}, {{kText, utf8("last")}});
+    QTRY_COMPARE(source.canceled, QList<quint64>{stuck});
+    QCOMPARE(source.reads.size(), 1);
+    // An answer that comes after all does nothing.
+    Q_EMIT source.readFinished(stuck, true, utf8("never"));
+    QCOMPARE(model.rowCount(), 0);
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList(QStringLiteral("last")));
+    QVERIFY(source.reads.isEmpty());
+}
 
-    QVERIFY(source.flushNext()); // deliver B's bytes
-    QCOMPARE(model.rowCount(), 2);
-    QCOMPARE(model.data(model.index(0), ClipboardHistoryModel::PreviewRole).toString(), QStringLiteral("BBB"));
-    QCOMPARE(model.data(model.index(1), ClipboardHistoryModel::PreviewRole).toString(), QStringLiteral("AAA"));
-    QVERIFY(!source.flushNext()); // no stale third read
+void ClipboardHistoryModelTest::theGraceBelongsToOneRead()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setReadGrace(std::chrono::milliseconds(50));
+    model.setSource(&source);
+
+    source.pushSelection({kText}, {{kText, utf8("a")}});
+    source.pushSelection({kText}, {{kText, utf8("b")}});
+    QVERIFY(source.answer());
+    QCOMPARE(source.reads.size(), 1);
+    // The time of the first read is over, and nothing waits for the second one.
+    QTest::qWait(200);
+    QVERIFY(source.canceled.isEmpty());
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList({QStringLiteral("b"), QStringLiteral("a")}));
+}
+
+void ClipboardHistoryModelTest::manyCopiesDoNotExtendTheGrace()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setReadGrace(std::chrono::milliseconds(100));
+    model.setSource(&source);
+
+    source.pushSelection({kText}, {{kText, utf8("never")}});
+    // Each copy comes before the time of the last one would be over.
+    QElapsedTimer time;
+    time.start();
+    while (source.canceled.isEmpty() && time.elapsed() < 20000) {
+        source.pushSelection({kText}, {{kText, utf8("next")}});
+        QCoreApplication::processEvents();
+    }
+    QCOMPARE(source.canceled.size(), 1);
+}
+
+/// The write of the slot brings two more selections, so a read runs when it returns.
+void ClipboardHistoryModelTest::aSlotThatCopies()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setSource(&source);
+    connect(
+        &model, &ClipboardHistoryModel::historyChanged, this,
+        [&source] {
+            source.pushSelection({kText, QStringLiteral("text/html")}, {{kText, utf8("BBB")}});
+            source.pushSelection({kText}, {{kText, utf8("CCC")}});
+        },
+        Qt::SingleShotConnection);
+
+    source.pushSelection({kText}, {{kText, utf8("AAA")}});
+    QVERIFY(source.answer());
+    QCOMPARE(source.reads.size(), 1);
+    source.answerAll();
+    QCOMPARE(previews(model), QStringList({QStringLiteral("CCC"), QStringLiteral("BBB"), QStringLiteral("AAA")}));
+    QCOMPARE(source.lastId, quint64(3));
+}
+
+/// The entry keeps the type of its own selection, not the one of the next read.
+void ClipboardHistoryModelTest::aSlotThatCopiesBeforeTheEntry()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setSource(&source);
+    const QString image = QStringLiteral("image/png");
+    connect(
+        &model, &ClipboardHistoryModel::rowsAboutToBeInserted, this,
+        [&source, image] {
+            source.pushSelection({image}, {{image, utf8("PNG")}});
+        },
+        Qt::SingleShotConnection);
+
+    source.pushSelection({kText}, {{kText, utf8("AAA")}});
+    QVERIFY(source.answer());
+    QCOMPARE(source.reads.size(), 1);
+    QCOMPARE(model.index(0).data(ClipboardHistoryModel::MimeTypeRole).toString(), kText);
+    QCOMPARE(model.index(0).data(ClipboardHistoryModel::OfferedTypesRole).toStringList(), QStringList(kText));
+}
+
+void ClipboardHistoryModelTest::aSecretEndsTheWait()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setReadGrace(std::chrono::milliseconds(1));
+    model.setSource(&source);
+
+    source.pushSelection({kText}, {{kText, utf8("never")}});
+    source.pushSelection({kText, QStringLiteral("x-kde-passwordManagerHint")}, {{kText, utf8("hunter2")}});
+    QTRY_COMPARE(source.canceled.size(), 1);
+    QVERIFY(source.reads.isEmpty());
+    source.pushSelection({kText}, {{kText, utf8("next")}});
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList(QStringLiteral("next")));
+}
+
+void ClipboardHistoryModelTest::aReadThatFails()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setSource(&source);
+
+    source.pushSelection({kText}, {{kText, utf8("failed")}});
+    source.pushSelection({kText}, {{kText, utf8("next")}});
+    QVERIFY(source.answer(0, false));
+    QCOMPARE(model.rowCount(), 0);
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList(QStringLiteral("next")));
+
+    source.startsLeft = 0;
+    source.pushSelection({kText}, {{kText, utf8("did not start")}});
+    source.startsLeft = 1;
+    source.pushSelection({kText}, {{kText, utf8("started")}});
+    QVERIFY(source.answer());
+    QCOMPARE(previews(model), QStringList({QStringLiteral("started"), QStringLiteral("next")}));
+}
+
+void ClipboardHistoryModelTest::anotherSourceEndsTheRead()
+{
+    FakeClipboardSource source;
+    FakeClipboardSource other;
+    ClipboardHistoryModel model;
+    model.setReadGrace(std::chrono::milliseconds(0));
+    model.setSource(&source);
+
+    source.pushSelection({kText}, {{kText, utf8("old")}});
+    source.pushSelection({kText}, {{kText, utf8("old, too")}}); // starts the grace time
+    model.setSource(&other);
+    QCOMPARE(source.canceled.size(), 1);
+    other.pushSelection({kText}, {{kText, utf8("new")}});
+    QCoreApplication::processEvents(); // the time of the old source ends nothing
+    QVERIFY(other.canceled.isEmpty());
+    QVERIFY(other.answer());
+    QCOMPARE(previews(model), QStringList(QStringLiteral("new")));
 }
 
 void ClipboardHistoryModelTest::historyChangedFiresOnMutations()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
     QSignalSpy historySpy(&model, &ClipboardHistoryModel::historyChanged);
@@ -351,11 +472,11 @@ void ClipboardHistoryModelTest::setEntriesTrimsWithoutResave()
 
 void ClipboardHistoryModelTest::roleNamesAndRolesMap()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
-    source.pushSelection({QStringLiteral("text/plain;charset=utf-8"), QStringLiteral("text/plain")},
-                         {{QStringLiteral("text/plain;charset=utf-8"), utf8("hi")}});
+    source.push({QStringLiteral("text/plain;charset=utf-8"), QStringLiteral("text/plain")},
+                {{QStringLiteral("text/plain;charset=utf-8"), utf8("hi")}});
     QCOMPARE(model.rowCount(), 1);
 
     const QHash<int, QByteArray> roles = model.roleNames();
@@ -374,7 +495,7 @@ void ClipboardHistoryModelTest::roleNamesAndRolesMap()
 
 void ClipboardHistoryModelTest::previewTruncatesLongText()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
@@ -392,37 +513,35 @@ void ClipboardHistoryModelTest::previewTruncatesLongText()
 
 void ClipboardHistoryModelTest::dedupDistinguishesMimeType()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
     // Identical bytes under two different MIME types are distinct entries, not a
     // dedup: dedup keys on (content, mimeType).
     const QByteArray bytes = utf8("same bytes");
-    source.pushSelection({QStringLiteral("text/plain;charset=utf-8")},
-                         {{QStringLiteral("text/plain;charset=utf-8"), bytes}});
-    source.pushSelection({QStringLiteral("image/png")}, {{QStringLiteral("image/png"), bytes}});
+    source.push({QStringLiteral("text/plain;charset=utf-8")}, {{QStringLiteral("text/plain;charset=utf-8"), bytes}});
+    source.push({QStringLiteral("image/png")}, {{QStringLiteral("image/png"), bytes}});
     QCOMPARE(model.rowCount(), 2);
 }
 
 void ClipboardHistoryModelTest::prefersImageFallback()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
 
     // No text and no image/png: a non-png image type is chosen over an unknown
     // type, exercising the generic-image fallback tier of preferredMimeType.
-    source.pushSelection(
-        {QStringLiteral("application/x-foo"), QStringLiteral("image/jpeg")},
-        {{QStringLiteral("image/jpeg"), utf8("JPEGDATA")}, {QStringLiteral("application/x-foo"), utf8("FOO")}});
+    source.push({QStringLiteral("application/x-foo"), QStringLiteral("image/jpeg")},
+                {{QStringLiteral("image/jpeg"), utf8("JPEGDATA")}, {QStringLiteral("application/x-foo"), utf8("FOO")}});
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.data(model.index(0), ClipboardHistoryModel::MimeTypeRole).toString(), QStringLiteral("image/jpeg"));
 }
 
 void ClipboardHistoryModelTest::removeAtOutOfRangeIsNoOp()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
     source.pushText(utf8("only"));
@@ -438,7 +557,7 @@ void ClipboardHistoryModelTest::removeAtOutOfRangeIsNoOp()
 
 void ClipboardHistoryModelTest::setMaxEntriesBoundaries()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
     source.pushText(utf8("1"));
@@ -466,7 +585,7 @@ void ClipboardHistoryModelTest::setMaxEntriesBoundaries()
 
 void ClipboardHistoryModelTest::dataWithInvalidIndexIsEmpty()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
     source.pushText(utf8("x"));
@@ -478,7 +597,7 @@ void ClipboardHistoryModelTest::dataWithInvalidIndexIsEmpty()
 
 void ClipboardHistoryModelTest::modelContractUnderQAbstractItemModelTester()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     QAbstractItemModelTester tester(&model);
     model.setMaxEntries(4);
@@ -503,7 +622,7 @@ void ClipboardHistoryModelTest::modelContractUnderQAbstractItemModelTester()
 
 void ClipboardHistoryModelTest::rowsMovedReentrantClearDoesNotEmitInvalidDataChanged()
 {
-    FakeClipboardSource source;
+    ReadyClipboardSource source;
     ClipboardHistoryModel model;
     model.setSource(&source);
     source.pushText(utf8("a"));

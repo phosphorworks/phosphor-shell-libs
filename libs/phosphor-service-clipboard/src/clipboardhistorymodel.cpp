@@ -7,12 +7,20 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace PhosphorServiceClipboard {
+
+namespace {
+constexpr qint64 kMaxEntryBytes = 100 * 1024 * 1024; // 100 MiB
+}
 
 ClipboardHistoryModel::ClipboardHistoryModel(QObject* parent)
     : QAbstractListModel(parent)
 {
+    m_grace.setSingleShot(true);
+    m_grace.setInterval(std::chrono::seconds(5));
+    connect(&m_grace, &QTimer::timeout, this, &ClipboardHistoryModel::giveUpRead);
 }
 
 ClipboardHistoryModel::~ClipboardHistoryModel() = default;
@@ -21,13 +29,10 @@ void ClipboardHistoryModel::setSource(IClipboardSource* source)
 {
     if (m_source == source)
         return;
+    cancelRead();
     if (m_source)
         m_source->disconnect(this);
     m_source = source;
-
-    // Reset the read state machine so an abandoned read from the old source
-    // cannot wedge the new source.
-    m_reading = false;
     m_selectionChangedWhileReading = false;
     m_latestTypes.clear();
     m_readTypes.clear();
@@ -35,8 +40,13 @@ void ClipboardHistoryModel::setSource(IClipboardSource* source)
 
     if (m_source) {
         connect(m_source, &IClipboardSource::selectionChanged, this, &ClipboardHistoryModel::onSelectionChanged);
-        connect(m_source, &IClipboardSource::dataReceived, this, &ClipboardHistoryModel::onDataReceived);
+        connect(m_source, &IClipboardSource::readFinished, this, &ClipboardHistoryModel::onReadFinished);
     }
+}
+
+void ClipboardHistoryModel::setReadGrace(std::chrono::milliseconds grace)
+{
+    m_grace.setInterval(grace);
 }
 
 void ClipboardHistoryModel::setMaxEntries(int max)
@@ -187,40 +197,56 @@ void ClipboardHistoryModel::onSelectionChanged(const QStringList& mimeTypes)
     m_latestTypes =
         (mimeTypes.isEmpty() || ClipboardHistoryStore::isSensitiveSelection(mimeTypes)) ? QStringList() : mimeTypes;
 
-    if (m_reading)
-        m_selectionChangedWhileReading = true;
-    else
+    if (m_readId == 0) {
         startNextRead();
+        return;
+    }
+    // The read goes on, so that two quick copies both come into the history. Only the
+    // first change starts the time, or many copies would never let it end.
+    m_selectionChangedWhileReading = true;
+    if (!m_grace.isActive())
+        m_grace.start();
 }
 
 void ClipboardHistoryModel::startNextRead()
 {
     m_readTypes = m_latestTypes;
     m_selectionChangedWhileReading = false;
-    if (m_readTypes.isEmpty()) {
-        m_reading = false;
+    if (m_readTypes.isEmpty() || !m_source)
         return;
-    }
     m_readMime = ClipboardHistoryStore::preferredMimeType(m_readTypes);
-    if (m_readMime.isEmpty() || !m_source) {
-        m_reading = false;
-        return;
-    }
-    m_reading = true;
-    m_source->receive(m_readMime);
+    if (!m_readMime.isEmpty())
+        m_readId = m_source->read(m_readMime, kMaxEntryBytes);
 }
 
-void ClipboardHistoryModel::onDataReceived(const QString& mimeType, const QByteArray& data)
+void ClipboardHistoryModel::onReadFinished(quint64 id, bool ok, const QByteArray& data)
 {
-    if (!m_reading || mimeType != m_readMime)
+    if (id == 0 || id != m_readId)
         return;
-    m_reading = false;
+    m_readId = 0;
+    m_grace.stop();
 
-    if (!data.isEmpty())
-        recordEntry(data, mimeType, m_readTypes);
+    // A slot of the new entry can write to the clipboard, which can start the next read.
+    if (ok && !data.isEmpty())
+        recordEntry(data, QString(m_readMime), QStringList(m_readTypes));
 
-    if (m_selectionChangedWhileReading)
+    if (m_readId == 0 && m_selectionChangedWhileReading)
         startNextRead();
+}
+
+void ClipboardHistoryModel::cancelRead()
+{
+    m_grace.stop();
+    const quint64 id = std::exchange(m_readId, 0);
+    if (id != 0 && m_source)
+        m_source->cancelRead(id);
+}
+
+/// The other program did not finish, and a newer selection waits.
+void ClipboardHistoryModel::giveUpRead()
+{
+    cancelRead();
+    startNextRead();
 }
 
 void ClipboardHistoryModel::recordEntry(const QByteArray& content, const QString& mimeType,

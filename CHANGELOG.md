@@ -410,6 +410,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-dashboard: `ShortcutReferenceStore` and `ShortcutReferenceModel` add `availableModes`, `modesKnown`,
   `sections`, and `canonicalScope()`. Sidebar sections and scope masks follow runtime modes and keep only `general`
   and `shell` when no modes are loaded. (phosphorworks/workspace#195)
+- phosphor-service-clipboard: `ClipboardFormats` reads the formats that an app names from the clipboard, and writes
+  contents to it. Together with `FileClipboard` it cuts, copies and pastes files between programs. It gives no contents
+  when a format is empty, is larger than 4 MiB or cannot be read. (phosphorworks/workspace#287)
 
 ### Changed
 
@@ -774,6 +777,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-clipboard: the clipboard history no longer stops when a program does not finish the data that it
+  copied. After the next copy, the history waits 5 s, cancels that read, and goes on with the newest copy.
 - phosphor-shell-bar: the first Tab in an open panel of the bar goes to the first control of the panel. Before, it went
   to the first control of the bar when the panel itself had the focus, as in the quick settings, the notifications, the
   calendar and the media panel. The focus at the opening does not change, so a screen reader still says the name of the
