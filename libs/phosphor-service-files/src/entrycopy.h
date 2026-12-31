@@ -5,8 +5,8 @@
 
 #include "copyfault.h"
 #include "descriptor.h"
-#include "entrymove.h"
 #include "filecopy.h"
+#include "hiddenentry.h"
 #include "nametext.h"
 
 #include <QByteArray>
@@ -28,35 +28,6 @@ struct CopySource
     /// The open folder that holds it.
     const Descriptor& folder;
     QByteArray name;
-};
-
-/// The folder that gets a copy.
-struct CopyTarget
-{
-    /// The open folder.
-    const Descriptor& folder;
-    const Node& node;
-    /// Its path. The user can give the folder another place during the work, such as
-    /// the trash.
-    const QByteArray& path;
-};
-
-/// The fault is `TargetMoved` when the path does not lead to the open folder, and
-/// `PlaceUnknown` when it cannot be read.
-[[nodiscard]] std::expected<void, CopyFault> checkPlace(const CopyTarget& target);
-/// Where the target folder is now, for a failure that left something in it.
-[[nodiscard]] TargetFolder placeOf(const CopyTarget& target);
-
-/// An entry that a copy made. Its undo moves it to the trash.
-struct CopiedEntry
-{
-    QByteArray name;
-    /// As it was at the end of the copy.
-    Node node;
-    /// The hidden names beside it that could not be removed.
-    QByteArrayList left = {};
-    /// The disk can tell this entry from one that another program put at its name.
-    bool hasSureId = true;
 };
 
 struct CopyProgress
