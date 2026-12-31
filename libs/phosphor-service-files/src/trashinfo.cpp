@@ -190,9 +190,15 @@ std::expected<OwnInfo, InfoFault> copyInfo(const Descriptor& info, const QByteAr
 {
     const QByteArray oldName = infoName(from);
     const QByteArray newName = infoName(to);
-    if (::linkat(info.get(), oldName.constData(), info.get(), newName.constData(), 0) != 0) {
-        if (errno == ENOENT || errno == EEXIST) {
-            return std::unexpected(InfoFault{errno});
+    const int error = ::linkat(info.get(), oldName.constData(), info.get(), newName.constData(), 0) == 0 ? 0 : errno;
+    // A disk can make the link and report an error, also that the name is taken.
+    const auto linked = error != 0 ? freshNodeAt(info.get(), newName) : std::unexpected(0);
+    if (error != 0 && !(linked && linked->id == id)) {
+        if (error == ENOENT || error == EEXIST) {
+            return std::unexpected(InfoFault{error});
+        }
+        if (!linked && linked.error() != ENOENT) {
+            return std::unexpected(InfoFault{error, newName});
         }
         // FAT has no links.
         const auto present = readInfo(info, from);

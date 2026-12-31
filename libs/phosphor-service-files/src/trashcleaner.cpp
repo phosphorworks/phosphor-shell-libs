@@ -36,6 +36,8 @@ const QByteArray kNoOrigin = QByteArrayLiteral("[Trash Info]\n");
 constexpr int kProgressMs = 100;
 /// The user waits for the question while the size is counted.
 constexpr int kMaxCountMs = 2000;
+/// How many names an entry tries that cannot have its own one again.
+constexpr int kMaxNames = 1000;
 
 bool isNoSpace(int error)
 {
@@ -148,38 +150,59 @@ std::expected<void, int> takeName(const TrashFolder& trash, const QByteArray& na
     return {};
 }
 
-/// Gives an entry its name again, with its info file. `asideInfo` is the one
-/// with the private name. When another entry or another info file has one of the names,
-/// the entry keeps its private name. Adds to the reason what stays.
-bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::optional<OwnInfo> asideInfo,
-                  const TrashList::Entry& entry, ActionProblem& problem)
+/// Gives an entry its name again, with its info file. `asideInfo` is the one with the private
+/// name. When another entry or another info file has the name, the entry gets a number. The result
+/// is the name, or empty when the entry keeps its private name. Adds to the reason what stays.
+QByteArray giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::optional<OwnInfo> asideInfo,
+                        const TrashList::Entry& entry, ActionProblem& problem)
 {
-    std::optional<OwnInfo> info;
-    if (asideInfo) {
-        auto copied = copyInfo(trash.info, aside, asideInfo->id, entry.name);
-        if (!copied) {
-            tellLeft(problem, copied.error().left);
-            tellLeft(problem, infoName(aside));
-            return false;
+    const NumberedName numbered = numberedName(entry.name, entry.isFolder);
+    for (int number = 1; number <= kMaxNames; ++number) {
+        const QByteArray name = number == 1 ? entry.name : numbered.withNumber(number, kMaxTrashNameBytes);
+        if (freshNodeAt(trash.files.get(), name)) {
+            continue; // no info file is made for the entry of another program
         }
-        info = std::move(*copied);
-    }
-    if (moveKnown(trash.files.get(), aside, trash.files.get(), entry.name, entry.id)) {
-        if (asideInfo && !removeInfo(trash.info, aside, std::move(*asideInfo))) {
-            tellLeft(problem, infoName(aside));
+        std::optional<OwnInfo> info;
+        if (trash.info.isValid()) {
+            // An entry with no info file has an empty one until the move is over. So no other
+            // program makes its own one for the name.
+            auto made =
+                asideInfo ? copyInfo(trash.info, aside, asideInfo->id, name) : writeInfo(trash.info, name, kNoOrigin);
+            if (made) {
+                info = std::move(*made);
+            } else if (made.error().error == EEXIST) {
+                continue;
+            } else {
+                tellLeft(problem, made.error().left);
+                if (asideInfo || number > 1) {
+                    break;
+                }
+            }
         }
-        return true;
-    }
-    // The disk can also have stopped between the two names. An entry keeps its info file then.
-    const auto old = freshNodeAt(trash.files.get(), entry.name);
-    const bool isFree = old ? old->id != entry.id : old.error() == ENOENT;
-    if (info && isFree && !removeInfo(trash.info, entry.name, std::move(*info))) {
-        tellLeft(problem, infoName(entry.name));
+        const auto moved = moveKnown(trash.files.get(), aside, trash.files.get(), name, entry.id);
+        if (moved) {
+            const QByteArray& old = asideInfo ? aside : name;
+            auto& oldInfo = asideInfo ? asideInfo : info;
+            if (oldInfo && !removeInfo(trash.info, old, std::move(*oldInfo))) {
+                tellLeft(problem, infoName(old));
+            }
+            return name;
+        }
+        // The disk can also have stopped between the two names. An entry keeps its info file then.
+        const auto there = freshNodeAt(trash.files.get(), name);
+        const bool isFree = there ? there->id != entry.id : there.error() == ENOENT;
+        const bool isInfoGone = !info || (isFree && removeInfo(trash.info, name, std::move(*info)));
+        if (!isInfoGone) {
+            tellLeft(problem, infoName(name));
+        }
+        if (moved.error() != EEXIST || !isFree || !isInfoGone) {
+            break;
+        }
     }
     if (asideInfo) {
         tellLeft(problem, infoName(aside)); // it stays, because the entry can have the hidden name
     }
-    return false;
+    return {};
 }
 
 /// Logs it too, because nobody gets the result after the end of the object.
@@ -633,9 +656,15 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     }
     tellPart(problem, removed.error(), entry.id);
     tellLeft(problem, leftInfo);
-    if (!giveNameBack(trash, aside, std::move(asideInfo), entry, problem)) {
-        keepHidden();
+    const QByteArray name = giveNameBack(trash, aside, std::move(asideInfo), entry, problem);
+    if (name != entry.name) {
+        keepHidden(); // an undo does not find it at its name
+    }
+    if (name.isEmpty()) {
         tellPrivateName(problem, trash, aside);
+    } else if (name != entry.name) {
+        problem.leftAt = name;
+        problem.reason += QLatin1String(". It has the name ") + quotedName(name) + QLatin1String(" now");
     }
     return refuse(std::move(problem));
 }

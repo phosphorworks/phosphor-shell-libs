@@ -90,9 +90,9 @@ public:
     /// where it is. When that is the trash, `reason` tells it.
     bool canBeInTrash = false;
     /// Only for `EmptyTrash` and the undo of a move to the trash: a look after the failure found
-    /// the entry in the trash, for `EmptyTrash` also with its hidden name. False in each other
-    /// case: the look failed, the trash is being emptied by another call, or the entry is not at
-    /// its place in the trash any more.
+    /// the entry in the trash, for `EmptyTrash` also with the new or hidden name that `reason`
+    /// tells. False in each other case: the look failed, the trash is being emptied by another
+    /// call, or the entry is not at its place in the trash any more.
     bool isInTrash = false;
     /// Only for `EmptyTrash`: the library possibly put the entry into the trash by mistake, so
     /// only the user can tell if it belongs there. It stays at each call.
@@ -119,7 +119,7 @@ public:
     bool isOriginalHidden = false;
     /// Only for a "Replace" and its undo: the path in the trash of the old entry, which did not
     /// come back. It is set only after a look in the trash. Empty when the entry has its
-    /// name, when it is gone, when an `emptyTrash()` gave it a hidden name in the trash, and when
+    /// name, when it is gone, when an `emptyTrash()` gave it another name in the trash, and when
     /// an undo can bring it back, also the next one after a `cancel()`.
     QByteArray replacedAt = {};
     /// What the look in the trash showed about that old entry.
