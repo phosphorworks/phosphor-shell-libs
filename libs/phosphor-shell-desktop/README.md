@@ -163,6 +163,9 @@ The model of the files has these roles for the view:
   | A free place, with Ctrl | `copyHereRequested()`. The app gives the place of a copy to `places.expect()`. |
   | The trash | `trashRequested()`, or `removeRequested()` for links to apps only, as in the menu |
 
+  The app gives `sameDiskFolders`. `SameDiskFolders` of phosphor-service-files finds them with no wait for a disk. A
+  folder that is missing in the list gets a copy without Shift, and nothing is deleted.
+
   The desktop refuses a drag that it cannot do for all its icons, with no text and no frame. The trash and the link of an
   app have no copy, and they do not go into a folder. Ctrl never moves a file, so it has no effect above the trash.
 - **The drop does what the last text said, or nothing.** When a file or the target goes away during the drag, or another

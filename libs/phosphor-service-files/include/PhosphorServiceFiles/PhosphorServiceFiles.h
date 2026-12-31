@@ -19,6 +19,8 @@
  *   - `FileClipboard`: cut, copy and paste of files.
  *   - `readClipboardFiles()` and `writeClipboardFiles()`: the formats of the
  *     file managers for files on a clipboard.
+ *   - `SameDiskFolders`: the folder icons on the disk of the desktop, for a
+ *     drag.
  *   - `TrashState`: how many entries the trash has.
  *   - `AppLinks`: the start of the app links that the user allowed, and new
  *     links to apps and to locations.
@@ -43,4 +45,5 @@
 #include <PhosphorServiceFiles/FileTransfer.h>
 #include <PhosphorServiceFiles/NodeId.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
+#include <PhosphorServiceFiles/SameDiskFolders.h>
 #include <PhosphorServiceFiles/TrashState.h>

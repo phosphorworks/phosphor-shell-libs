@@ -66,6 +66,7 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileShare.h
     include/PhosphorServiceFiles/FileTransfer.h
     include/PhosphorServiceFiles/NodeId.h
+    include/PhosphorServiceFiles/SameDiskFolders.h
     include/PhosphorServiceFiles/TrashState.h
 )
 
@@ -102,6 +103,8 @@ set(phosphorservicefiles_SRCS
     src/desktopfile.cpp
     src/desktopfile.h
     src/desktopfoldermodel.cpp
+    src/disklooker.cpp
+    src/disklooker.h
     src/entrycopy.cpp
     src/entrycopy.h
     src/entryorder.cpp
@@ -167,6 +170,7 @@ set(phosphorservicefiles_SRCS
     src/replacement.h
     src/runningcopies.cpp
     src/runningcopies.h
+    src/samediskfolders.cpp
     src/sourceflush.cpp
     src/sourceflush.h
     src/sourceremoval.cpp

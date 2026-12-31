@@ -21,6 +21,9 @@
 #include <cstdio>
 #include <memory>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 using namespace PhosphorServiceFiles;
 
 namespace {
@@ -390,6 +393,41 @@ private Q_SLOTS:
         QCOMPARE(root->property("listCount").toInt(), 1);
         QVERIFY(root->property("listSize").toDouble() >= 0);
         QTRY_VERIFY_WITH_TIMEOUT(root->property("trashIsEmpty").toBool(), 30000);
+    }
+
+    void sameDiskFoldersFromQml()
+    {
+        registerQmlTypes();
+        const QByteArray name = QFile::encodeName(QDir::homePath()) + "/Desktop/near\xE9";
+        QVERIFY(::mkdir(name.constData(), 0700) == 0);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+import QtQml
+import Phosphor.Service.Files
+QtObject {
+    id: root
+    property DesktopFolderModel files: DesktopFolderModel {}
+    property SameDiskFolders same: SameDiskFolders { folder: root.files.folder }
+    property Instantiator rows: Instantiator {
+        model: root.files
+        delegate: QtObject {
+            required property var fileName
+            required property string fileId
+        }
+        onObjectAdded: (index, row) => root.same.look([row.fileName], [row.fileId])
+    }
+    // As in the view of the desktop.
+    property list<var> names: same.names
+    readonly property bool hasRow: names.length === 1 && rows.count === 1
+        && files.rowOf(names[0]) === 0
+}
+)",
+                          QUrl(QStringLiteral("qrc:/test_samedisk.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QTRY_VERIFY_WITH_TIMEOUT(root->property("hasRow").toBool(), 30000);
+        QVERIFY(::rmdir(name.constData()) == 0);
     }
 
     void installedAppsFromQml()
