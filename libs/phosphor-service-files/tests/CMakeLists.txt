@@ -79,7 +79,7 @@ _phosphorservicefiles_test(test_phosphorservicefiles_trashmount
     test_trashmount.cpp testmounts.cpp trashtest.cpp filetestguard.cpp)
 _phosphorservicefiles_test(test_phosphorservicefiles_clipboardfiles test_clipboardfiles.cpp)
 _phosphorservicefiles_test(test_phosphorservicefiles_fileclipboard
-    test_fileclipboard.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+    test_fileclipboard.cpp replacetest.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_fileclipboard PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_copy
     test_copy.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
@@ -132,6 +132,23 @@ target_link_libraries(test_phosphorservicefiles_movemapped PRIVATE ${CMAKE_DL_LI
 # /tmp is often in memory, and there the kernel tells nothing about a mapped write.
 # The build folder is normally on a real disk.
 phosphor_append_test_environment(test_phosphorservicefiles_movemapped "TMPDIR=${CMAKE_CURRENT_BINARY_DIR}")
+_phosphorservicefiles_test(test_phosphorservicefiles_replace
+    test_replace.cpp replacetest.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_replace PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_replaceback
+    test_replaceback.cpp replacetest.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_replaceback PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_replaceresults
+    test_replaceresults.cpp replacetest.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_replaceresults PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_replaceundo
+    test_replaceundo.cpp replacetest.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_replaceundo PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_replacesweep
+    test_replacesweep.cpp replacetest.h transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_replacesweep PRIVATE ${CMAKE_DL_LIBS})
+# It runs some thousand actions, and a sanitizer makes it slow.
+set_tests_properties(test_phosphorservicefiles_replacesweep PROPERTIES TIMEOUT 300)
 _phosphorservicefiles_test(test_phosphorservicefiles_copymount
     test_copymount.cpp testmounts.cpp trashtest.cpp filetestguard.cpp)
 _phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade
@@ -147,6 +164,8 @@ target_link_libraries(test_phosphorservicefiles_workerthreads PRIVATE ${CMAKE_DL
 _phosphorservicefiles_test(test_phosphorservicefiles_hidings test_hidings.cpp ../src/hidings.cpp ../src/nametext.cpp)
 target_include_directories(test_phosphorservicefiles_hidings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(test_phosphorservicefiles_hidings PRIVATE PhosphorDesktopLaunch)
+_phosphorservicefiles_test(test_phosphorservicefiles_removals test_removals.cpp ../src/removals.cpp)
+target_include_directories(test_phosphorservicefiles_removals PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 
 # The parts of the app links. The library does not export them, so these tests
 # build their sources.

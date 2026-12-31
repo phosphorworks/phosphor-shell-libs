@@ -169,6 +169,9 @@ private Q_SLOTS:
         if (way == "trash" && !result.failures.isEmpty()) {
             // Only a look that found it there leaves no doubt.
             QCOMPARE(result.failures[0].canBeInTrash, !isStuck || event.endsWith("no look"));
+            // Nothing was replaced.
+            QCOMPARE(result.failures[0].replacedAt, QByteArray());
+            QCOMPARE(result.failures[0].replacedState, ReplacedState::NotTold);
         }
         QCOMPARE(names(trash() + "/files"), (List{"a", "sure"}));
         QCOMPARE(content(trashed("a")), QByteArray(isOther ? "theirs" : ""));

@@ -66,6 +66,9 @@ struct TrashList
 ///
 /// A name takes space on some disks. When the disk is full, an entry goes
 /// without a private name, and `Removals` stops an undo of it.
+///
+/// An entry that an undo of a "Replace" works on has its turn at the end. It is
+/// never deleted: the undo brings it back, or it stays in the trash.
 class TrashCleaner : public QObject
 {
     Q_OBJECT
@@ -80,12 +83,18 @@ Q_SIGNALS:
     void finished(const PhosphorServiceFiles::FileActionResult& result);
 
 private:
+    enum class Later : quint8 {
+        No,
+        /// The private name found no space. Nothing has changed.
+        NeedsSpace,
+        /// An undo has the entry. Nothing has changed.
+        HasUndo,
+    };
     /// Why an entry is still there.
     struct Refusal
     {
         ActionProblem problem;
-        /// The private name found no space. Nothing has changed.
-        bool needsSpace = false;
+        Later later = Later::No;
     };
     using Removed = std::expected<void, Refusal>;
 
@@ -95,6 +104,9 @@ private:
                                       const CleanRequest& request) const;
     [[nodiscard]] Removed removeDirectly(const TrashFolder& trash, const TrashList::Entry& entry,
                                          const CleanRequest& request) const;
+    /// For an entry that an undo had. It never deletes anything.
+    [[nodiscard]] Removed lookAfterUndo(const TrashFolder& trash, const TrashList::Entry& entry,
+                                        const CleanRequest& request) const;
     [[nodiscard]] bool shouldStop(const CleanRequest& request) const;
 
     const std::shared_ptr<const std::atomic<bool>> m_canceled;

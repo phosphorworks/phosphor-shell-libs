@@ -40,6 +40,15 @@ struct ActionProblem
     bool canOriginalBeThere = false;
     bool hasHiddenCopy = false;
     bool isOriginalHidden = false;
+    /// See `FileActionFailure::replacedAt`.
+    QByteArray replacedAt = {};
+    /// See `FileActionFailure::replacedState`.
+    ReplacedState replacedState = ReplacedState::NotTold;
+    /// The entry left its name for the trash, and nobody saw it come back. So nobody must ask for
+    /// it again.
+    bool isAway = false;
+    /// The sentence of `reason` about an info file that stays in the trash.
+    QString leftText = {};
 };
 
 /// What an `errno` value means for the user.
@@ -57,6 +66,12 @@ struct ActionProblem
 
 /// Tells that an entry with a hidden name stays. Does nothing for an empty name.
 void tellHidden(ActionProblem& problem, const QByteArray& name);
+
+/// The old entry of a "Replace", at the start of a sentence.
+[[nodiscard]] inline QString replacedText()
+{
+    return QStringLiteral("The entry that it replaced");
+}
 
 /// Another program changed or replaced the entry.
 [[nodiscard]] ActionProblem changedProblem(const QString& what);

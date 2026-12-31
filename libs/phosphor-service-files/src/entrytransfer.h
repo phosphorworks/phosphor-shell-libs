@@ -9,6 +9,8 @@
 #include "clockwait.h"
 #include "entrycopy.h"
 #include "entrymove.h"
+#include "replacement.h"
+#include "trashmove.h"
 
 #include <QStringList>
 
@@ -37,6 +39,8 @@ struct TransferPlan
     /// The numbers that the name can get. 1 is the name with no number.
     int firstNumber = 1;
     int lastNumber = kMaxNumber;
+    /// The entry that has the name, when the new one replaces it.
+    const OldEntry* old = nullptr;
 };
 
 struct TransferCalls
@@ -55,11 +59,17 @@ struct TransferCalls
 struct Transferred
 {
     CopiedEntry entry;
+    std::optional<TrashedEntry> replaced = {};
+    /// The end is that of a copy, because all of the source stays. The undo is that of
+    /// a copy too.
+    bool isCopy = false;
     /// What did not go away as it should, or what happened to the source. The new entry was
     /// complete.
     std::vector<ActionProblem> problems = {};
     /// False when another program took the new entry away meanwhile.
     bool isNewThere = true;
+    /// The entry that it replaced is not in the trash any more.
+    bool isOldGone = false;
     /// Something was deleted that an undo cannot bring back.
     bool isFinal = false;
 };
@@ -73,13 +83,15 @@ struct TransferFailure
     ActionProblem problem;
     /// Each other copy to this folder would fail in the same way.
     bool stopsEachCopy = false;
+    /// See `ReplaceFailure::asksAgain`.
+    bool asksAgain = false;
 };
 
 /// Copies or moves one entry.
 ///
 /// A move is a rename. Only when the kernel says that the entry is on another
 /// disk, it is a copy, and then the removal of the source (`removeSource()`).
-[[nodiscard]] std::expected<Transferred, TransferFailure> transferEntry(const TransferPlan& plan,
+[[nodiscard]] std::expected<Transferred, TransferFailure> transferEntry(const TransferPlan& plan, TrashMove& trash,
                                                                         const TransferCalls& calls);
 
 } // namespace PhosphorServiceFiles

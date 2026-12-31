@@ -238,12 +238,16 @@ import Phosphor.Service.Files 1.0
 QtObject {
     id: root
     property FileActions actions: FileActions {
-        onConflict: conflict => { root.actions.answer(conflict.question, Files.Skip, true); }
+        onConflict: conflict => {
+            root.asked = [conflict.label, conflict.existing.size, conflict.canReplace].join("|");
+            root.actions.answer(conflict.question, conflict.canReplace ? Files.Replace : Files.Skip, true);
+        }
         onFinished: result => {
             root.ended = [result.action === Files.Move, result.error === Files.NoError, result.fileNames.length,
                 result.skipped.length].join("|");
         }
     }
+    property string asked
     property string ended
     function move(folder, path) { actions.folder = folder; return actions.moveHere([path]); }
 }
@@ -479,6 +483,18 @@ private Q_SLOTS:
         registerQmlTypes();
         const QString desktop = QDir::homePath() + QLatin1String("/Desktop");
         const QString other = QDir::homePath() + QLatin1String("/other");
+        const QString trash = QFile::decodeName(qgetenv("XDG_DATA_HOME")) + QLatin1String("/Trash");
+        QVERIFY(trash.startsWith(QDir::homePath()));
+        // No trash can be there at first.
+        const QString aside = trash + QLatin1String(".aside");
+        const bool hadTrash = QFile::rename(trash, aside);
+        const auto restore = qScopeGuard([&] {
+            QDir(trash).removeRecursively();
+            QFile::remove(trash);
+            if (hadTrash) {
+                QFile::rename(aside, trash);
+            }
+        });
         const auto write = [](const QString& path, const QByteArray& text) {
             QFile file(path);
             return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
@@ -487,7 +503,7 @@ private Q_SLOTS:
             QFile file(path);
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
         };
-        QVERIFY(QDir().mkpath(other));
+        QVERIFY(QDir().mkpath(other) && QDir().mkpath(QFileInfo(trash).path()) && write(trash, "no folder"));
         QVERIFY(write(desktop + QLatin1String("/moved"), "old") && write(other + QLatin1String("/moved"), "new one"));
         QQmlEngine engine;
         QQmlComponent component(&engine);
@@ -502,11 +518,14 @@ private Q_SLOTS:
         };
         QVERIFY(move());
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|0|1"), 30000);
+        QCOMPARE(root->property("asked").toString(), QStringLiteral("moved|3|false"));
         QCOMPARE(read(desktop + QLatin1String("/moved")), QByteArray("old"));
         QCOMPARE(read(other + QLatin1String("/moved")), QByteArray("new one"));
-        QVERIFY(QFile::remove(desktop + QLatin1String("/moved")));
+        QVERIFY(QFile::remove(trash));
         QVERIFY(move());
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|1|0"), 30000);
+        QCOMPARE(root->property("asked").toString(), QStringLiteral("moved|3|true"));
+        QCOMPARE(read(trash + QLatin1String("/files/moved")), QByteArray("old"));
         QCOMPARE(read(desktop + QLatin1String("/moved")), QByteArray("new one"));
         QVERIFY(!QFile::exists(other + QLatin1String("/moved")));
         QVERIFY(QFile::remove(desktop + QLatin1String("/moved")));

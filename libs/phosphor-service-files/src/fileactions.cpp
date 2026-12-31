@@ -231,6 +231,7 @@ quint64 FileActions::startTransfer(TransferRequest request)
     request.id = id;
     request.folder = m_folder;
     request.home = QDir::homePath();
+    request.trash = readTrashEnvironment();
     request.entries = unique(request.entries);
     m_queue->transfers.add(std::move(request));
     // The earlier actions come first, so that a copy finds what they made.

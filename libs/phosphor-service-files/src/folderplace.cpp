@@ -3,15 +3,71 @@
 
 #include "folderplace.h"
 
+#include "sourcewalk.h"
+
+#include <algorithm>
 #include <cerrno>
 #include <climits>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 
 namespace PhosphorServiceFiles {
+
+namespace {
+
+/// The fault is about the entry to replace, and not about the source of the copy.
+CopyFault replacedFault(CopyFault fault)
+{
+    const bool isOther = fault.kind == CopyFault::Kind::Source || fault.kind == CopyFault::Kind::Changed;
+    return {isOther ? CopyFault::Kind::ReplacedUnknown : fault.kind, fault.error, std::move(fault.path)};
+}
+
+/// Goes down through all that is in the entry.
+std::expected<bool, CopyFault> treeHolds(const Descriptor& parent, const QByteArray& name,
+                                         const std::vector<NodeId>& ids, const std::function<bool()>& shouldStop)
+{
+    SourceWalk walk(parent, name, std::nullopt, SourceWalk::Specials::Allow);
+    for (;;) {
+        if (shouldStop()) {
+            return std::unexpected(CopyFault{.kind = CopyFault::Kind::Canceled});
+        }
+        auto item = walk.next();
+        if (!item) {
+            return std::unexpected(replacedFault(std::move(item.error())));
+        }
+        if (item->step == SourceWalk::Step::End) {
+            return false;
+        }
+        // The same folder has the same id through each link and each mount.
+        if (item->step == SourceWalk::Step::Enter && std::ranges::contains(ids, item->node.id)) {
+            return true;
+        }
+    }
+}
+
+bool isBtrfs(const Descriptor& folder)
+{
+    struct statfs info{};
+    return ::fstatfs(folder.get(), &info) == 0 && info.f_type == BTRFS_SUPER_MAGIC;
+}
+
+/// False when a mount surely cannot show the entry at another place. The subvolumes
+/// of btrfs have other device numbers, and one can be in the other.
+bool canBeOneDisk(const Descriptor& parent, const Node& entry, const OpenFolder& inner)
+{
+    const bool isOneDevice =
+        inner.node.id.deviceMajor == entry.id.deviceMajor && inner.node.id.deviceMinor == entry.id.deviceMinor;
+    return isOneDevice || (isBtrfs(parent) && isBtrfs(*inner.folder));
+}
+
+} // namespace
 
 std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id)
 {
@@ -111,30 +167,59 @@ TargetFolder whereIs(const Descriptor& folder)
     return isDeleted ? TargetFolder::Deleted : TargetFolder::NotFound;
 }
 
-std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder)
+std::expected<bool, CopyFault> isInEntry(const Descriptor& parent, const QByteArray& name, const Node& entry,
+                                         std::span<const OpenFolder> inner, const std::function<bool()>& shouldStop)
+{
+    if (!S_ISDIR(entry.mode)) {
+        return false;
+    }
+    // One look at the entry is for all of them.
+    std::vector<NodeId> ids;
+    for (const OpenFolder& folder : inner) {
+        const auto isInside = isInFolder(*folder.folder, entry.id);
+        if (!isInside) {
+            return std::unexpected(CopyFault{CopyFault::Kind::ReplacedUnknown, isInside.error(), name});
+        }
+        if (*isInside) {
+            return true;
+        }
+        // A bind mount can lead into the entry, and no way up shows that.
+        if (!isOnMount(folder.node, entry) && canBeOneDisk(parent, entry, folder)) {
+            ids.push_back(folder.node.id);
+        }
+    }
+    return ids.empty() ? false : treeHolds(parent, name, ids, shouldStop);
+}
+
+std::expected<Node, RenameFault> checkRenameBetween(const Descriptor& from, const Descriptor& to)
 {
     const QByteArray first = privateName();
     const Descriptor file(
-        ::openat(folder.get(), first.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+        ::openat(from.get(), first.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
     if (!file.isValid()) {
         return std::unexpected(RenameFault{errno});
     }
     const auto node = nodeOf(file.get());
     const QByteArray second = privateName();
-    const auto moved = moveSeen(folder.get(), first, folder.get(), second);
-    if (!removeOwnFile(folder.get(), moved ? second : first, file.get())) {
+    const auto moved = moveSeen(from.get(), first, to.get(), second);
+    if (!removeOwnFile(moved ? to.get() : from.get(), moved ? second : first, file.get())) {
         // Another program can have put its own file there.
-        const bool isBack = !moved || moveSeen(folder.get(), second, folder.get(), first);
+        const bool isBack = !moved || moveSeen(to.get(), second, from.get(), first);
         return std::unexpected(RenameFault{EAGAIN, isBack ? first : second});
     }
     // The disk can have stopped between the two names.
-    if (!moved && !removeOwnFile(folder.get(), second, file.get())) {
+    if (!moved && !removeOwnFile(to.get(), second, file.get())) {
         return std::unexpected(RenameFault{moved.error(), second});
     }
     if (!moved || !node) {
         return std::unexpected(RenameFault{moved ? node.error() : moved.error()});
     }
     return *node;
+}
+
+std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder)
+{
+    return checkRenameBetween(folder, folder);
 }
 
 std::expected<void, int> syncFolder(const Descriptor& folder)

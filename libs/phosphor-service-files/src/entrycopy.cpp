@@ -198,6 +198,11 @@ public:
         return CopiedEntry{name, node, std::move(m_left), m_hasSureId};
     }
 
+    [[nodiscard]] bool hasSafeRename() const
+    {
+        return !m_usesLink;
+    }
+
     QByteArrayList discard()
     {
         return removeMade() + m_left;
@@ -706,6 +711,16 @@ std::expected<void, CopyFault> EntryCopy::make()
 std::expected<CopiedEntry, CopyFault> EntryCopy::takeName(int first, int last)
 {
     return m_work->takeName(first, last);
+}
+
+std::expected<CopiedEntry, CopyFault> EntryCopy::takeExactName(const QByteArray& name)
+{
+    return m_work->takeExactName(name);
+}
+
+bool EntryCopy::hasSafeRename() const
+{
+    return m_work->hasSafeRename();
 }
 
 std::expected<void, CopyFault> checkPlace(const CopyTarget& target)

@@ -39,12 +39,29 @@ struct TrashedEntry
 
 enum class InTrash : quint8 {
     There,
-    /// Its name in the trash is free, or another entry has it.
+    /// The trash is there, and the name in it is free, or another entry has it.
     Gone,
+    /// The same, but an `emptyTrash()` of this process gave it a hidden name. It does not get its
+    /// name back when that is taken.
+    Hidden,
+    /// The trash does not open or is on another disk, and its path does not lead to the entry. That
+    /// is so when the disk of the entry is not mounted, so the entry can be there.
+    NoTrash,
     /// The look failed, or an `emptyTrash()` of this process deletes it just now.
     Unknown,
 };
 [[nodiscard]] InTrash findInTrash(const TrashedEntry& entry);
+/// Tells after a look where an entry is that did not come back. `what` is the start of the
+/// sentence. `ActionProblem::replacedAt` is its path, and it is empty for `Gone` and `Hidden`.
+/// `ActionProblem::replacedState` tells what the look showed.
+void tellInTrash(ActionProblem& problem, const QString& what, const TrashedEntry& entry);
+void tellInTrash(ActionProblem& problem, const QString& what, const TrashedEntry& entry, InTrash found);
+
+/// For a problem of `TrashMove::move()` when the entry was not to be replaced.
+void forgetReplaced(ActionProblem& problem);
+
+/// `tellInTrash()` for the problem that `restoreEntry()` gave.
+void tellNotBack(ActionProblem& problem, const TrashedEntry& entry);
 
 enum class Compare : quint8 {
     /// It must be the same file.

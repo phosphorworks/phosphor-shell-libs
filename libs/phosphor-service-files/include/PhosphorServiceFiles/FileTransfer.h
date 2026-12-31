@@ -59,6 +59,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileConflict
     Q_PROPERTY(PhosphorServiceFiles::FileFacts existing MEMBER existing)
     Q_PROPERTY(PhosphorServiceFiles::FileFacts incoming MEMBER incoming)
     Q_PROPERTY(quint64 others MEMBER others)
+    Q_PROPERTY(bool canReplace MEMBER canReplace)
 
 public:
     /// What the call returned.
@@ -76,6 +77,11 @@ public:
     /// How many files of the same call come later and have a name that is taken
     /// now.
     quint64 others = 0;
+    /// False when the place has no trash, or when its disk has no rename that never
+    /// replaces a file. Do not offer "Replace" then, because it only gives a failure.
+    /// With true, "Replace" can still fail. `FileActionFailure` then tells where the files
+    /// are.
+    bool canReplace = false;
 
     [[nodiscard]] bool operator==(const FileConflict&) const = default;
 };

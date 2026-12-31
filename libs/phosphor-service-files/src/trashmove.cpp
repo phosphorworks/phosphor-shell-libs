@@ -125,6 +125,15 @@ QString placeText(const TrashedEntry& entry)
     return quotedName(pathOf(entry));
 }
 
+/// After `Fate::Unknown`: no look finds the entry at its name, or another one in its place in the
+/// trash.
+bool canBeOnlyInTrash(const Descriptor& folder, const Descriptor& files, const TrashedEntry& entry)
+{
+    const auto there = freshNodeAt(files.get(), entry.trashName);
+    const auto old = freshNodeAt(folder.get(), entry.name);
+    return (!there || there->id == entry.id) && !(old && old->id == entry.id);
+}
+
 void tellUnknown(ActionProblem& problem, const TrashedEntry& entry)
 {
     problem.canBeInTrash = true;
@@ -138,19 +147,105 @@ QByteArray pathOf(const TrashedEntry& entry)
     return entry.place.path() + '/' + kFilesFolder + '/' + entry.trashName;
 }
 
+namespace {
+
+/// Sees if `emptyTrash()` of this process hides the name of an entry, so that the entry can
+/// come back there.
+class HiddenLook
+{
+public:
+    explicit HiddenLook(const TrashedEntry& entry)
+        : m_id(entry.id)
+        , m_watch(entry.trashName)
+        , m_wasHidden(Removals::shared().isHidden(m_id))
+    {
+    }
+    /// After a look that found nothing.
+    [[nodiscard]] bool canComeBack() const
+    {
+        return m_wasHidden || m_watch.wasHidden() || Removals::shared().isHidden(m_id);
+    }
+
+private:
+    const NodeId m_id;
+    const HidingWatch m_watch;
+    const bool m_wasHidden;
+};
+
+/// Another disk can be mounted at the same path, and it can have a trash too.
+bool isOnDiskOf(const Descriptor& folder, const NodeId& id)
+{
+    const auto node = nodeOf(folder.get());
+    return node && node->id.deviceMajor == id.deviceMajor && node->id.deviceMinor == id.deviceMinor;
+}
+
+} // namespace
+
 InTrash findInTrash(const TrashedEntry& entry)
 {
     // Before and after the look, because the removal can begin or end during it.
     bool isGoing = Removals::shared().isRunning(entry.id);
+    const HiddenLook hidden(entry);
     const auto trash = openTrash(entry.place, WhenMissing::Fail);
     // The library refuses some folders, such as a link in place of the trash. The path can
     // still lead to the entry then.
     const auto now = trash ? freshNodeAt(trash->files.get(), entry.trashName) : freshNodeAt(AT_FDCWD, pathOf(entry));
     isGoing = Removals::shared().isRunning(entry.id) || isGoing;
-    if (now) {
-        return now->id != entry.id ? InTrash::Gone : isGoing ? InTrash::Unknown : InTrash::There;
+    if (now && now->id == entry.id) {
+        return isGoing ? InTrash::Unknown : InTrash::There;
     }
-    return now.error() == ENOENT || now.error() == ENOTDIR ? InTrash::Gone : InTrash::Unknown;
+    if (!now && now.error() != ENOENT && now.error() != ENOTDIR) {
+        return InTrash::Unknown;
+    }
+    if (!hidden.canComeBack()) {
+        return trash && isOnDiskOf(trash->files, entry.id) ? InTrash::Gone : InTrash::NoTrash;
+    }
+    return now || Removals::shared().isKeptHidden(entry.id) ? InTrash::Hidden : InTrash::Unknown;
+}
+
+void tellInTrash(ActionProblem& problem, const QString& what, const TrashedEntry& entry)
+{
+    tellInTrash(problem, what, entry, findInTrash(entry));
+}
+
+void tellInTrash(ActionProblem& problem, const QString& what, const TrashedEntry& entry, InTrash found)
+{
+    if (found == InTrash::Gone) {
+        problem.reason += QLatin1String(". ") + what + QLatin1String(" is not in the trash any more");
+        problem.replacedState = ReplacedState::NotInTrash;
+        return;
+    }
+    if (found == InTrash::Hidden) {
+        problem.reason += QLatin1String(". ") + what + QLatin1String(" is not at its name in the trash just now");
+        problem.replacedState = ReplacedState::CanBeInTrash;
+        return;
+    }
+    problem.reason += QLatin1String(". ") + what
+        + QLatin1String(found == InTrash::There ? " stays in the trash as " : " can be in the trash as ")
+        + placeText(entry);
+    problem.replacedAt = pathOf(entry);
+    problem.replacedState = found == InTrash::There ? ReplacedState::InTrash : ReplacedState::CanBeInTrash;
+}
+
+void tellNotBack(ActionProblem& problem, const TrashedEntry& entry)
+{
+    // With `leftAt`, something came back, and nobody knows if it was in the trash.
+    if (!problem.leftAt.isEmpty()) {
+        return;
+    }
+    const InTrash found = findInTrash(entry);
+    if (problem.error == FileActionError::NotInTrash && (found == InTrash::Gone || found == InTrash::Hidden)) {
+        // The reason tells it.
+        problem.replacedState = found == InTrash::Gone ? ReplacedState::NotInTrash : ReplacedState::CanBeInTrash;
+        return;
+    }
+    tellInTrash(problem, QStringLiteral("It"), entry, found);
+}
+
+void forgetReplaced(ActionProblem& problem)
+{
+    problem.replacedAt.clear();
+    problem.replacedState = ReplacedState::NotTold;
 }
 
 TrashMove::TrashMove(const Descriptor& folder, const TrashEnvironment& environment)
@@ -241,6 +336,11 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
                 ? ActionProblem{.reason = what + QLatin1String(". The disk does not tell if it did that")}
                 : trashProblem(m_folder, name, done.error(), what);
             tellUnknown(problem, moved);
+            problem.isAway = true;
+            if (canBeOnlyInTrash(m_folder, to.files, moved)) {
+                problem.replacedAt = pathOf(moved);
+                problem.replacedState = ReplacedState::CanBeInTrash;
+            }
             return std::unexpected(std::move(problem));
         }
         if (fate == Fate::Moved) {
@@ -289,9 +389,14 @@ std::expected<int, ActionProblem> TrashMove::checkMoved(const TrashedEntry& move
     const auto left = back ? std::unexpected(ENOENT) : freshNodeAt(to.files.get(), moved.trashName);
     const auto old = back ? *now : freshNodeAt(m_folder.get(), moved.name);
     const bool isBack = left.error_or(0) == ENOENT && old && old->id == now->id;
-    if (left) {
+    // Only the expected entry can have its place in `replacedAt`.
+    const bool isExpected = left ? left->id == moved.id : now->id == moved.id;
+    problem.isAway = !isBack || watch.wasHidden();
+    if (left && isExpected) {
+        tellInTrash(problem, QStringLiteral("It"), moved, InTrash::There);
+    } else if (left) {
         problem.reason += QLatin1String(". The new one is in the trash as ") + placeText(moved);
-    } else if (isBack && !watch.wasHidden()) {
+    } else if (!problem.isAway) {
         if (!removeInfo(to.info, moved.trashName, std::move(info))) {
             tellLeft(problem, infoName(moved.trashName));
         }
@@ -299,6 +404,10 @@ std::expected<int, ActionProblem> TrashMove::checkMoved(const TrashedEntry& move
         // An `emptyTrash()` with an older list can give it a hidden name for a moment. Then the
         // way back can have found the file of a third program.
         tellUnknown(problem, moved);
+        if (isExpected && canBeOnlyInTrash(m_folder, to.files, moved)) {
+            problem.replacedAt = pathOf(moved);
+            problem.replacedState = ReplacedState::CanBeInTrash;
+        }
     }
     return std::unexpected(std::move(problem));
 }
@@ -306,9 +415,10 @@ std::expected<int, ActionProblem> TrashMove::checkMoved(const TrashedEntry& move
 std::expected<void, ActionProblem> undoToTrash(TrashMove& trash, const Descriptor& folder, const QByteArray& name,
                                                const Node& expected, Compare compare)
 {
-    const auto moved = trash.move(name, expected, compare);
+    auto moved = trash.move(name, expected, compare);
     if (!moved) {
-        return std::unexpected(moved.error());
+        forgetReplaced(moved.error());
+        return std::unexpected(std::move(moved.error()));
     }
     if (moved->lookError != 0) {
         ActionProblem problem =
@@ -327,10 +437,16 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         return std::unexpected(
             ActionProblem{.error = FileActionError::NotInTrash, .reason = what + QLatin1String(". ") + why});
     };
+    const HiddenLook hidden(entry);
+    const auto goneNow = [&] {
+        const bool isGone = !hidden.canComeBack() && findInTrash(entry) == InTrash::Gone;
+        return gone(isGone ? QStringLiteral("It is not in the trash any more")
+                           : QStringLiteral("It is not at its name in the trash just now"));
+    };
     const auto trash = openTrash(entry.place, WhenMissing::Fail);
     if (!trash) {
         const TrashFault& fault = trash.error();
-        if (fault.isNoTrash() && findInTrash(entry) == InTrash::Gone) {
+        if (fault.isNoTrash() && findInTrash(entry) == InTrash::NoTrash) {
             return gone(fault.reason);
         }
         // These errors of the trash say nothing about the folder.
@@ -345,7 +461,7 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         return std::unexpected(systemProblem(folder, before.error(), what));
     }
     if (!before) {
-        return gone(QStringLiteral("It is not in the trash any more"));
+        return goneNow();
     }
     if (before->id != entry.id) {
         return std::unexpected(changedProblem(what));
@@ -359,15 +475,19 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
     if (!*moved) {
         ActionProblem problem = systemProblem(folder, moved->error(), what);
         if (problem.error == FileActionError::SourceMissing) {
-            return gone(QStringLiteral("It is not in the trash any more"));
+            return goneNow();
         }
         // The disk can have done it, with this entry or with one that another program put there.
         if (moved->error() != EEXIST && !canBeThere(trash->files.get(), entry.trashName)
             && canBeThere(folder.get(), entry.name)) {
-            removeInfo(trash->info, entry.trashName, entry.info);
             problem.leftAt = entry.name;
-            problem.reason +=
-                QLatin1String(". It is not in the trash any more. It or another file can have its name now");
+            if (hidden.canComeBack()) {
+                problem.reason += QLatin1String(". It is not at its name in the trash just now");
+            } else {
+                removeInfo(trash->info, entry.trashName, entry.info);
+                problem.reason += QLatin1String(". It is not in the trash any more");
+            }
+            problem.reason += QLatin1String(". It or another file can have its name now");
         }
         return std::unexpected(std::move(problem));
     }

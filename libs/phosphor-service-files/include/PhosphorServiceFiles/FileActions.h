@@ -42,6 +42,8 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(bool canOriginalBeThere MEMBER canOriginalBeThere)
     Q_PROPERTY(bool hasHiddenCopy MEMBER hasHiddenCopy)
     Q_PROPERTY(bool isOriginalHidden MEMBER isOriginalHidden)
+    Q_PROPERTY(QByteArray replacedAt MEMBER replacedAt)
+    Q_PROPERTY(PhosphorServiceFiles::ReplacedState replacedState MEMBER replacedState)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -54,7 +56,9 @@ public:
     /// Files of the entry are gone, and they cannot come back. An earlier call of
     /// this process can have removed them.
     bool isPartial = false;
-    /// What is on the disk now.
+    /// What is on the disk now. For the undo of a "Replace", it is about the new entry, also
+    /// when only the old one did not come back. That is then `OriginalGone`, because the
+    /// new one went back.
     FileOutcome outcome = FileOutcome::Unchanged;
     /// Only for `OriginalPartial` and `OriginalGone`. For `OriginalGone` after a move or its
     /// undo: the new one has all that the original had before the copy. It is always false
@@ -113,6 +117,13 @@ public:
     /// Only for a move and its undo: the original, or a file in it, got a hidden name for its
     /// removal and still has it. `hiddenNames` has it. This counts also with `OriginalGone`.
     bool isOriginalHidden = false;
+    /// Only for a "Replace" and its undo: the path in the trash of the old entry, which did not
+    /// come back. It is set only after a look in the trash. Empty when the entry has its
+    /// name, when it is gone, when an `emptyTrash()` gave it a hidden name in the trash, and when
+    /// an undo can bring it back, also the next one after a `cancel()`.
+    QByteArray replacedAt = {};
+    /// What the look in the trash showed about that old entry.
+    ReplacedState replacedState = ReplacedState::NotTold;
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };
@@ -213,9 +224,9 @@ public:
 /// Each call returns at once with an id. The actions run in a thread of their
 /// own, in the order of the calls, and each one gives `finished()` with its id.
 /// No two calls in the process have the same id, also of different objects.
-/// No action replaces an entry or follows a link, and only `emptyTrash()` and a
-/// move to another disk delete a file. The README tells what other programs can
-/// still do during an action.
+/// No action follows a link. Only the answer "Replace" replaces an entry, which
+/// then goes to the trash. Only `emptyTrash()` and a move to another disk delete a
+/// file. The README tells what other programs can still do during an action.
 ///
 /// The destructor and the exit of the program let the action that runs come to
 /// its end, for 500 ms at most. An action that has not started does not run. An
@@ -308,6 +319,10 @@ public:
     /// `failures` of each call, also after a restart. Another file manager can bring
     /// it back or delete it. An undo brings it back only when `moveToTrash()` had no
     /// failure for it.
+    ///
+    /// An entry that the undo of a "Replace" uses is the last one, and the call waits for the end of
+    /// that undo. `cancel()` ends the wait. When the entry is in the trash after that, it stays with
+    /// `UsedByUndo`.
     Q_INVOKABLE quint64 emptyTrash(quint64 listId);
     /// Copies files and folders of any place into `folder`, as one action with
     /// one undo step. `paths` has the exact bytes of absolute paths. A link is

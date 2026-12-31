@@ -38,20 +38,14 @@ BroughtBack bringBack(const Descriptor& folder, const TrashedEntry& entry)
 {
     if (auto restored = restoreEntry(folder, entry); !restored) {
         ActionProblem& problem = restored.error();
-        // With `leftAt`, something came back, and nobody knows if it was in the trash.
-        const InTrash found = problem.error == FileActionError::NotInTrash || !problem.leftAt.isEmpty()
-            ? InTrash::Gone
-            : findInTrash(entry);
-        if (found != InTrash::Gone) {
-            problem.reason +=
-                QLatin1String(found == InTrash::There ? ". It stays in the trash as " : ". It can be in the trash as ")
-                + quotedName(pathOf(entry));
-        }
+        tellNotBack(problem, entry);
+        const bool isOldGone = problem.replacedAt.isEmpty() && problem.leftAt.isEmpty();
         return {false,
                 FileActionFailure{.fileName = entry.name,
                                   .error = problem.error,
                                   .reason = std::move(problem.reason),
-                                  .isInTrash = found == InTrash::There}};
+                                  .isInTrash = problem.replacedState == ReplacedState::InTrash},
+                std::move(problem.replacedAt), isOldGone, problem.replacedState};
     }
     if (Removals::shared().takePartial(entry.id)) {
         return {true,

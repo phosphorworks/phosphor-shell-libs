@@ -31,6 +31,7 @@ struct TransferRequest
     /// The folder of the `FileActions`.
     QString folder;
     QString home;
+    TrashEnvironment trash;
     /// The path of the target, or nothing when it is `folder`.
     std::optional<QByteArray> target;
     /// Names of entries in `folder`, or absolute paths when `arePaths` is true.
@@ -78,12 +79,20 @@ private:
         /// The entry that has the name.
         std::optional<Node> existing;
     };
+    /// The two entries that a question showed.
+    struct Asked
+    {
+        Node old;
+        Node incoming;
+    };
     /// What the user said about the entry at `m_next`.
     struct Decision
     {
         std::optional<FileConflictAnswer> answer;
         /// It is for all that follow too.
         bool isForAll = false;
+        /// Empty when an answer for all came before.
+        std::optional<Asked> seen;
     };
     enum class Outcome : quint8 {
         Done,
@@ -106,11 +115,24 @@ private:
     [[nodiscard]] Outcome next(Entry& entry);
     /// The fault that stops a move or a copy before each question.
     [[nodiscard]] std::optional<CopyFault> findFault(const Found& found) const;
-    [[nodiscard]] Outcome transfer(Entry& entry, const Found& found, int firstNumber);
+    [[nodiscard]] Outcome replace(Entry& entry, const Found& found);
+    /// The fault that stops a "Replace": the source, or a later entry of the call, is
+    /// in the old entry, or is that entry.
+    [[nodiscard]] std::optional<CopyFault> findNeed(const Entry& entry, const Found& found) const;
+    [[nodiscard]] Outcome transfer(Entry& entry, const Found& found, int firstNumber, const OldEntry* old = nullptr);
     Outcome refuse(const Entry& entry, const CopyFault& fault);
     void keep(const Entry& entry, Transferred done);
 
     void ask(const Entry& entry, const Found& found);
+    /// An entry is not what the user saw. So the first question comes again, also when an
+    /// answer was for all.
+    [[nodiscard]] Outcome askAgain(Entry& entry);
+    /// The problem of each "Replace" in the target folder.
+    [[nodiscard]] std::expected<void, ActionProblem> checkReplace(const Entry& entry) const;
+    /// See `FileConflict::canReplace`.
+    [[nodiscard]] bool canReplace(const Entry& entry);
+    /// Hidden names that stay when the entry has no failure.
+    void noteLeft(const QByteArrayList& names);
     [[nodiscard]] quint64 countTaken() const;
 
     /// The entry is not done.
@@ -132,6 +154,7 @@ private:
 
     /// The question that waits for its answer, or 0.
     quint64 m_question = 0;
+    Asked m_asked;
     Decision m_decision;
 
     std::vector<TransferredEntry> m_done;

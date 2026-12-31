@@ -3,6 +3,7 @@
 
 // Cut, copy and paste of files. The clipboard is an object of the test.
 
+#include "replacetest.h"
 #include "transfertest.h"
 
 #include <PhosphorServiceFiles/ClipboardFiles.h>
@@ -224,6 +225,87 @@ private Q_SLOTS:
         // The user skipped it here, so it can still go to another place.
         QVERIFY(m_desk->files.canPaste());
         QCOMPARE(names(from()), (List{"a", "b"}));
+    }
+
+    // The old file goes to the trash, and the cut is over.
+    void aReplace()
+    {
+        QVERIFY(put(from("a"), "new") && put(at("a"), "old"));
+        m_desk->take({from("a")}, true);
+        const FilePaste paste = m_desk->files.paste();
+        m_desk->session->answer(m_desk->session.conflict(paste.id).question, FileConflictAnswer::Replace);
+        ENDS(m_desk->wait(paste), NoError);
+        QCOMPARE(content(at("a")), "new");
+        QCOMPARE(content(trashed("a")), "old");
+        REFUSED(m_desk->files.paste(), CutIsUsed);
+    }
+
+    void aSecondPasteAfterAReplace_data()
+    {
+        QTest::addColumn<QByteArray>("why");
+        QTest::addColumn<bool>("isAgain");
+        QTest::newRow("no trash") << QByteArray("no trash") << true;
+        QTest::newRow("old one in the trash") << QByteArray("old one in the trash") << true;
+        // The error is ChangedSince, so the user must cut it again.
+        QTest::newRow("old one gone") << QByteArray("old one gone") << false;
+        QTest::newRow("other file in the trash") << QByteArray("other file in the trash") << false;
+    }
+
+    // The old file had the fault, and the cut one is still at its place.
+    void aSecondPasteAfterAReplace()
+    {
+        QFETCH(const QByteArray, why);
+        QFETCH(const bool, isAgain);
+        QVERIFY(put(from("a"), "new") && put(at("a"), "old"));
+        m_desk->take({from("a")}, true);
+        const FilePaste paste = m_desk->files.paste();
+        const quint64 question = m_desk->session.conflict(paste.id).question;
+        QVERIFY(why != "no trash" || blockTrash());
+        FileCalls::setHook([why](const Call& call) {
+            if (ReplaceTest::takesTheOld(call) && why == "old one gone") {
+                ::unlink(at("a").constData());
+            } else if (ReplaceTest::takesTheOld(call) && why == "other file in the trash") {
+                putAnother(at("a"), "precious");
+            } else if (ReplaceTest::bringsBack(call)) {
+                return EIO;
+            }
+            return ReplaceTest::givesTheName(call) && why == "old one in the trash" ? EIO : 0;
+        });
+        m_desk->session->answer(question, FileConflictAnswer::Replace);
+        const FileActionResult result = m_desk->wait(paste);
+        FileCalls::setHook({});
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::Unchanged);
+        QCOMPARE(content(from("a")), "new");
+        QCOMPARE(m_desk->files.canPaste(), isAgain);
+        if (!isAgain) {
+            QCOMPARE(result.failures[0].error, FileActionError::ChangedSince);
+            return;
+        }
+        const FilePaste again = m_desk->files.paste();
+        if (exists(at("a"))) {
+            m_desk->session->answer(m_desk->session.conflict(again.id).question, FileConflictAnswer::KeepBoth);
+        }
+        ENDS(m_desk->wait(again), NoError);
+        QCOMPARE(names(from()), List{});
+    }
+
+    // The cut file did not move, because a later one of the same cut is in the old folder.
+    void aCutThatNeedsTheOldFolder()
+    {
+        QVERIFY(put(from("a"), "new") && putFolder(at("a")) && put(at("a/b"), "b"));
+        m_desk->take({from("a"), at("a/b")}, true);
+        const FilePaste paste = m_desk->files.paste();
+        m_desk->session->answer(m_desk->session.conflict(paste.id).question, FileConflictAnswer::Replace);
+        ENDS(m_desk->wait(paste), NeedsReplaced);
+        QCOMPARE(content(from("a")), "new");
+        QCOMPARE(content(at("b")), "b");
+        // The other one is not in the old folder any more.
+        const FilePaste again = m_desk->files.paste();
+        m_desk->session->answer(m_desk->session.conflict(again.id).question, FileConflictAnswer::Replace);
+        ENDS(m_desk->wait(again), NoError);
+        QCOMPARE(content(at("a")), "new");
+        REFUSED(m_desk->files.paste(), CutIsUsed);
     }
 
     // The move could not begin.
