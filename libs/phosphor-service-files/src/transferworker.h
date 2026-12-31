@@ -31,11 +31,11 @@ struct FolderIcon
     std::optional<NodeId> id;
 };
 
-/// One call that copies or moves entries.
+/// One call that copies or moves entries, or packs them into an archive.
 struct TransferRequest
 {
     quint64 id = 0;
-    /// `Copy`, `Duplicate` or `Move`.
+    /// `Copy`, `Duplicate`, `Move` or `Pack`.
     FileAction action = FileAction::Copy;
     /// The folder of the `FileActions`.
     QString folder;
@@ -52,6 +52,8 @@ struct TransferRequest
     std::optional<KnownIds> ids = {};
     /// `prepare()` finds the ids, and the call acts only on these files. For a call that has only paths.
     bool findsIds = false;
+    /// The name of the new archive. Only for `Pack`.
+    QString name = {};
 };
 
 /// Does one call that copies or moves entries, and asks the user.

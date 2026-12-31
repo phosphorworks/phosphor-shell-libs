@@ -106,7 +106,8 @@ FileActionFailure failureOf(const QByteArray& name, ActionProblem problem)
             .hasHiddenCopy = problem.hasHiddenCopy,
             .isOriginalHidden = problem.isOriginalHidden,
             .replacedAt = std::move(problem.replacedAt),
-            .replacedState = problem.replacedState};
+            .replacedState = problem.replacedState,
+            .refusedName = std::move(problem.refusedName)};
 }
 
 } // namespace PhosphorServiceFiles

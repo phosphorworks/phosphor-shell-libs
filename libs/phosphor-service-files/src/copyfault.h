@@ -39,6 +39,8 @@ struct CopyFault
         /// The target disk refuses a character of the name, or takes two names
         /// of one folder for the same.
         NameRefused,
+        /// No archive can hold the name of the entry, because each program would show another one.
+        NameNotPackable,
         /// The source cannot be removed after the copy. `error` is the `errno`
         /// value.
         Removal,
@@ -74,6 +76,9 @@ struct CopyFault
 /// `name` is the entry to copy or to move.
 [[nodiscard]] ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& name,
                                         bool isMove);
+
+/// The same for a new archive with the name `archive`. Each fault of an entry has its path.
+[[nodiscard]] ActionProblem packProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& archive);
 
 /// Where the target folder is after a fault of `checkPlace()`. `AtItsPlace` for each other one.
 [[nodiscard]] TargetFolder placeAfter(const Descriptor& target, const CopyFault& fault);

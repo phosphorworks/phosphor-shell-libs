@@ -32,6 +32,8 @@ polkit-qt6
 polkit
 pam
 ddcutil
+# phosphor-service-files writes archives with it.
+libarchive
 # The offscreen and Wayland tests' runtime.
 mesa
 # A real font family, so the theme's font tests resolve an installed face

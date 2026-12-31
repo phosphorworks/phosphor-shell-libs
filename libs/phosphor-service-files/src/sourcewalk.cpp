@@ -128,6 +128,12 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     return Item{Step::Enter, name, *node, Descriptor()};
 }
 
+Descriptor openFound(const Descriptor& file)
+{
+    const QByteArray path = "/proc/self/fd/" + QByteArray::number(file.get());
+    return Descriptor(::openat(AT_FDCWD, path.constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
+}
+
 std::expected<SourceWalk::Item, CopyFault> SourceWalk::leave()
 {
     const Level level = std::move(m_levels.back());

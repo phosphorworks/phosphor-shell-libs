@@ -35,6 +35,8 @@ struct CopyMeter
 /// is left out.
 void copyAttributes(const Descriptor& source, const Descriptor& target);
 
+/// The open entry has an access list, which gives rights to single users and groups.
+[[nodiscard]] bool hasAccessList(const Descriptor& entry);
 /// The rights for a copy, which belongs to this user. They are those of the
 /// source, and never more for another user:
 ///

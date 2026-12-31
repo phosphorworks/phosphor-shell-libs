@@ -30,6 +30,8 @@ struct ActionProblem
     /// The name of the new entry, when it is there and has no hidden one.
     QByteArray newName = {};
     TargetFolder targetFolder = TargetFolder::AtItsPlace;
+    /// See `FileActionFailure::refusedName`.
+    QByteArray refusedName = {};
     /// See `FileActionFailure::writeError`.
     FileActionError writeError = FileActionError::NoError;
     /// See `FileActionFailure::canBeInTrash`.

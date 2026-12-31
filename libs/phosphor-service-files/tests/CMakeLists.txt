@@ -90,6 +90,18 @@ target_link_libraries(test_phosphorservicefiles_copy PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_transfer
     test_transfer.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_transfer PRIVATE ${CMAKE_DL_LIBS})
+# Another zip reader than the one of the library reads the archives.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+_phosphorservicefiles_test(test_phosphorservicefiles_pack
+    test_pack.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_pack PRIVATE ${CMAKE_DL_LIBS})
+# It packs a file of 4 GiB and 66000 files, and a slow computer needs more than a minute for it.
+set_tests_properties(test_phosphorservicefiles_pack PROPERTIES TIMEOUT 300)
+target_compile_definitions(test_phosphorservicefiles_pack
+    PRIVATE
+        READER_PYTHON="${Python3_EXECUTABLE}"
+        READER_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/readzip.py"
+)
 _phosphorservicefiles_test(test_phosphorservicefiles_move
     test_move.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_move PRIVATE ${CMAKE_DL_LIBS})

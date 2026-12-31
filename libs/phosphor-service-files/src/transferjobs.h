@@ -17,7 +17,7 @@
 
 namespace PhosphorServiceFiles {
 
-/// The copies and the moves of one `FileActions` that have not ended. It lives
+/// The copies, the moves and the new archives of one `FileActions` that have not ended. It lives
 /// in the thread of the program.
 ///
 /// Each one has a thread of its own. So a question or a slow disk stops only

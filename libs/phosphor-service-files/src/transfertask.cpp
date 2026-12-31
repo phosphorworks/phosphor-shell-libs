@@ -4,7 +4,6 @@
 #include "transfertask.h"
 
 #include "nametext.h"
-#include "sourcewalk.h"
 
 #include <cerrno>
 #include <utility>
@@ -66,7 +65,8 @@ void TransferTask::tellProgress(bool isLast)
     }
 }
 
-TransferTask::Load TransferTask::count(const Descriptor& folder, const QByteArray& name, const NodeId& forbidden)
+TransferTask::Load TransferTask::count(const Descriptor& folder, const QByteArray& name, const NodeId& forbidden,
+                                       const Check& check)
 {
     Load load;
     SourceWalk walk(folder, name, forbidden);
@@ -80,6 +80,12 @@ TransferTask::Load TransferTask::count(const Descriptor& folder, const QByteArra
                 load.fault = std::move(fault);
             }
             return load;
+        }
+        if (check && item->step != SourceWalk::Step::End) {
+            load.fault = check(*item, walk.pathOf(*item));
+            if (load.fault) {
+                return load;
+            }
         }
         switch (item->step) {
         case SourceWalk::Step::Entry:

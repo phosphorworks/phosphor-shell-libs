@@ -9,6 +9,7 @@
 #include "descriptor.h"
 #include "entrycopy.h"
 #include "entrymove.h"
+#include "sourcewalk.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorServiceFiles/FileTransfer.h>
@@ -17,6 +18,7 @@
 #include <QObject>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -32,7 +34,7 @@ struct TransferStop
 };
 
 /// The base of the calls that have a thread of their own, because they can be
-/// long: a copy, a move, and the undo of these. It has the progress and the
+/// long: a copy, a move, a new archive, and the undo of these. It has the progress and the
 /// stop.
 class TransferTask : public QObject
 {
@@ -72,9 +74,12 @@ protected:
     /// Begins the progress with its first signal.
     void beginProgress();
     void tellProgress(bool isLast = false);
+    /// The fault of an entry that the work can never take, or nothing. `path` is as in `SourceWalk::pathOf()`.
+    using Check = std::function<std::optional<CopyFault>(const SourceWalk::Item& item, const QByteArray& path)>;
     /// Goes through an entry before the work, and adds it to the total.
     /// `forbidden` is the target folder.
-    [[nodiscard]] Load count(const Descriptor& folder, const QByteArray& name, const NodeId& forbidden);
+    [[nodiscard]] Load count(const Descriptor& folder, const QByteArray& name, const NodeId& forbidden,
+                             const Check& check = {});
     /// The load of an entry that only gets a new name.
     [[nodiscard]] Load countRename();
     /// The load of an entry in place of an earlier one that does not count any more.

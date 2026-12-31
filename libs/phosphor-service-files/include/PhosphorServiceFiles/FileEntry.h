@@ -91,6 +91,8 @@ enum class FileAction : quint8 {
     Copy,
     Duplicate,
     Move,
+    /// A new archive (`FileActions::pack()`).
+    Pack,
 };
 Q_ENUM_NS(FileAction)
 
@@ -157,6 +159,9 @@ enum class FileActionError : quint8 {
     /// The new entry of a move to another disk got its name, but its source could not go
     /// as it should. `FileActionFailure::outcome` tells what is where.
     SourceKept,
+    /// Only for `Pack`: an archive cannot hold the name of an entry. It is not UTF-8, it has a
+    /// backslash, or the path to it is too long. `FileActionFailure::refusedName` has the name.
+    NameNotPackable,
     /// Another fault of the system. `reason` has its text.
     OtherError,
 };

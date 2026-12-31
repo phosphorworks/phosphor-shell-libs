@@ -154,13 +154,13 @@ int runDragChild(const QByteArray& mode, int argc, char** argv)
     exitNow();
 }
 
-/// The program ends in the middle of a copy, or at its question.
+/// The program ends in the middle of a copy, at its question, or at the last step of a `pack()`.
 int runCopyChild(const QByteArray& mode, int argc, char** argv)
 {
     const rlimit noCore{0, 0};
     ::setrlimit(RLIMIT_CORE, &noCore);
     const FileTestGuard guard;
-    const QString source = guard.root() + QStringLiteral("/old");
+    const QString source = (mode == "pack" ? guard.desktop() : guard.root()) + QStringLiteral("/old");
     guard.check(source);
     QFile file(source);
     if (!file.open(QIODevice::WriteOnly) || file.write(QByteArray(3000000, 'x')) != 3000000) {
@@ -176,7 +176,8 @@ int runCopyChild(const QByteArray& mode, int argc, char** argv)
     QCoreApplication app(argc, argv);
     static std::atomic<bool> isInFile = false;
     FileCalls::setHook([](const FileCalls::Call& call) {
-        if (call.function == "copy_file_range" && !isInFile.exchange(true)) {
+        const bool isLong = call.function == "copy_file_range" || call.function == "fsync";
+        if (isLong && !isInFile.exchange(true)) {
             FileCalls::waitUntilMainWaits(s_isEnding);
         }
         return call.function == "ioctl" ? EOPNOTSUPP : 0; // no reflink
@@ -187,7 +188,12 @@ int runCopyChild(const QByteArray& mode, int argc, char** argv)
     QObject::connect(&actions, &FileActions::conflict, &app, [&isAsked] {
         isAsked = true;
     });
-    actions.copyHere({QFile::encodeName(source)});
+    if (mode == "pack") {
+        FileCalls::setSkipsSync(true); // a slow disk could take the 500 ms that the exit gives to the removal
+        actions.pack({"old"}, FileCalls::idsIn(QFile::encodeName(guard.desktop()), {"old"}), QStringLiteral("old.zip"));
+    } else {
+        actions.copyHere({QFile::encodeName(source)});
+    }
     if (!QTest::qWaitFor(
             [&] {
                 return isInFile || isAsked;
@@ -256,6 +262,7 @@ private Q_SLOTS:
         QTest::addColumn<int>("count");
         QTest::newRow("in a file") << QStringLiteral("copy") << 0;
         QTest::newRow("at the question") << QStringLiteral("question") << 1;
+        QTest::newRow("at the end of an archive") << QStringLiteral("pack") << 1; // only the packed file
     }
 
     void exitEndsTheCopy()
@@ -275,6 +282,10 @@ private Q_SLOTS:
         const QString folder = QFile::decodeName(child.readAllStandardOutput().trimmed());
         QVERIFY(s_guard->contains(folder));
         QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), count);
+        if (mode == QLatin1String("pack")) { // no hidden part too
+            QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                     QStringList{QStringLiteral("old")});
+        }
     }
 
     void exitEndsTheDrag_data()
@@ -306,7 +317,7 @@ int main(int argc, char** argv)
         if (mode.startsWith("drag")) {
             return runDragChild(mode, argc, argv);
         }
-        const bool isCopy = mode == "copy" || mode == "question";
+        const bool isCopy = mode == "copy" || mode == "question" || mode == "pack";
         return isCopy ? runCopyChild(mode, argc, argv) : runChild(mode, argc, argv);
     }
     const FileTestGuard guard;

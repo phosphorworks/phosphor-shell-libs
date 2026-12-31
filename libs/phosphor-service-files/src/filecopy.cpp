@@ -234,12 +234,17 @@ void copyAttributes(const Descriptor& source, const Descriptor& target)
     }
 }
 
+bool hasAccessList(const Descriptor& entry)
+{
+    return ::fgetxattr(entry.get(), kAccessList, nullptr, 0) > 0;
+}
+
 mode_t copyRights(const Descriptor& source, const Node& node, const Descriptor& target)
 {
     const bool isFolder = S_ISDIR(node.mode);
     mode_t rights = node.mode & (isFolder ? 01777 : 0777);
     const auto made = nodeOf(target.get());
-    if (::fgetxattr(source.get(), kAccessList, nullptr, 0) > 0) {
+    if (hasAccessList(source)) {
         // The bits of the group are the most that the list gives to anyone.
         rights &= ~mode_t(S_IRWXG | S_IRWXO);
     } else if (!made || made->group != node.group) {
