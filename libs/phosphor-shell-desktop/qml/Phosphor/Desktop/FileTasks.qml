@@ -30,8 +30,8 @@ import "transfertexts.js" as Texts
 //     label        the name, safe to show
 //     newLabel     the name of the new one, safe to show, when it is not the same, for example with a number
 //     cause        "diskFull", "readOnlyDisk", "noPermission", "changed", "missing", "intoItself", "insideReplaced",
-//                  "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported", "folderUnusable",
-//                  "other", or "canceled" for a stop by the user
+//                  "trashInReplaced", "needsReplaced", "noTrash", "specialFile", "otherMount", "tooLarge",
+//                  "invalidName", "notSupported", "folderUnusable", "other", or "canceled" for a stop by the user
 //     original     the copy was complete, and this is left of the original: "whole", "part" or "gone"
 //     originalHasMore
 //                  nobody knows if the copy has all that is left of that original, or if the copy is still there
@@ -45,6 +45,9 @@ import "transfertexts.js" as Texts
 //     hiddenRest   the hidden name of a part that could not be removed: of a copy that got no name, or of an
 //                  original whose copy was complete. With "gone", it is the only name of the copy.
 //     targetFolder "moved", "deleted" or "notFound" when the target folder is not at its place any more. Else empty.
+//     oldInTrash   the file with the name `label` that this one had to replace: "seen" when it was seen in the trash
+//                  after the failure, "maybe" when nobody could look there, "gone" when it is not there any more.
+//                  Else empty.
 //
 // A new link that failed has only these values. The app removes the task when the user tries again in the dialog:
 //
@@ -67,14 +70,18 @@ import "transfertexts.js" as Texts
 //   label          the name of the one item, safe to show
 //   count, done    for more than one item: how many there are, and how many of them are changed back
 //   cause          as in `failures`, of the first item that is not back. "missing" has the sentence of "changed".
+//                  "oldMissing" has no sentence: the undo changed nothing, because the replaced file did not come out
+//                  of the trash, and `oldInTrash` tells it.
 //   inTrash        for one item: "seen" when the item of "trash" was seen in the trash after the failure. "maybe" when
 //                  the item of "copy" or "newFile" can be in the trash and nobody can see it. Else empty.
-//   partial        for "trash": the names of the items that are back with only a part of their files, safe to show.
+//   partial        for "trash", and for the undo of a "Replace": the names of the items that are back from the trash
+//                  with only a part of their files, safe to show.
 //                  `done` counts them too, and `cause` is the first one of the other failures.
+//   failures       for "copy": the items whose replaced file did not come back, each one with `label` and `oldInTrash`
 //   place          for "move": the name of the folder that the move put the items in. Empty for the desktop.
 //   failures       for "move": the items for which not all is as it was. Each one has `original`, `originalHasMore`,
-//                  `isIncomplete`, `hasWriteError` and `targetFolder` as above. Here "the original" is the one that
-//                  the undo takes away. `done` counts each item with `isBack`.
+//                  `isIncomplete`, `hasWriteError`, `targetFolder` and `oldInTrash` as above. Here "the original"
+//                  is the one that the undo takes away. `done` counts each item with `isBack`.
 //     isBack       the item is at its old place, with its old name or with another one
 //     label        the old name of the item, safe to show
 //     newLabel     the name that it has now, safe to show, when it is not the old one
@@ -95,7 +102,7 @@ import "transfertexts.js" as Texts
 //   count          how many items the user wanted to delete
 //   failures       the items that are not deleted. Each one has:
 //     label        the name, safe to show
-//     cause        as above
+//     cause        as above, or "usedByUndo", which has no sentence: an undo used this file at that moment
 //     isInTrash    the item was seen in the trash after the failure
 //     isUnsure     nobody knows if the user deleted the item, so it stays
 Rectangle {

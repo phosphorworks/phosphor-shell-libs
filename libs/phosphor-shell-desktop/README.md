@@ -257,11 +257,12 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **A rename of several items** is a task with only `id`, `isRename`, `count`, `done` and `cause`. It comes only when at
   least one item has no new name. The card then says for example "Another program changed the files. 2 of 3 items have a
   new name." It has no "Try again". When the rename field shows the error, the app adds no task.
-- **An undo that failed** is a task with only `id`, `undo`, `label`, `cause` and `inTrash`, or with `count` and `done`
-  for several items. The card says for example "Another program changed the files. The rename of notes.txt is not
-  undone." or "Another program changed the files. 1 of 3 items is changed back." It has no "Try again", because the
-  step of the undo is gone. An old name that is taken now has the cause `"changed"`. The cause `"missing"` has the same
-  sentence. When it is the new file, copy, folder or link that is gone, no other sentence follows.
+- **An undo that failed** is a task with only `id`, `undo`, `label`, `cause`, `inTrash` and `failures`, or with `count`
+  and `done` for several items. For a copy, `failures` has the items whose replaced file did not come back. The card
+  says for example "Another program changed the files. The rename of notes.txt is not undone." or "Another program
+  changed the files. 1 of 3 items is changed back." It has no "Try again", because the step of the undo is gone. An old
+  name that is taken now has the cause `"changed"`. The cause `"missing"` has the same sentence. When it is the new
+  file, copy, folder or link that is gone, no other sentence follows.
 - **Each undo that failed** needs a new `id`. Thus a screen reader hears each of them.
 - **An undo that did all of it** shows no card, also with a `cause`.
 - **An undo that brought an item back with a loss** is not a good end. Give the names of such items as `partial`. The
@@ -275,8 +276,9 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   put the items in. The card then says for example "Projects is back on the desktop. The one in Work was not deleted."
   or "Projects is back in Work, with the name Projects 2." It names three items, and counts the others. When an item has
   nothing to tell, the card does not name it. Give `count` from `FileActionResult::count`. Give `done` as the length of
-  `fileNames` and the number of failures with a `newName`. Give `cause` from the first failure with no `newName`, and
-  leave it empty when there is none. Each value of `failures` comes from `FileActionFailure`:
+  `fileNames` and the number of failures with a `newName` whose `fileName` is not in `fileNames`. After a "Replace", an
+  item can be in both, because only the old file did not come back. Give `cause` from the first failure that `done` does
+  not count, and leave it empty when there is none. Each value of `failures` comes from `FileActionFailure`:
 
   | Value | From |
   | --- | --- |
@@ -300,15 +302,25 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   a new file began to move it to the trash, and nobody can see where it is. The card then says "The copy of notes.txt
   can be in the trash." Without a value, the card says only that the action is not undone. For several items, the card
   tells only the count.
+- **An undo of a "Replace" that changed nothing.** The replaced file was not in the trash any more, nobody could see it
+  there, or the library cannot use that trash. The card then says "The copy of Projects is not undone. The old Projects
+  is not in the trash any more." or "The move of Projects is not undone. The old Projects can be in the trash." Give the
+  cause `"oldMissing"` when the error of the first failure that `done` does not count is `NotInTrash` and its
+  `replacedState` is `CanBeInTrash` or `NotInTrash`. This cause has no sentence, because `oldInTrash` tells it. Give the
+  cause `"noTrash"` when the `replacedState` of that failure is `InTrash`, because the file is there and its trash
+  cannot be used. The card then says "The trash of this disk cannot be used. The move of Projects is not undone. The old
+  Projects is in the trash." An undo that brought the new file back and then found no old one counts as `done`, so the
+  card says only the last sentence.
 - **A trash that is not empty** after "Empty the trash" is a task with only `id`, `isEmptyTrash`, `count` and
   `failures`. The card says for example "You do not have permission. notes.txt is still in the trash." It says "is" only
   when each item was seen in the trash after the failure, and else "can still be". An item that nobody knows to be
   deleted by the user stays at each try, so the card asks the user to check it in the trash. It names three such items,
   and counts the others. It has no "Try again", because a new try needs a new list and a new question. Give `count` as
   that of the list, and one failure for each of `FileActionResult::failures`. `isInTrash` and `isUnsure` are the values
-  of `FileActionFailure` with the same names. Give no task when the error of the result is `Canceled`, because
-  `failures` then does not have the items that had no turn. With `UnknownList`, nothing is deleted. Make a new list, and
-  ask again.
+  of `FileActionFailure` with the same names. Give the cause `"usedByUndo"` for the error `UsedByUndo`. It has no
+  sentence, so the card says only "notes.txt is still in the trash." Give no task when the error of the result is
+  `Canceled`, because `failures` then does not have the items that had no turn. With `UnknownList`, nothing is deleted.
+  Make a new list, and ask again.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
   user. But an entry with `original` had a complete copy before the stop, so the card tells what is left of its
   original.
@@ -370,6 +382,20 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   | `originalCanBeThere` | `canOriginalBeThere` | With `"gone"`, the card says "Projects is on the desktop. The original can still be there." With `isIncomplete` too, it says "Projects can be on the desktop. The original can still be there. Check both." |
   | `isOriginalHidden` | the value with the same name | With `originalCanBeThere`, the card also says "A part of the original has a hidden name now." |
   | `hasWriteError` | `writeError`, when it is not `NoError` | After the other sentences, the card says "The disk reported an error. Check Projects." It names three items and counts the others. It says nothing when the folder is not available, or when the only copy has a hidden name. |
+
+  After a "Replace" that failed, one value tells where the old file is:
+
+  | Value | From | What it does |
+  | --- | --- | --- |
+  | `oldInTrash` | `replacedState`: `"seen"` for `InTrash`, `"maybe"` for `CanBeInTrash`, `"gone"` for `NotInTrash`. Else empty. | After the other sentences, the card says "The old Projects is in the trash.", "The old Projects can be in the trash." or "The old Projects is not in the trash any more." It names three items and then says to check the others. This is so after a stop by the user too, and after the undo of a copy or a move. |
+
+  Three errors of a "Replace" have a cause of their own. "Try again" is there only for the last one:
+
+  | Cause | From | The card says first |
+  | --- | --- | --- |
+  | `"trashInReplaced"` | `TrashInReplaced` | "This would replace the trash." |
+  | `"needsReplaced"` | `NeedsReplaced` | "Another item of this task needs the old Projects." |
+  | `"noTrash"` | `NoTrash` | "The trash of this disk cannot be used." |
 
   With `OriginalGone`, `newName` and `hasHiddenCopy` tell if there is a new one, and not the error. Without both, give
   no `original`, and the cause `"missing"`, also after a stop by the user. With the cause `"canceled"`, the card

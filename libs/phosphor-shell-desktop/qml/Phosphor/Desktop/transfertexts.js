@@ -26,9 +26,11 @@ function transferTitle(task) {
     return Texts.fill(task.isMove ? qsTr("Move %1 to the desktop") : qsTr("Copy %1 to the desktop"), what);
 }
 
-function _cause(cause) {
+// `label` is the name of the item with this cause.
+function _cause(cause, label = "") {
     switch (cause) {
     case "canceled":
+    case "oldMissing": // the sentence about the old one tells it
         return "";
     case "diskFull":
         return qsTr("The disk is full.");
@@ -44,6 +46,12 @@ function _cause(cause) {
         return qsTr("A folder cannot go into itself.");
     case "insideReplaced":
         return qsTr("A file cannot replace the folder that it is in.");
+    case "trashInReplaced":
+        return qsTr("This would replace the trash.");
+    case "needsReplaced":
+        return label ? Texts.fill(qsTr("Another item of this task needs the old %1."), label) : qsTr("Another item of this task needs the old one.");
+    case "noTrash":
+        return qsTr("The trash of this disk cannot be used.");
     case "specialFile":
         return qsTr("A pipe, a socket or a device cannot be copied.");
     case "otherMount":
@@ -62,7 +70,7 @@ function _cause(cause) {
 }
 
 // A second try gives the same error, or the user stopped the task. The others can go away.
-const _notAgain = ["canceled", "missing", "intoItself", "insideReplaced", "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported"];
+const _notAgain = ["canceled", "missing", "intoItself", "insideReplaced", "trashInReplaced", "needsReplaced", "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported"];
 
 // The new one can have a number, when another entry has the name of the original.
 function _newName(failure) {
@@ -298,10 +306,10 @@ function _kept(task) {
 function _oneTexts(task, failure) {
     const missed = Texts.fill(task.isMove ? qsTr("%1 is not moved.") : qsTr("%1 is not copied."), failure.label ?? "");
     if (_hasFolderText(task)) {
-        const texts = [_isFromFolder(task, failure) ? "" : _cause(failure.cause), _inIt(missed)];
+        const texts = [_isFromFolder(task, failure) ? "" : _cause(failure.cause, failure.label), _inIt(missed)];
         return failure.hiddenRest ? texts.concat(_hiddenPart(task, failure)) : texts;
     }
-    const texts = [_cause(failure.cause), missed];
+    const texts = [_cause(failure.cause, failure.label), missed];
     if (failure.hiddenRest)
         texts.push(task.place ? Texts.fill(qsTr("A hidden part of it stays in %1."), task.place) : qsTr("A hidden part of it stays on the desktop."));
     return texts;
@@ -580,7 +588,7 @@ function _undoEnd(task) {
     const moved = task.undo === "move" ? _failures(task) : [];
     const isBack = done >= count || (count === 1 && (partial.length > 0 || moved.some(failure => _isBack(failure) || _isOnlyHidden(failure))));
     const texts = [];
-    if (cause !== "" && !isBack)
+    if (task.cause !== "canceled" && !isBack)
         texts.push(cause, count > 1 ? _undoCount(done, count) : moved.some(failure => _hasNews(task, failure)) ? "" : _undoText(task));
     if (partial.length > 0)
         texts.push(qsTr("The trash was emptied in part."));
@@ -588,6 +596,8 @@ function _undoEnd(task) {
     if (partial.length > _most)
         texts.push(_moreParts(partial.length - _most));
     texts.push(...back);
+    if (["copy", "move"].includes(task.undo))
+        texts.push(..._oldEnds(task));
     return texts.filter(text => text !== "").join(" ");
 }
 
@@ -603,7 +613,9 @@ function _trashEnd(task) {
         return "";
     const unsure = left.filter(failure => failure.isUnsure === true);
     const other = left.find(failure => failure.isUnsure !== true);
-    const texts = other ? [_changeCause(other.cause)] : [];
+    // An undo that ran at that moment kept its item in the trash. That is no cause for the others.
+    const known = left.find(failure => failure.isUnsure !== true && failure.cause !== "usedByUndo");
+    const texts = known ? [_changeCause(known.cause)] : [];
     const isSeen = left.every(failure => failure.isInTrash === true);
     if (left.length === 1)
         texts.push(Texts.fill(isSeen ? qsTr("%1 is still in the trash.") : qsTr("%1 can still be in the trash."), left[0].label ?? ""));
@@ -674,6 +686,28 @@ function _writeEnds(task) {
     return [qsTr("The disk reported an error.")].concat(texts);
 }
 
+function _oldText(failure) {
+    const name = failure.label ?? "";
+    switch (failure.oldInTrash) {
+    case "seen":
+        return Texts.fill(qsTr("The old %1 is in the trash."), name);
+    case "maybe":
+        return Texts.fill(qsTr("The old %1 can be in the trash."), name);
+    case "gone":
+        return Texts.fill(qsTr("The old %1 is not in the trash any more."), name);
+    default:
+        return "";
+    }
+}
+
+// After a "Replace" or its undo that failed, the old ones that did not come back. The card says "is" only for one that
+// was seen there. After a stop by the user this is news too.
+function _oldEnds(task) {
+    const failures = _failures(task).filter(failure => _oldText(failure) !== "");
+    const texts = failures.slice(0, _most).map(_oldText);
+    return failures.length > _most ? texts.concat(_moreChecks(failures.length - _most)) : texts;
+}
+
 // The user sees none of these copies in the folder, so they have a number of their own.
 function _moreHidden(task, count) {
     if (_isMoved(task))
@@ -702,25 +736,26 @@ function transferEnd(task) {
     const gone = _gone(task);
     const kept = _kept(task);
     const missed = _failures(task).filter(_isMissed);
+    const old = _oldEnds(task);
     if ((task.count ?? 1) === 1) {
         if (gone.length > 0)
-            return _joined(task, _goneTexts(task, gone[0]).concat(_writeEnds(task)));
+            return _joined(task, _goneTexts(task, gone[0]).concat(_writeEnds(task), old));
         if (kept.length > 0)
-            return _joined(task, _keptTexts(task, kept[0]).concat(_writeEnds(task)));
-        const failure = missed.find(entry => entry.cause !== "canceled" || entry.hiddenRest);
-        return failure ? _joined(task, _oneTexts(task, failure)) : "";
+            return _joined(task, _keptTexts(task, kept[0]).concat(_writeEnds(task), old));
+        const failure = missed.find(entry => entry.cause !== "canceled" || entry.hiddenRest || old.length > 0);
+        return failure ? _joined(task, _oneTexts(task, failure).concat(old)) : "";
     }
     const texts = [];
     // A copy with only a hidden name is not one of `done`. Its cause comes last, because "Try again" is for the others.
     const failed = missed.concat(gone.filter(failure => failure.hiddenRest)).filter(failure => failure.cause !== "canceled");
     if (failed.length > 0) {
         const cause = failed.find(failure => !_isFromFolder(task, failure));
-        texts.push(cause ? _cause(cause.cause) : "", _countText(task));
+        texts.push(cause ? _cause(cause.cause, cause.label) : "", _countText(task));
     }
     texts.push(..._goneEnds(task, gone));
     texts.push(...missed.filter(entry => entry.hiddenRest).map(failure => _hiddenPart(task, failure)));
     texts.push(..._keptEnds(task, kept));
-    texts.push(..._writeEnds(task));
+    texts.push(..._writeEnds(task), ...old);
     return texts.length > 0 ? _joined(task, texts) : "";
 }
 

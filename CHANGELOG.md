@@ -136,6 +136,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the last write. The app gives `isIncomplete` and `hasWriteError`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells after a move or a copy that the original can still be there, when the disk
   did not show it. The app gives `originalCanBeThere`. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `FileTasks` tells after a "Replace" that failed if the old file is in the trash. It tells
+  that also when the undo of a "Replace" changed nothing. The app gives `oldInTrash`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells what is still in the trash after "Empty the trash", and which items the user
   must check there. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when only a part of several files got a new name.

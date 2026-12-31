@@ -5,6 +5,7 @@
 #include "testhome.h"
 
 #include <PhosphorServiceFiles/AppLinks.h>
+#include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileOpener.h>
 #include <PhosphorServiceFiles/FileTransfer.h>
 
@@ -91,6 +92,51 @@ private Q_SLOTS:
         s.click(u"Replace"_s);
         QCOMPARE(s.asked(), QStringList{u"7 false"_s});
         QCOMPARE(s.warnings, QStringList());
+    }
+
+    /// The name of a file cannot change the sentence, also with a line break or a mark that turns the text.
+    void theNameOfAnUndoThatChangedNothing_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("shown");
+        QTest::newRow("line break and bell") << u"Pro\njects\a"_s << u"Pro\uFFFDjects\uFFFD"_s;
+        QTest::newRow("override") << u"evil\u202Egnp.exe"_s << u"evil\uFFFDgnp.exe"_s;
+        QTest::newRow("isolates") << u"\u2067a\u2069\u2069b"_s << u"\uFFFDa\uFFFD\uFFFDb"_s;
+        // The letters keep their direction, and the card keeps that inside the name.
+        QTest::newRow("from right to left") << u"\u05D0\u05D1.\u200F OK"_s << u"\u2068\u05D0\u05D1.\uFFFD OK\u2069"_s;
+        QTest::newRow("places") << u"%1 %2 <b>$&"_s << u"%1 %2 <b>$&"_s;
+    }
+
+    void theNameOfAnUndoThatChangedNothing()
+    {
+        QFETCH(const QString, name);
+        QFETCH(const QString, shown);
+        const QString label = displayText(name);
+        for (const QString& undo : {u"copy"_s, u"move"_s}) {
+            DialogScene s(R"(
+                FileTasks {
+                    objectName: "dialog"
+                    _calmTime: 0
+                }
+            )");
+            const QVariantMap failure{{u"label"_s, label}, {u"cause"_s, u"oldMissing"_s}, {u"oldInTrash"_s, u"gone"_s}};
+            s.set("tasks",
+                  QVariantList{QVariantMap{{u"id"_s, 1},
+                                           {u"undo"_s, undo},
+                                           {u"label"_s, label},
+                                           {u"cause"_s, u"oldMissing"_s},
+                                           {u"failures"_s, QVariantList{failure}}}});
+            QStringList details;
+            for (const QQuickItem* const item : DialogScene::items(s.dialog)) {
+                if (const QVariant detail = item->property("detail"); detail.isValid()) {
+                    details.append(detail.toString());
+                }
+            }
+            QCOMPARE(details,
+                     QStringList{u"The "_s + undo + u" of "_s + shown + u" is not undone. The old "_s + shown
+                                 + u" is not in the trash any more."_s});
+            QCOMPARE(s.warnings, QStringList());
+        }
     }
 
     void theListOfTheApps()
