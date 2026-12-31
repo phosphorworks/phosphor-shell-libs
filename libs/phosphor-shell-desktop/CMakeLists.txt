@@ -12,7 +12,7 @@
 #   DesktopMenu        the menu of the empty desktop.
 #   IconMenu           the menu of the selected icons.
 #   PopupMenu          a list of entries as a menu in popup windows.
-#   NameConflictDialog, DeleteOldDialog, NoTrashDialog, EmptyTrashDialog
+#   NameConflictDialog, NoTrashDialog, EmptyTrashDialog
 #                      the questions about files.
 #   FileTasks          the copies and moves that run or ended badly, and the new links, renames and undos that failed.
 #   AllowLaunchDialog, OpenWithDialog
@@ -75,7 +75,6 @@ set(_phosphor_desktop_public_headers
 set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/AllowLaunchDialog.qml
     qml/Phosphor/Desktop/AppPickerDialog.qml
-    qml/Phosphor/Desktop/DeleteOldDialog.qml
     qml/Phosphor/Desktop/DesktopAppIcon.qml
     qml/Phosphor/Desktop/DesktopDialog.qml
     qml/Phosphor/Desktop/DesktopIcon.qml

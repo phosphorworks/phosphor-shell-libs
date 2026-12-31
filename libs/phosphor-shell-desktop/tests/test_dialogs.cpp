@@ -8,6 +8,7 @@
 
 #include <QAccessible>
 #include <QDateTime>
+#include <QKeyEvent>
 #include <QTest>
 
 #include <utility>
@@ -25,15 +26,6 @@ constexpr auto kConflict = R"(
         onSkipRequested: (question, forAll) => root.note("skip", question, forAll)
         onKeepBothRequested: (question, forAll) => root.note("keep", question, forAll)
         onReplaceRequested: (question, forAll) => root.note("replace", question, forAll)
-    }
-)";
-
-constexpr auto kDelete = R"(
-    DeleteOldDialog {
-        objectName: "dialog"
-        _calmTime: 0
-        onKeepRequested: question => root.note("keep", question)
-        onDeleteRequested: question => root.note("delete", question)
     }
 )";
 
@@ -77,13 +69,6 @@ QVariantMap conflict(int question = 5, int others = 2, const QString& label = u"
             {u"others"_s, others}};
 }
 
-QVariantMap deletion(int question = 5, int kind = IconKind::File)
-{
-    return {{u"question"_s, question},
-            {u"label"_s, u"Notes.txt"_s},
-            {u"existing"_s, facts("Desktop", 640, "2026-12-10 08:31", false, kind)}};
-}
-
 /// As the files service gives it: a size that is not known is 0.
 QVariantMap trash(int id, int count, double size = -1)
 {
@@ -107,9 +92,6 @@ private Q_SLOTS:
         DialogScene noTrash(kNoTrash);
         noTrash.set("label", name);
         QCOMPARE(noTrash.dialog->property("title").toString(), shown + u" cannot go to the trash"_s);
-        DialogScene old(kDelete);
-        old.set("deletion", QVariantMap{{u"question"_s, 1}, {u"label"_s, name}});
-        QCOMPARE(old.dialog->property("title").toString(), u"Delete the old "_s + shown + u'?');
         DialogScene same(kConflict);
         same.set("conflict",
                  QVariantMap{{u"question"_s, 1},
@@ -218,6 +200,91 @@ private Q_SLOTS:
         QCOMPARE(s.buttons(), (QStringList{u"Skip"_s, u"Keep both"_s}));
     }
 
+    /// One of the two files changed while the question was open, so the question comes again with new data.
+    void theSameFileAgain()
+    {
+        DialogScene s(kConflict);
+        s.set("conflict", conflict());
+        s.click(u"Replace"_s);
+        s.set("_calmTime", 100000);
+        QVariantMap changed = conflict(6);
+        changed[u"incoming"_s] = facts("Documents", 90, "2026-12-10 09:16", true);
+        s.set("conflict", changed);
+        QVERIFY(s.texts().contains(u"90 B"_s) && !s.texts().contains(u"702 B"_s));
+        s.click(u"Replace"_s);
+        QCOMPARE(s.asked(), QStringList{u"replace 5 false"_s});
+        s.set("_calmTime", 0);
+        QTRY_VERIFY(s.isCalm());
+        s.click(u"Replace"_s);
+        QCOMPARE(s.asked().last(), u"replace 6 false"_s);
+    }
+
+    /// The copy continues while the user is in another window, and asks the next question.
+    void aQuestionInAnInactiveWindow()
+    {
+        DialogScene s(kConflict);
+        s.set("conflict", conflict());
+        s.button(u"Replace"_s)->forceActiveFocus(Qt::MouseFocusReason);
+        s.whileInactive([&s] {
+            s.set("conflict", conflict(6));
+        });
+        s.key(Qt::Key_Return);
+        QCOMPARE(s.asked(), QStringList{u"keep 6 false"_s});
+    }
+
+    /// A dialog that the user does not use takes the keyboard from no other item.
+    void aNewQuestionTakesNoFocus()
+    {
+        DialogScene s(R"(
+            TextInput { objectName: "other" }
+            NameConflictDialog { objectName: "dialog" }
+        )");
+        auto* const other = s.window->findChild<QQuickItem*>(u"other"_s);
+        other->forceActiveFocus();
+        s.set("conflict", conflict());
+        QVERIFY(other->hasActiveFocus());
+    }
+
+    void aHeldKeyAnswersOneQuestion_data()
+    {
+        QTest::addColumn<Qt::Key>("key");
+        QTest::addColumn<QString>("answer");
+        QTest::newRow("Escape") << Qt::Key_Escape << u"skip"_s;
+        QTest::newRow("Return") << Qt::Key_Return << u"keep"_s;
+    }
+
+    /// The next question comes at once. A held key answers only the one that the user saw.
+    void aHeldKeyAnswersOneQuestion()
+    {
+        QFETCH(Qt::Key, key);
+        QFETCH(QString, answer);
+        DialogScene s(R"(
+            NameConflictDialog {
+                objectName: "dialog"
+                function answer(text, question, forAll) {
+                    root.note(text, question, forAll);
+                    conflict = Object.assign({}, conflict, { question: question + 1 });
+                }
+                onSkipRequested: (question, forAll) => answer("skip", question, forAll)
+                onKeepBothRequested: (question, forAll) => answer("keep", question, forAll)
+            }
+        )");
+        s.set("conflict", conflict());
+        s.focus();
+        for (int press = 5; press < 7; ++press) {
+            QTest::keyPress(s.window, key);
+            for (int i = 0; i < 3; ++i) {
+                for (const QEvent::Type type : {QEvent::KeyRelease, QEvent::KeyPress}) {
+                    QKeyEvent repeat(type, key, Qt::NoModifier, {}, true);
+                    QCoreApplication::sendEvent(s.window, &repeat);
+                }
+            }
+            QTest::keyRelease(s.window, key);
+            QCOMPARE(s.asked().last(), u"%1 %2 false"_s.arg(answer).arg(press));
+        }
+        QCOMPARE(s.asked().size(), 2);
+    }
+
     void aConflictInAnotherFolder()
     {
         DialogScene s(kConflict);
@@ -245,12 +312,11 @@ private Q_SLOTS:
     {
         const std::vector<std::pair<const char*, QStringList>> dialogs{
             {kConflict, {u"Replace"_s, u"Skip"_s, u"Keep both"_s}},
-            {kDelete, {u"Delete and replace"_s, u"Cancel"_s}},
             {kEmpty, {u"Empty the trash"_s}},
         };
         for (const auto& [qml, buttons] : dialogs) {
             DialogScene s(qml);
-            for (const char* const data : {"conflict", "deletion", "list"}) {
+            for (const char* const data : {"conflict", "list"}) {
                 if (s.dialog->property(data).isValid()) {
                     s.set(data, QVariant());
                 }
@@ -265,88 +331,6 @@ private Q_SLOTS:
     }
 
     // ── A file with no trash ────────────────────────────────────────────────
-
-    void theDeletionOfTheDesign()
-    {
-        DialogScene s(kDelete);
-        s.set("deletion", deletion());
-        QCOMPARE(s.texts(),
-                 (QStringList{u"Delete the old Notes.txt?"_s,
-                              u"This disk has no trash, so the old file cannot come back."_s}));
-        QCOMPARE(s.buttons(), (QStringList{u"Delete and replace"_s, u"Cancel"_s}));
-        QCOMPARE(s.dialog->width(), 420);
-        s.set("deletion", deletion(6, IconKind::Folder));
-        QCOMPARE(s.texts().last(), u"This disk has no trash, so the old folder cannot come back."_s);
-        QCOMPARE(s.warnings, QStringList());
-    }
-
-    void noKeyOfTheCardDeletes()
-    {
-        DialogScene s(kDelete);
-        s.set("deletion", deletion());
-        QTRY_VERIFY(s.isCalm());
-        s.focus();
-        s.key(Qt::Key_Return);
-        s.key(Qt::Key_Escape);
-        QCOMPARE(s.asked(), (QStringList{u"keep 5"_s, u"keep 5"_s}));
-        s.click(u"Delete and replace"_s);
-        QCOMPARE(s.asked().last(), u"delete 5"_s);
-    }
-
-    /// The old file changed while the question was open, so the question comes again with new data.
-    void theSameFileAgain()
-    {
-        DialogScene s(kDelete);
-        s.set("deletion", deletion());
-        QTRY_VERIFY(s.isCalm());
-        s.click(u"Delete and replace"_s);
-        s.set("_calmTime", 100000);
-        s.set("deletion", deletion(6));
-        s.click(u"Delete and replace"_s);
-        QCOMPARE(s.asked(), QStringList{u"delete 5"_s});
-        s.set("_calmTime", 0);
-        QTRY_VERIFY(s.isCalm());
-        s.click(u"Delete and replace"_s);
-        QCOMPARE(s.asked().last(), u"delete 6"_s);
-    }
-
-    /// After a new question the card has the keyboard, and not the button that deletes.
-    void aHeldKeyDoesNotDeleteTheNextFile()
-    {
-        DialogScene s(kDelete);
-        s.set("deletion", deletion());
-        s.button(u"Delete and replace"_s)->forceActiveFocus(Qt::TabFocusReason);
-        s.set("deletion", deletion(6));
-        QTRY_VERIFY(s.isCalm());
-        s.key(Qt::Key_Return);
-        QCOMPARE(s.asked(), QStringList{u"keep 6"_s});
-    }
-
-    /// The copy continues while the user is in another window, and asks the next question.
-    void aQuestionInAnInactiveWindow()
-    {
-        DialogScene s(kDelete);
-        s.set("deletion", deletion());
-        s.button(u"Delete and replace"_s)->forceActiveFocus(Qt::MouseFocusReason);
-        s.whileInactive([&s] {
-            s.set("deletion", deletion(6));
-        });
-        s.key(Qt::Key_Return);
-        QCOMPARE(s.asked(), QStringList{u"keep 6"_s});
-    }
-
-    /// A dialog that the user does not use takes the keyboard from no other item.
-    void aNewQuestionTakesNoFocus()
-    {
-        DialogScene s(R"(
-            TextInput { objectName: "other" }
-            DeleteOldDialog { objectName: "dialog" }
-        )");
-        auto* const other = s.window->findChild<QQuickItem*>(u"other"_s);
-        other->forceActiveFocus();
-        s.set("deletion", deletion());
-        QVERIFY(other->hasActiveFocus());
-    }
 
     void noTrash()
     {

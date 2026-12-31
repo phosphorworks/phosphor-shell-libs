@@ -121,9 +121,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `IconMenu` is the menu of the selected icons: a file, a picture, a folder, a link to an app or
   to a location, the trash, or several icons. It opens no app that the user did not allow, and it asks the app for each
   action with a signal. (phosphorworks/workspace#287)
-- phosphor-shell-desktop: `NameConflictDialog`, `DeleteOldDialog`, `NoTrashDialog` and `EmptyTrashDialog` ask before a
-  file changes, and Return and Escape never delete one. `FileTasks` shows the copies and moves that run, and tells what
-  the user must know after a bad end, also when the original is gone, or the target folder was moved or deleted.
+- phosphor-shell-desktop: `NameConflictDialog`, `NoTrashDialog` and `EmptyTrashDialog` ask before a file changes, and
+  Return and Escape never delete one. `FileTasks` shows the copies and moves that run, and tells what the user must know
+  after a bad end, also when the original is gone, or the target folder was moved or deleted.
   (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `AllowLaunchDialog` shows all that an app link can start before the user allows it, and
   `OpenWithDialog` selects another app for a file. (phosphorworks/workspace#287)

@@ -29,7 +29,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `DesktopMenu` | The menu of the empty desktop. |
 | `IconMenu` | The menu of the selected icons. |
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
-| `NameConflictDialog`, `DeleteOldDialog` | The questions when a name is taken, and when the old file has no trash. |
+| `NameConflictDialog` | The question when a name is taken. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
 | `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames and undos that failed, and a trash that is not empty. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
@@ -214,16 +214,17 @@ The app puts a dialog in the middle of the monitor on which the user started the
 `forceActiveFocus()`. A dialog changes no file. It shows the data that the app gives, and a signal has the answer.
 
 - **Return and Escape never delete, replace or allow**, unless the button for it has the keyboard. In
-  `NameConflictDialog`, Return keeps both files and Escape skips the file. In the questions about the old file, the trash
-  and an app link, the two keys are "Cancel". In `OpenWithDialog`, Return opens the file with the current app.
+  `NameConflictDialog`, Return keeps both files and Escape skips the file. In the questions about the trash and an app
+  link, the two keys are "Cancel". In `OpenWithDialog`, Return opens the file with the current app.
 - **A new question** waits for the time of a double click before it takes an answer that replaces, deletes or allows.
   Thus the second click of the question before does not do that. It can still skip a file or keep both. The keyboard
   goes back to the card.
-- **The question that the user saw** counts. Each answer of `NameConflictDialog` and `DeleteOldDialog` has the number
-  `question`, `emptyRequested()` has the `id` of the list, and `allowRequested()` has the `token` of `info`. The app
-  gives them to the library, which refuses an answer to something else.
-- **`DeleteOldDialog`** comes for each file on its own, also after "The same for the next files". It can come twice for
-  one file, when the old file changed.
+- **The question that the user saw** counts. Each answer of `NameConflictDialog` has the number `question`,
+  `emptyRequested()` has the `id` of the list, and `allowRequested()` has the `token` of `info`. The app gives them to
+  the library, which refuses an answer to something else.
+- **"Replace"** is there only when `canReplace` is true. Give the value of `FileConflict::canReplace` for each question.
+  It is false when the old file has no trash, and then the dialog has only "Skip" and "Keep both". The question comes
+  again with a new number when one of the two files changed before the answer.
 - **The size of the trash** shows only when `isSizeKnown` is true in the `list` of `EmptyTrashDialog`. Do not give the
   size of only a part of the items.
 - **`AllowLaunchDialog`** shows the whole command and that of each action as plain text, in the order in which the words
