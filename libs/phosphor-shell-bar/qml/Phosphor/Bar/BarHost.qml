@@ -904,6 +904,23 @@ PanelWindow {
             visible: panel._mountedDrawerItem !== null && !panel._overflowOpen && !panel._mapPaneDisplayed && !panel.paneOpen
             opacity: panel._hasDrawer ? 1 : 0
 
+            // Tab comes here from an item that is no Tab stop, such as a panel that has the focus itself. The window
+            // would go on with its first control, which is in the bar. The next control of the panel gets the focus.
+            Keys.onTabPressed: event => {
+                event.accepted = false;
+                const focused = drawerItemHost.Window.activeFocusItem;
+                if (!focused || event.modifiers !== Qt.NoModifier)
+                    return;
+                const next = focused.nextItemInFocusChain(true);
+                for (let item = next; item && next !== focused; item = item.parent) {
+                    if (item === drawerItemHost) {
+                        next.forceActiveFocus(Qt.TabFocusReason);
+                        event.accepted = true;
+                        return;
+                    }
+                }
+            }
+
             Behavior on opacity {
                 Design.Fade {}
             }
