@@ -71,6 +71,8 @@ set(phosphorservicepolkit_SRCS
     src/polkitagent.cpp
     src/polkitstore.cpp
     src/authrequest.cpp
+    src/listenerworker.cpp
+    src/listenerworker_p.h
     src/polkitdecode.cpp
     src/polkitdecode.h
     src/authenticationsession_p.h

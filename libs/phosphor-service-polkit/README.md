@@ -98,6 +98,7 @@ The tests need no `polkitd`.
 | C++ smoke harness | Inert construction, a failed registration, and the guards on the active request, `authenticate`, `respond` and `cancel`. |
 | QML-engine facade load test | The QML module loads and `PolkitAgent` works in QML. |
 | Decode unit test | The decode over real polkit-qt `Details` / `Identity` values. |
+| Registration test | A fake `polkitd` on a private bus that answers, refuses, or gives no answer. It covers the end of the agent and of the program, and a request from start to end. |
 | Lifecycle test | The conversation steps with a fake authentication session. |
 | Store unit test | Direct transitions, bounded retries, and stale-generation guards on `PolkitStore`. |
 | Benchmark test | CPU time and heap allocation counts for `PolkitAgent` and `PolkitStore`. |
@@ -110,8 +111,11 @@ The tests need no `polkitd`.
 - **Wraps polkit-qt privately.** `PolkitAgent` is a plain `QObject`. The `PolkitQt1::Agent::Listener` that it
   subclasses is in the `.cpp`. polkit-qt6 is a private link, so consumers do not include or link it.
 - **Registration is explicit.** `registerAgent()` makes the object the agent of the session. The constructor has no
-  side effects. Only one agent serves a session. When another desktop agent already holds it, the registration fails
-  and the object stays inert (`registered() == false`).
+  side effects. Only one agent serves a session. When another desktop agent already holds it, `registrationFailed()`
+  comes and the object stays inert (`registered() == false`).
+- **`polkitd` cannot stop the program.** The calls of libpolkit-agent wait for the answer of `polkitd`. They run in a
+  thread of their own, with each callback of the listener. `registerAgent()` returns at once. The end of the agent
+  waits for `polkitd` for 1 s at most.
 - **Show the request, never the secret.** The response of the user goes directly into
   `Agent::Session::setResponse`. The library never stores, logs or echoes it.
 - **Dependency injection for tests.** The agent takes an injectable session id and object path. Thus the tests

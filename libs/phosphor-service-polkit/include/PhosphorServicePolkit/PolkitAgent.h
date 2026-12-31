@@ -23,7 +23,6 @@
 
 namespace PhosphorServicePolkit {
 
-class ListenerImpl;
 class PolkitAgentTest;
 namespace detail {
 class AuthenticationSession;
@@ -42,9 +41,14 @@ class AuthenticationSession;
  * Registration is explicit (`registerAgent()`), not done in the constructor:
  * becoming the session's agent intercepts every authentication, so it is an
  * opt-in step a shell or the CLI demo takes deliberately. Exactly one agent
- * serves a session, so when another desktop agent already holds it,
- * `registerAgent()` fails and the object stays inert (`registered() == false`),
- * mirroring the name-conflict-is-inert shape of `phosphor-service-notifications`.
+ * serves a session, so when another desktop agent already holds it, the
+ * registration fails (`registrationFailed()`) and the object stays inert
+ * (`registered() == false`), mirroring the name-conflict-is-inert shape of
+ * `phosphor-service-notifications`.
+ *
+ * The calls to `polkitd` run in a thread of their own, because polkit gives
+ * only calls that wait for the answer. A `polkitd` that does not answer never
+ * stops the thread of this object.
  *
  * `initiateAuthentication` from polkit is decoded into a typed `AuthRequest`
  * surfaced as `activeRequest`; `authenticate()` then drives the `Agent::Session`
@@ -90,10 +94,11 @@ public:
     /// The default D-Bus object path the agent exports at.
     [[nodiscard]] static QString defaultObjectPath();
 
-    /// Register with `polkitd` as the session's authentication agent. Returns
-    /// `registered()`. A no-op once registered. Q_INVOKABLE so a shell/CLI can
-    /// opt in from QML.
-    Q_INVOKABLE bool registerAgent();
+    /// Register with `polkitd` as the session's authentication agent. Returns at
+    /// once. `registeredChanged()` or `registrationFailed()` tells the result. A
+    /// no-op once registered and while a registration waits. After a failure, a
+    /// new call tries again. Q_INVOKABLE so a shell/CLI can opt in from QML.
+    Q_INVOKABLE void registerAgent();
 
     /// The authentication request polkit is currently waiting on, or null. A
     /// dialog binds this; at most one is active (polkit serializes).
@@ -128,6 +133,8 @@ public:
 
 Q_SIGNALS:
     void registeredChanged();
+    /// `polkitd` refused the registration, or it gave no answer in time.
+    void registrationFailed();
     void activeRequestChanged();
     void stateChanged();
     /// A new authentication request arrived (also reflected in `activeRequest`).
@@ -150,9 +157,9 @@ Q_SIGNALS:
 
 private:
     Q_DISABLE_COPY_MOVE(PolkitAgent)
-    friend class ListenerImpl;
     friend class PolkitAgentTest;
 
+    void onRegistrationFinished(bool registered);
     /// A PAM session finished. Credential failures may begin another bounded
     /// attempt; only terminal outcomes resolve the request's result.
     void onSessionCompleted(uint64_t sessionGeneration, bool gainedAuthorization);
