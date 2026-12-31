@@ -77,6 +77,85 @@ TestCase {
         }
     }
 
+    // A backend that makes the stacks as the host does: `messages` has the newest one first.
+    Component {
+        id: chatComp
+
+        QtObject {
+            property var messages: []
+            readonly property int count: messages.length
+            property int unreadCount: 0
+            property bool doNotDisturb: false
+            property bool serverActive: true
+            property bool canUndo: false
+            property var replies: []
+            property var cleared: []
+            // The messages with a pause for an open reply.
+            property var paused: []
+            // The messages with a pause for a card in use.
+            property var held: []
+
+            signal entriesChanged
+
+            function setExpiryPaused(id: int, on: bool, holder: string): void {
+                if (holder === "center")
+                    held = held.filter(other => other !== id).concat(on ? [id] : []);
+                if (holder === "reply")
+                    paused = paused.filter(other => other !== id).concat(on ? [id] : []);
+            }
+            function clearGroup(ids: var): void {
+                cleared = Array.from(ids);
+            }
+            property bool refuses: false
+            property bool resident: false
+            // The server closes the message before the call returns, but not a resident one.
+            function reply(id: int, text: string): bool {
+                if (refuses)
+                    return false;
+                replies = replies.concat([[id, text]]);
+                if (!resident)
+                    show(messages.map(message => message.payload.id !== id ? message : Object.assign({}, message, {
+                            "payload": Object.assign({}, message.payload, {
+                                "live": false
+                            })
+                        })));
+                return true;
+            }
+            // A list of the host is no array of JavaScript.
+            function hostList(ids: list<int>): list<int> {
+                return ids;
+            }
+            function show(next: var): void {
+                messages = next;
+                entriesChanged();
+            }
+            function presentation(unreadOnly: bool, byApp: bool, expandedGroups: var): var {
+                const next = [];
+                const seen = [];
+                for (const message of messages) {
+                    const app = message.payload.appName;
+                    if (!byApp) {
+                        next.push(message);
+                        continue;
+                    }
+                    if (seen.includes(app))
+                        continue;
+                    seen.push(app);
+                    const group = messages.filter(other => other.payload.appName === app);
+                    next.push(Object.assign({}, message, {
+                        "payload": Object.assign({}, message.payload, group.length > 1 ? {
+                            "groupKey": app,
+                            "groupIds": hostList(group.map(other => other.payload.id))
+                        } : {})
+                    }));
+                    if (expandedGroups.includes(app))
+                        next.push(...group.slice(1));
+                }
+                return next;
+            }
+        }
+    }
+
     Component {
         id: spyComp
 
@@ -575,6 +654,431 @@ TestCase {
         backend.entriesChanged();
         waitForRendering(center);
         compare(center.Window.window.activeFocusItem, center);
+    }
+
+    function chat(id: int, app: string, over: var): var {
+        return card(id, Object.assign({
+            "appName": app,
+            "actions": [
+                {
+                    "key": "inline-reply",
+                    "label": "Reply"
+                }
+            ]
+        }, over ?? {}));
+    }
+
+    function chatCenter(messages: var, over: var): Item {
+        const center = createTemporaryObject(centerComp, testCase, Object.assign({
+            "backend": createTemporaryObject(chatComp, testCase, {
+                "messages": messages
+            })
+        }, over ?? {}));
+        waitForRendering(center);
+        return center;
+    }
+
+    // The messages from the top to the bottom, each with the messages of its stack.
+    function shown(center: Item): var {
+        const list = findChild(center, "notificationHistory");
+        list.forceLayout();
+        return Array.from({
+            "length": list.count
+        }, (_, at) => {
+            const payload = list.itemAtIndex(at).payload;
+            return payload.groupIds ? [payload.id, Array.from(payload.groupIds).length] : payload.id;
+        });
+    }
+
+    function cardOf(center: Item, id: int): Item {
+        const list = findChild(center, "notificationHistory");
+        list.forceLayout();
+        for (let at = 0; at < list.count; ++at) {
+            const row = list.itemAtIndex(at);
+            if (row?.payload.id === id)
+                return row.card;
+        }
+        return null;
+    }
+
+    // The user opens the field of a card and writes.
+    function writeReply(center: Item, id: int, text: string): Item {
+        const shownCard = cardOf(center, id);
+        shownCard.expanded = true;
+        findChild(shownCard, "notificationReplyAction").clicked();
+        const field = findChild(shownCard, "notificationReply");
+        tryCompare(field, "activeFocus", true);
+        for (const letter of text)
+            keyClick(letter);
+        compare(field.text, text);
+        return field;
+    }
+
+    function test_a_new_message_leaves_a_reply_in_its_place_data(): var {
+        return [
+            {
+                "tag": "the only message of the app",
+                "before": [chat(5, "Chat"), chat(1, "Mail")],
+                "next": [chat(6, "Chat"), chat(5, "Chat"), chat(1, "Mail")],
+                "shown": [5, 6, 1],
+                "after": [[6, 2], 1]
+            },
+            {
+                "tag": "the top of a closed stack",
+                "before": [chat(5, "Chat"), chat(4, "Chat"), chat(1, "Mail")],
+                "next": [chat(6, "Chat"), chat(5, "Chat"), chat(4, "Chat"), chat(1, "Mail")],
+                "shown": [5, [6, 2], 1],
+                "after": [[6, 3], 1]
+            },
+            {
+                "tag": "the top of an open stack",
+                "open": ["Chat"],
+                "before": [chat(5, "Chat"), chat(4, "Chat"), chat(1, "Mail")],
+                "next": [chat(6, "Chat"), chat(5, "Chat"), chat(4, "Chat"), chat(1, "Mail")],
+                "shown": [[5, 3], 6, 4, 1],
+                "after": [[6, 3], 5, 4, 1]
+            },
+            {
+                "tag": "in an open stack",
+                "open": ["Chat"],
+                "before": [chat(8, "Chat"), chat(5, "Chat"), chat(4, "Chat")],
+                "next": [chat(9, "Chat"), chat(8, "Chat"), chat(5, "Chat"), chat(4, "Chat")],
+                "shown": [[8, 4], 5, 9, 4],
+                "after": [[9, 4], 8, 5, 4]
+            },
+            {
+                "tag": "a message of a different app",
+                "before": [chat(5, "Chat"), chat(1, "Mail")],
+                "next": [chat(6, "News"), chat(5, "Chat"), chat(1, "Mail")],
+                "shown": [5, 6, 1],
+                "after": [6, 5, 1]
+            },
+            {
+                "tag": "the app above gets a message",
+                "before": [chat(7, "Mail"), chat(5, "Chat")],
+                "next": [chat(8, "Mail"), chat(7, "Mail"), chat(5, "Chat")],
+                "shown": [[8, 2], 5],
+                "after": [[8, 2], 5]
+            },
+            {
+                "tag": "without stacks",
+                "single": true,
+                "before": [chat(5, "Chat"), chat(1, "Mail")],
+                "next": [chat(6, "Chat"), chat(5, "Chat"), chat(1, "Mail")],
+                "shown": [5, 6, 1],
+                "after": [6, 5, 1]
+            }
+        ];
+    }
+
+    // The user writes, and the next message must not take the card with the text away.
+    function test_a_new_message_leaves_a_reply_in_its_place(data: var): void {
+        const center = chatCenter(data.before, {
+            "byApp": !data.single,
+            "expandedGroups": data.open ?? []
+        });
+        const field = writeReply(center, 5, "on my");
+        center.backend.show(data.next);
+        waitForRendering(center);
+        compare(shown(center), data.shown);
+        compare(center.Window.window.activeFocusItem, field);
+        keyClick("x");
+        compare(field.text, "on myx");
+        verify(field.visible);
+        // The usual order comes back when the reply is sent.
+        keyClick(Qt.Key_Return);
+        compare(center.backend.replies, [[5, "on myx"]]);
+        tryVerify(() => JSON.stringify(shown(center)) === JSON.stringify(data.after), 1000, "the order is " + JSON.stringify(shown(center)));
+    }
+
+    // The message is closed when the call returns, and the stack has the card then.
+    function test_a_sent_reply_leaves_nothing_data(): var {
+        return [
+            {
+                "tag": "closed",
+                "resident": false
+            },
+            {
+                "tag": "resident",
+                "resident": true
+            }
+        ];
+    }
+    function test_a_sent_reply_leaves_nothing(data: var): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        center.backend.resident = data.resident;
+        writeReply(center, 5, "hey");
+        center.backend.show([chat(6, "Chat"), chat(5, "Chat")]);
+        keyClick(Qt.Key_Return);
+        tryVerify(() => cardOf(center, 5) === null);
+        center.expandedGroups = ["Chat"];
+        waitForRendering(center);
+        verify(!cardOf(center, 5).replying);
+        compare(findChild(cardOf(center, 5), "notificationReply").text, "");
+    }
+
+    function test_a_reply_that_fails_stays(): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        center.backend.refuses = true;
+        const field = writeReply(center, 5, "hey");
+        keyClick(Qt.Key_Return);
+        waitForRendering(center);
+        compare(field.text, "hey");
+        verify(cardOf(center, 5).replying);
+        compare(center.Window.window.activeFocusItem, field);
+    }
+
+    // The other cards keep the order of the host.
+    function test_an_open_reply_keeps_the_order_of_a_long_list(): void {
+        const mails = Array.from({
+            "length": 9
+        }, (_, at) => chat(20 - at, "App " + at));
+        const center = chatCenter([chat(5, "Chat")].concat(mails), {
+            "height": 2000
+        });
+        writeReply(center, 5, "a");
+        center.backend.show([chat(31, "New 1"), chat(30, "New 2"), chat(5, "Chat")].concat(mails));
+        compare(shown(center), [5, 31, 30, 20, 19, 18, 17, 16, 15, 14, 13, 12]);
+    }
+
+    function test_two_open_replies_keep_their_places(): void {
+        const center = chatCenter([chat(7, "Mail"), chat(6, "News"), chat(5, "Chat")]);
+        writeReply(center, 7, "a");
+        writeReply(center, 5, "b");
+        center.backend.show([chat(9, "Chat"), chat(8, "Mail"), chat(7, "Mail"), chat(6, "News"), chat(5, "Chat")]);
+        compare(shown(center), [7, 6, 5, 9, 8]);
+        compare(findChild(cardOf(center, 7), "notificationReply").text, "a");
+        compare(findChild(cardOf(center, 5), "notificationReply").text, "b");
+    }
+
+    // The top card of the closed stack can be a different one than the card that the user pressed.
+    function test_a_stack_that_closes_closes_each_reply(): void {
+        const center = chatCenter([chat(8, "Chat"), chat(4, "Chat")], {
+            "expandedGroups": ["Chat"]
+        });
+        writeReply(center, 8, "a");
+        center.backend.show([chat(9, "Chat"), chat(8, "Chat"), chat(4, "Chat")]);
+        writeReply(center, 9, "b");
+        cardOf(center, 8).stackToggled();
+        waitForRendering(center);
+        compare(shown(center), [[9, 3]]);
+        verify(!cardOf(center, 9).replying);
+        verify(!cardOf(center, 9).expanded);
+        compare(findChild(cardOf(center, 9), "notificationReply").text, "b");
+    }
+
+    // The user deletes the text to write it again.
+    function test_an_open_reply_without_text_stays(): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        const field = writeReply(center, 5, "a");
+        center.backend.show([chat(6, "Chat"), chat(5, "Chat")]);
+        keyClick(Qt.Key_Backspace);
+        waitForRendering(center);
+        compare(field.text, "");
+        compare(center.Window.window.activeFocusItem, field);
+        compare(shown(center), [5, 6]);
+    }
+
+    // The button of the stack below a reply clears only what the stack shows.
+    function test_a_stack_clears_no_message_with_an_open_reply(): void {
+        const center = chatCenter([chat(5, "Chat"), chat(4, "Chat")]);
+        writeReply(center, 5, "a");
+        center.backend.show([chat(6, "Chat"), chat(5, "Chat"), chat(4, "Chat")]);
+        findChild(cardOf(center, 6), "dismissNotification").clicked();
+        compare(center.backend.cleared, [6, 4]);
+    }
+
+    // Escape closes the field. The text comes back when the user finds the message in its stack again.
+    function test_a_closed_reply_keeps_its_text_in_the_stack(): void {
+        const center = chatCenter([chat(6, "Chat"), chat(5, "Chat")], {
+            "expandedGroups": ["Chat"]
+        });
+        writeReply(center, 5, "later");
+        keyClick(Qt.Key_Escape);
+        center.expandedGroups = [];
+        compare(shown(center), [[6, 2]]);
+        center.expandedGroups = ["Chat"];
+        waitForRendering(center);
+        const field = findChild(cardOf(center, 5), "notificationReply");
+        verify(!cardOf(center, 5).replying);
+        compare(field.text, "later");
+    }
+
+    // The user closes the stack, and that closes its replies.
+    function test_a_stack_that_closes_takes_its_replies(): void {
+        const center = chatCenter([chat(6, "Chat"), chat(5, "Chat")], {
+            "expandedGroups": ["Chat"]
+        });
+        writeReply(center, 5, "later");
+        cardOf(center, 6).stackToggled();
+        waitForRendering(center);
+        compare(shown(center), [[6, 2]]);
+        cardOf(center, 6).stackToggled();
+        waitForRendering(center);
+        compare(findChild(cardOf(center, 5), "notificationReply").text, "later");
+    }
+
+    // The list releases the cards that are far away.
+    function test_a_reply_far_away_keeps_its_text(): void {
+        const messages = Array.from({
+            "length": 60
+        }, (_, at) => chat(at + 1, "App " + at));
+        const center = chatCenter(messages);
+        writeReply(center, 1, "later");
+        const list = findChild(center, "notificationHistory");
+        list.positionViewAtEnd();
+        tryVerify(() => list.itemAtIndex(0) === null);
+        compare(center.backend.paused, [1]);
+        list.positionViewAtBeginning();
+        tryVerify(() => list.itemAtIndex(0) !== null);
+        verify(cardOf(center, 1).replying);
+        compare(findChild(cardOf(center, 1), "notificationReply").text, "later");
+    }
+
+    // The message can expire again as soon as the field is closed, in each way.
+    function test_only_an_open_reply_stops_the_expiry_data(): var {
+        return [
+            {
+                "tag": "Escape",
+                "end": center => keyClick(Qt.Key_Escape)
+            },
+            {
+                "tag": "send",
+                "end": center => keyClick(Qt.Key_Return)
+            },
+            {
+                "tag": "the stack closes",
+                "end": center => cardOf(center, 6).stackToggled()
+            },
+            {
+                "tag": "hidden previews",
+                "end": center => center.previews = false
+            },
+            {
+                "tag": "the center goes away",
+                "end": center => center.destroy()
+            }
+        ];
+    }
+    function test_only_an_open_reply_stops_the_expiry(data: var): void {
+        const center = chatCenter([chat(6, "Chat"), chat(5, "Chat")], {
+            "previews": true,
+            "expandedGroups": ["Chat"]
+        });
+        const backend = center.backend;
+        writeReply(center, 5, "a");
+        compare(backend.paused, [5]);
+        data.end(center);
+        tryCompare(backend, "paused", []);
+    }
+
+    // The card of the reply does not exist, so only the center can end the pause.
+    function test_a_reply_far_away_ends_its_pause_data(): var {
+        return [
+            {
+                "tag": "hidden previews",
+                "end": center => center.previews = false
+            },
+            {
+                "tag": "the center goes away",
+                "end": center => center.destroy()
+            },
+            {
+                "tag": "the message goes",
+                "end": center => center.backend.show(center.backend.messages.slice(1))
+            },
+            {
+                "tag": "a new backend",
+                "end": center => center.backend = createTemporaryObject(chatComp, testCase)
+            },
+            {
+                "tag": "no backend",
+                "end": center => center.backend = null
+            }
+        ];
+    }
+    function test_a_reply_far_away_ends_its_pause(data: var): void {
+        const center = chatCenter(Array.from({
+            "length": 60
+        }, (_, at) => chat(at + 1, "App " + at)), {
+            "previews": true
+        });
+        const backend = center.backend;
+        writeReply(center, 1, "a");
+        const list = findChild(center, "notificationHistory");
+        list.positionViewAtEnd();
+        tryVerify(() => list.itemAtIndex(0) === null);
+        compare(backend.paused, [1]);
+        data.end(center);
+        tryCompare(backend, "paused", []);
+    }
+
+    // The new backend can have a different message with the same ID.
+    function test_a_new_backend_gets_no_reply(): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        writeReply(center, 5, "a");
+        center.backend = createTemporaryObject(chatComp, testCase, {
+            "messages": [chat(5, "Mail")]
+        });
+        waitForRendering(center);
+        verify(!cardOf(center, 5).replying);
+        compare(findChild(cardOf(center, 5), "notificationReply").text, "");
+        compare(center.backend.paused, []);
+    }
+
+    // The next key of the text must not press a button of a different message.
+    function test_a_new_backend_takes_the_keyboard_off_the_cards(): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        writeReply(center, 5, "a");
+        center.backend = createTemporaryObject(chatComp, testCase, {
+            "messages": [chat(9, "Mail"), chat(8, "Music")]
+        });
+        waitForRendering(center);
+        verify(center.activeFocus);
+        for (const id of [9, 8])
+            verify(!cardOf(center, id).activeFocus);
+    }
+
+    // An open card holds its message at the backend that has it.
+    function test_a_new_backend_gets_the_pause_of_an_open_card(): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        const first = center.backend;
+        cardOf(center, 5).expanded = true;
+        compare(first.held, [5]);
+        const second = createTemporaryObject(chatComp, testCase, {
+            "messages": [chat(5, "Mail")]
+        });
+        center.backend = second;
+        compare(first.held, []);
+        compare(second.held, [5]);
+        center.backend = null;
+        compare(second.held, []);
+        cardOf(center, 5).expanded = false;
+    }
+
+    // The app takes its message back: nothing can get the reply, so its card has the usual place.
+    function test_a_reply_to_a_closed_message_holds_no_place(): void {
+        const center = chatCenter([chat(5, "Chat")]);
+        writeReply(center, 5, "a");
+        center.backend.show([chat(6, "Chat"), chat(5, "Chat", {
+                "live": false
+            })]);
+        compare(shown(center), [[6, 2]]);
+    }
+
+    // Hidden previews hide each text, also the text of a card that does not show.
+    function test_hidden_previews_forget_the_replies(): void {
+        const center = chatCenter([chat(6, "Chat"), chat(5, "Chat")], {
+            "previews": true,
+            "expandedGroups": ["Chat"]
+        });
+        writeReply(center, 5, "secret");
+        cardOf(center, 6).stackToggled();
+        center.previews = false;
+        center.previews = true;
+        cardOf(center, 6).stackToggled();
+        waitForRendering(center);
+        compare(findChild(cardOf(center, 5), "notificationReply").text, "");
     }
 
     // A center with 12 cards that have a reply. It is lower than its cards.

@@ -70,7 +70,18 @@ FocusScope {
     }
     onByAppChanged: sync()
     onExpandedGroupsChanged: sync()
+    // Hidden previews hide each text, also the ones that no card shows now.
+    onPreviewsChanged: if (!previews) {
+        _forgetReplies();
+        Qt.callLater(sync);
+    }
     onBackendChanged: {
+        // The messages of the new backend are different ones, and none of them must take a key of the text.
+        if (inbox.activeFocus && inbox.focused instanceof TextInput) {
+            inbox.focus = false;
+            root.forceActiveFocus();
+        }
+        _forgetReplies();
         sync();
         _markSeen();
         if (_toOpen !== 0)
@@ -129,7 +140,7 @@ FocusScope {
     function sync() {
         if (!backend)
             return;
-        const next = backend.presentation(false, byApp, expandedGroups);
+        const next = _aroundReplies(backend.presentation(false, byApp, expandedGroups));
         const held = _heldFocus();
         let stack = [];
         for (let i = 0; i < next.length; ++i) {
@@ -155,6 +166,142 @@ FocusScope {
         if (rows.count > next.length)
             rows.remove(next.length, rows.count - next.length);
         _passFocus(held);
+    }
+    // The replies that the user did not send, by the ID of the message: `text`, and `open` for a field that shows. The
+    // list can release a card at any time, and the text must not go with it.
+    property var _replies: ({})
+    function _keepReply(id: int, open: bool, text: string): void {
+        const wasOpen = _replies[id]?.open ?? false;
+        if (wasOpen && !open)
+            _closeReplies([id]);
+        if (open || text !== "")
+            _replies[id] = {
+                "open": open,
+                "text": text,
+                "pausedBy": _replies[id]?.pausedBy ?? null
+            };
+        else
+            delete _replies[id];
+        if (open && !wasOpen) {
+            _replies[id].pausedBy = backend;
+            backend?.setExpiryPaused(id, true, "reply");
+        }
+        // The card gets its usual place back. The card can still handle the key that closed the field.
+        if (wasOpen && !open)
+            Qt.callLater(sync);
+    }
+    // The message of an open reply does not expire, also while the list has released its card. So this pause is not the
+    // one of the card.
+    function _closeReplies(ids: var): void {
+        for (const id of ids) {
+            if (!_replies[id]?.open)
+                continue;
+            _replies[id].open = false;
+            _replies[id].pausedBy?.setExpiryPaused(id, false, "reply");
+            _replies[id].pausedBy = null;
+        }
+    }
+    function _forgetReplies(): void {
+        const ids = Object.keys(_replies).map(Number);
+        _closeCards(ids);
+        for (let at = 0; at < rows.count; ++at) {
+            const card = inbox.itemAtIndex(at)?.card;
+            if (card && ids.includes(rows.get(at).payload.id))
+                card.replyText = "";
+        }
+        _replies = {};
+    }
+    Component.onDestruction: _closeReplies(Object.keys(_replies).map(Number))
+    // A closed stack shows a closed card.
+    function _closeCards(ids: var): void {
+        _closeReplies(ids);
+        for (let at = 0; at < rows.count; ++at) {
+            const card = inbox.itemAtIndex(at)?.card;
+            if (!card || !ids.includes(rows.get(at).payload.id))
+                continue;
+            card.closeReply();
+            card.expanded = false;
+        }
+    }
+    function _hasOpenReply(row: var): bool {
+        return !!row.payload.live && (_replies[row.payload.id]?.open ?? false);
+    }
+    // The rows of the backend, in an order that leaves each card with an open reply in its place: no stack takes it in,
+    // and no new card comes above it.
+    function _aroundReplies(next: var): var {
+        // A message that is gone has no reply.
+        const ids = [].concat(...next.map(row => _idsOf(row.payload)));
+        for (const id of Object.keys(_replies)) {
+            if (ids.includes(Number(id)))
+                continue;
+            _closeReplies([Number(id)]);
+            delete _replies[id];
+        }
+        const open = Object.keys(_replies).filter(id => _replies[id].open).map(Number);
+        if (open.length === 0)
+            return next;
+        // A closed stack has only its first message, so the backend must also give the others.
+        const opened = next.filter(row => row.payload.groupIds && !expandedGroups.includes(row.payload.groupKey) && open.some(id => row.payload.groupIds.includes(id))).map(row => row.payload.groupKey);
+        const all = opened.length > 0 ? backend.presentation(false, byApp, expandedGroups.concat(opened)) : next;
+        const stacks = [];
+        for (let at = 0; at < all.length; ++at) {
+            const group = all[at].payload.groupIds;
+            const key = all[at].payload.groupKey;
+            if (!group || !expandedGroups.concat(opened).includes(key)) {
+                stacks.push([all[at]]);
+                continue;
+            }
+            const cards = [all[at]];
+            while (at + 1 < all.length && group.includes(all[at + 1].payload.id))
+                cards.push(all[++at]);
+            if (opened.includes(key)) {
+                // The replies are cards of their own next to the closed stack.
+                const own = cards.slice(1).filter(_hasOpenReply);
+                stacks.push(...own.map(row => [row]));
+                stacks.push(_stackOf(cards.filter(row => !own.includes(row)), key).slice(0, 1));
+            } else {
+                stacks.push(_stackOf(_belowReplies(cards, row => [row], row => [row.payload.id]), key));
+            }
+        }
+        return [].concat(..._belowReplies(stacks, stack => stack, stack => [].concat(...stack.map(row => _idsOf(row.payload)))));
+    }
+    // The first card of a stack knows the others.
+    function _stackOf(cards: var, key: string): var {
+        return cards.map((row, at) => {
+            const payload = Object.assign({}, row.payload);
+            delete payload.groupKey;
+            delete payload.groupIds;
+            if (at === 0 && cards.length > 1) {
+                payload.groupKey = key;
+                payload.groupIds = cards.map(other => other.payload.id);
+            }
+            return Object.assign({}, row, {
+                "payload": payload
+            });
+        });
+    }
+    // Sorts the items so that what was not above an open reply before does not come above it now. `idsOf` gives the
+    // messages that tell the place of an item before.
+    function _belowReplies(items: var, cardsOf: var, idsOf: var): var {
+        const places = {};
+        for (let at = 0; at < rows.count; ++at) {
+            for (const id of _idsAt(at))
+                places[id] = places[id] ?? at;
+        }
+        // A card of an open stack has a place of its own.
+        for (let at = 0; at < rows.count; ++at)
+            places[rows.get(at).payload.id] = at;
+        const known = items.map((item, at) => ({
+                    "item": item,
+                    "at": at,
+                    "place": Math.min(...idsOf(item).map(id => places[id] ?? Infinity)),
+                    "open": cardsOf(item).some(_hasOpenReply)
+                }));
+        const replies = known.filter(entry => entry.open).map(entry => entry.place);
+        // A reply is after the items above it, and before the items below it and the new ones.
+        const rank = entry => 2 * replies.filter(place => entry.open ? place < entry.place : place <= entry.place).length + (entry.open ? 1 : 0);
+        // sort() of QML does not keep the order of equal items.
+        return known.sort((a, b) => rank(a) - rank(b) || a.at - b.at).map(entry => entry.item);
     }
     // The place of the keyboard in the list, or null.
     function _heldFocus(): var {
@@ -199,7 +346,9 @@ FocusScope {
     }
     // The messages of a card: the ones of the stack, or its own.
     function _idsAt(at: int): var {
-        const payload = rows.get(at).payload;
+        return _idsOf(rows.get(at).payload);
+    }
+    function _idsOf(payload: var): var {
         return payload.groupIds ? Array.from(payload.groupIds) : [payload.id];
     }
     // When the card with the keyboard goes away, the card that now shows its message gets the keyboard, then the next
@@ -368,8 +517,30 @@ FocusScope {
                 required property var payload
                 required property bool joined
                 readonly property alias card: content
-                Component.onCompleted: if (root._toOpen !== 0 && row.payload.id === root._toOpen)
-                    Qt.callLater(root._openCard)
+                // The backend that got the pause of this card, also after the center has a new one.
+                property var pausedBy: null
+                // One holder key for every center: a shell shows
+                // one at a time.
+                function pause(paused: bool): void {
+                    pausedBy?.setExpiryPaused(payload.id, false, "center");
+                    pausedBy = paused ? root.backend : null;
+                    pausedBy?.setExpiryPaused(payload.id, true, "center");
+                }
+                Connections {
+                    target: root
+                    function onBackendChanged(): void {
+                        row.pause(content.held);
+                    }
+                }
+                Component.onCompleted: {
+                    const reply = root._replies[payload.id];
+                    if (reply) {
+                        content.replying = reply.open && !!payload.live;
+                        content.replyText = reply.text;
+                    }
+                    if (root._toOpen !== 0 && payload.id === root._toOpen)
+                        Qt.callLater(root._openCard);
+                }
                 readonly property real gapAbove: index === 0 ? 0 : joined ? Design.Metrics.space6 : Design.Metrics.gap
                 objectName: "notificationRow"
                 width: inbox.width
@@ -385,19 +556,16 @@ FocusScope {
                     width: row.width - 2 * inbox.ringRoom
                     stackCount: row.payload.groupIds ? row.payload.groupIds.length : 1
                     stackOpen: root.expandedGroups.includes(row.payload.groupKey)
+                    onReplyingChanged: root._keepReply(row.payload.id, replying, replyText)
+                    onReplyTextChanged: root._keepReply(row.payload.id, replying, replyText)
                     onStackToggled: {
-                        // A closed stack shows a closed card.
-                        if (stackOpen) {
-                            closeReply();
-                            expanded = false;
-                        }
+                        if (stackOpen)
+                            root._closeCards(row.payload.groupIds);
                         const key = row.payload.groupKey;
                         root.expandedGroups = stackOpen ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
                     }
                     onDismissRequested: stacked ? root.backend.clearGroup(row.payload.groupIds) : root.backend.dismiss(row.payload.id)
-                    // One holder key for every center: a shell shows
-                    // one at a time.
-                    onPauseRequested: paused => root.backend.setExpiryPaused(row.payload.id, paused, "center")
+                    onPauseRequested: paused => row.pause(paused)
                 }
             }
         }

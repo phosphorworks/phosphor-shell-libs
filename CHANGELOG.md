@@ -779,6 +779,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: a new notification no longer takes away a reply that the user writes in
+  `NotificationCenter`. While the field of a reply is open, its card keeps its place and the new cards come below it.
+  The text also stays when the field closes, when the stack closes, and when the list scrolls far away.
 - phosphor-service-clipboard: the clipboard history no longer stops when a program does not finish the data that it
   copied. After the next copy, the history waits 5 s, cancels that read, and goes on with the newest copy.
 - phosphor-service-polkit: a `polkitd` that does not answer no longer stops the program. Before, the registration of
