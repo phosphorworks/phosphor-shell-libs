@@ -293,6 +293,7 @@ private:
             property var lists: []
             // The app answers at once with these paths. Each character is one byte.
             property list<string> answerAtOnce: []
+            property list<string> refusedAtOnce: []
             function bytesOf(text) {
                 return Uint8Array.from(text, character => character.charCodeAt(0)).buffer;
             }
@@ -355,9 +356,10 @@ private:
                 onDragListRead: (id, list) => {
                     root.lists = root.lists.concat([[id, list]]);
                     if (root.answerAtOnce.length > 0)
-                        setDragList(id, root.answerAtOnce.map(path => root.bytesOf(path)), "a");
+                        setDragList(id, root.answerAtOnce.map(path => root.bytesOf(path)), "a", root.refusedAtOnce.map(name => root.bytesOf(name)));
                 }
                 onFilesDropped: (paths, isMove, column, row) => root.record("files", paths, isMove, column, row)
+                onFilesDroppedInto: (paths, isMove, folder, folderId) => root.record("filesInto", paths, isMove, folder, folderId)
                 onCopyHereRequested: (names, column, row) => root.record("copyHere", names, column, row)
                 onCopyIntoRequested: (names, folder, folderId) => root.record("copyInto", names, folder, folderId)
                 onMoveIntoRequested: (names, fileIds, folder, folderId) => root.record("moveInto", names, fileIds, folder, folderId)

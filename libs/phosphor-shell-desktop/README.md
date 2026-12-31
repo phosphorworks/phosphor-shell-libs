@@ -77,6 +77,7 @@ DesktopIcons {
     sameDiskFolders: root.sameDiskFolders
     onDragListRead: (id, list) => root.readDragList(view, id, list)
     onFilesDropped: (paths, isMove, column, row) => root.takeFiles(paths, isMove, column, row)
+    onFilesDroppedInto: (paths, isMove, folder, folderId) => root.takeFilesInto(paths, isMove, folder, folderId)
     onCopyHereRequested: (names, column, row) => root.copyTo(names, "DP-1", column, row)
     onCopyIntoRequested: (names, folder, folderId) => root.copyInto(names, folder, folderId)
     onMoveIntoRequested: (names, fileIds, folder, folderId) => root.moveInto(names, fileIds, folder, folderId)
@@ -176,23 +177,33 @@ The model of the files has these roles for the view:
   there, and no text.
 - **Files from another program** need `acceptsFiles`. The view reads the `text/uri-list` of the drag with
   `DragOfferReader` of phosphor-wayland, and gives its bytes to the app one time with `dragListRead(id, list)`. The app
-  answers with `setDragList(id, paths, label)`, or with `refuseDragList(id, reason)`, which writes the reason to the
-  log. The paths are exact bytes, and `label` is the name of the only file, safe to show. In phosphor-service-files,
-  `readClipboardFiles()` reads such a list and refuses it as a whole for one bad entry, and `displayText()` makes the
-  label.
+  answers with `setDragList(id, paths, label, refusedFolders)`, or with `refuseDragList(id, reason)`, which writes the
+  reason to the log. The paths are exact bytes, and `label` is the name of the only file, safe to show. In
+  phosphor-service-files, `readClipboardFiles()` reads such a list and refuses it as a whole for one bad entry, and
+  `displayText()` makes the label.
+- **`refusedFolders`** has the name of each folder icon that is in the list, or that is in a folder of the list. Such an
+  icon takes nothing, and it shows no text and no frame. The app only compares the bytes of the paths, because a look at
+  the disk can take a long time. It does not see when a link or a mount hides that a folder goes into itself. A folder
+  icon that comes after the answer, or that gets another name, is not refused either. So the file action must still
+  refuse a folder that goes into itself.
 - **Without an answer of the app, the desktop refuses the drag,** with no text. After the answer, the text comes with
   the next motion of the pointer. So a pointer that rests shows no text when a slow program gives its list. The drop
   gives `filesDropped(paths, isMove, column, row)`. The app copies or moves the files, and gives the place of the first
   one to `places.expect()`.
-- **The desktop copies these files, and with Shift it moves them.** It still copies when the other program allows no
-  move. It also copies when the list has no line end, because such a list can be cut in the middle of a path. The app
-  removes the originals itself, after a complete copy. `moveHere()` of phosphor-service-files does that.
+- **A drop onto a folder icon** gives `filesDroppedInto(paths, isMove, folder, folderId)` and not `filesDropped()`.
+  `folder` is the name of the icon, and `folderId` is its role `fileId`. The app compares the id again before it changes
+  a file. For a link to a folder, both values are those of the link. So the id does not tell if another folder came to
+  the target of the link. A link that leads nowhere has the kind `File`, so it counts as the free desktop.
+- **The desktop copies these files, and with Shift it moves them.** The same is true for a folder icon, also when it is
+  in `sameDiskFolders`. The desktop still copies when the other program allows no move. It also copies when the list has
+  no line end, because such a list can be cut in the middle of a path. The app removes the originals itself, after a
+  complete copy. For the desktop folder, `moveHere()` of phosphor-service-files does that.
 - **The view answers "copy" to the other program, also for a move,** so that this program deletes nothing. The
   compositor decides what the other program hears. The move with Shift is safe only on a compositor that follows the
   preferred action of the target. On one that chooses the action from the keys, the other program can hear "move" with
   Shift. It can then delete its files before the copy or the move of the app is complete.
 - **The desktop refuses files from another program** in these cases:
-  - They are above the trash or a folder.
+  - They are above the trash, or above a folder in `refusedFolders`.
   - The other program allows only a move.
   - `DragOfferReader` does not work there.
 - **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. While the text says "Move" for files

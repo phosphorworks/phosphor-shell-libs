@@ -63,7 +63,9 @@ public:
 
     /// The answer to `dragListRead()`: the exact bytes of absolute paths, and the name of the only file, which must be
     /// safe to show. The text shows with the next move. Only the first answer for the present drag counts.
-    Q_INVOKABLE void setDragList(double id, const QVariantList& paths, const QString& label);
+    /// `refusedFolders` has the folder icons that cannot take the files, because they are among them or in one of them.
+    Q_INVOKABLE void setDragList(double id, const QVariantList& paths, const QString& label,
+                                 const QVariantList& refusedFolders);
     /// The other answer: the desktop does not take these files. `reason` is for the log.
     Q_INVOKABLE void refuseDragList(double id, const QString& reason);
 
@@ -88,6 +90,8 @@ Q_SIGNALS:
     void dragListRead(double id, const QByteArray& list);
     /// The user released files of another program. The app copies or moves them. The place is as above.
     void filesDropped(const QVariantList& paths, bool isMove, double column, double row);
+    /// The same onto a folder icon.
+    void filesDroppedInto(const QVariantList& paths, bool isMove, const QVariant& folder, const QString& folderId);
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -124,6 +128,8 @@ private:
         /// Empty until the app takes the files.
         QByteArrayList paths = {};
         QString label = {};
+        /// The folder icons that are among the files or in one of them.
+        QByteArrayList refusedFolders = {};
     };
     struct Drag
     {

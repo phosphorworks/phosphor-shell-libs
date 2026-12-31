@@ -50,8 +50,8 @@ FocusScope {
     // The app copies and moves files. Without it, a drag on the desktop only changes the places of the icons, and the
     // desktop takes nothing from other programs.
     property bool acceptsFiles: false
-    // The folders on the disk of the desktop, by their names. Files that the user drags there move, and those for
-    // another folder are copied.
+    // The folders on the disk of the desktop, by their names. Icons that the user drags there move, and those for
+    // another folder are copied. Files from another program are copied to each folder, and only Shift moves them.
     property list<var> sameDiskFolders: []
     // What other programs get of a drag. The function gets the names of the icons, and it returns the bytes of a
     // "text/uri-list" with their files. With null or an empty list, other programs take nothing.
@@ -98,6 +98,8 @@ FocusScope {
     // The user dropped these files, and the app copies or moves them. The answer to the other program is always "copy",
     // so that it deletes nothing. The README tells where this is not enough. `column` and `row` are where the first file goes.
     signal filesDropped(list<var> paths, bool isMove, real column, real row)
+    // The same onto a folder icon. `folder` is its name, and `folderId` is its role `fileId`.
+    signal filesDroppedInto(list<var> paths, bool isMove, var folder, string folderId)
     signal trashRequested(list<var> names, list<string> fileIds)
     // The same as trashRequested() for links to apps only, as in the menu. The apps stay installed.
     signal removeRequested(list<var> names, list<string> fileIds)
@@ -420,9 +422,10 @@ FocusScope {
     }
 
     // The answer of the app to dragListRead(): the exact bytes of absolute paths, and the name of the only file, which
-    // must be safe to show. A late answer does nothing.
-    function setDragList(id: real, paths: list<var>, label: string): void {
-        drops.setDragList(id, paths, label);
+    // must be safe to show. `refusedFolders` has the names of the folder icons that are among the files or in one of
+    // them. They take nothing. A late answer does nothing.
+    function setDragList(id: real, paths: list<var>, label: string, refusedFolders: list<var>): void {
+        drops.setDragList(id, paths, label, refusedFolders);
     }
 
     // The desktop does not take the files. The reason goes to the log.
@@ -814,6 +817,7 @@ FocusScope {
         onIconsDropped: (action, names, fileIds, grabbed, target, targetId, column, row) => root._drop(action, names, fileIds, grabbed, target, targetId, column, row)
         onDragListRead: (id, list) => root.dragListRead(id, list)
         onFilesDropped: (paths, isMove, column, row) => root.filesDropped(paths, isMove, column, row)
+        onFilesDroppedInto: (paths, isMove, folder, folderId) => root.filesDroppedInto(paths, isMove, folder, folderId)
     }
 
     DropText {

@@ -100,7 +100,7 @@ private Q_SLOTS:
     void filesFromAnotherProgram()
     {
         for (const DropTarget target : {DropTarget::Desktop, DropTarget::Folder, DropTarget::Trash}) {
-            for (int facts = 0; facts < 16; ++facts) {
+            for (int facts = 0; facts < 32; ++facts) {
                 for (const Qt::KeyboardModifiers keys :
                      {Qt::KeyboardModifiers{}, Qt::KeyboardModifiers{Qt::ShiftModifier},
                       Qt::KeyboardModifiers{Qt::ControlModifier}, Qt::ControlModifier | Qt::ShiftModifier}) {
@@ -109,14 +109,17 @@ private Q_SLOTS:
                                               .allowsCopy = (facts & 2) != 0,
                                               .allowsMove = (facts & 4) != 0,
                                               .hasLineEnd = (facts & 8) != 0,
+                                              .isOntoItself = (facts & 16) != 0,
                                               .modifiers = keys};
                     const DropAction::Action action = planFileDrop(state);
-                    const bool isTaken = target == DropTarget::Desktop && state.acceptsFiles && state.allowsCopy;
+                    const bool isInto = target == DropTarget::Folder;
+                    const bool isTaken = state.acceptsFiles && state.allowsCopy
+                        && (target == DropTarget::Desktop || (isInto && !state.isOntoItself));
                     const bool isMove = keys == Qt::ShiftModifier && state.allowsMove && state.hasLineEnd;
                     QCOMPARE(action,
                              !isTaken     ? DropAction::Refuse
-                                 : isMove ? DropAction::MoveToDesktop
-                                          : DropAction::CopyToDesktop);
+                                 : isMove ? (isInto ? DropAction::MoveToFolder : DropAction::MoveToDesktop)
+                                          : (isInto ? DropAction::CopyToFolder : DropAction::CopyToDesktop));
                 }
             }
         }

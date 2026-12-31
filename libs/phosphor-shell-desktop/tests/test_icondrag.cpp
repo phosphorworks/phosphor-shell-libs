@@ -115,11 +115,12 @@ public:
         settle();
     }
     /// The answer of the app.
-    void answerWith(double id, const QByteArrayList& paths, const QString& label = {}) const
+    void answerWith(double id, const QByteArrayList& paths, const QString& label = {},
+                    const QByteArrayList& refused = {}) const
     {
-        const bool called = QMetaObject::invokeMethod(first, "setDragList", Q_ARG(double, id),
-                                                      Q_ARG(QVariantList, QVariantList(paths.begin(), paths.end())),
-                                                      Q_ARG(QString, label));
+        const bool called = QMetaObject::invokeMethod(
+            first, "setDragList", Q_ARG(double, id), Q_ARG(QVariantList, QVariantList(paths.begin(), paths.end())),
+            Q_ARG(QString, label), Q_ARG(QVariantList, QVariantList(refused.begin(), refused.end())));
         QVERIFY(called);
         settle();
     }
@@ -131,7 +132,8 @@ public:
         settle();
     }
     /// The drag is above the desktop, the app has its files, and the pointer has not moved since then.
-    void bring(const QByteArrayList& paths, const QString& label = {}, const QByteArray& end = "\r\n")
+    void bring(const QByteArrayList& paths, const QString& label = {}, const QByteArray& end = "\r\n",
+               const QByteArrayList& refused = {})
     {
         takeForeign();
         QVERIFY(!moveTo(kHere));
@@ -141,7 +143,7 @@ public:
         }
         give(lines.join("\r\n") + end);
         QCOMPARE(requests().size(), 1);
-        answerWith(requests().last(), paths, label);
+        answerWith(requests().last(), paths, label, refused);
     }
 
     /// True when the desktop takes the drag here.
@@ -826,8 +828,10 @@ private Q_SLOTS:
         QTest::addColumn<QByteArray>("target");
         QTest::addColumn<QString>("fault");
         QTest::newRow("the trash") << "Trash"_ba << QString();
-        QTest::newRow("a folder") << "Projects"_ba << QString();
+        QTest::newRow("a folder of the list") << "Projects"_ba << u"itself"_s;
         QTest::newRow("only a move") << QByteArray() << u"move only"_s;
+        QTest::newRow("only a move onto a folder") << "Projects"_ba << u"move only"_s;
+        QTest::newRow("no answer yet onto a folder") << "Projects"_ba << u"slow app"_s;
         QTest::newRow("no list yet") << QByteArray() << u"slow program"_s;
         QTest::newRow("no answer yet") << QByteArray() << u"slow app"_s;
         QTest::newRow("no reader") << QByteArray() << u"unsupported"_s;
@@ -836,6 +840,8 @@ private Q_SLOTS:
         QTest::newRow("a relative path") << QByteArray() << u"relative"_s;
         QTest::newRow("an empty list") << QByteArray() << u"empty"_s;
         QTest::newRow("one file with no name") << QByteArray() << u"no name"_s;
+        QTest::newRow("a folder as a path") << "Projects"_ba << u"path"_s;
+        QTest::newRow("a folder with no name") << "Projects"_ba << u"empty name"_s;
     }
     void whatIsRefusedFromOthers()
     {
@@ -877,6 +883,11 @@ private Q_SLOTS:
             } else if (fault == u"no name"_s) {
                 expectLog("The app gave no name for the only file.");
                 scene.answerWith(id, {"/d/a"});
+            } else if (fault == u"path"_s || fault == u"empty name"_s) {
+                expectLog("A refused folder is not the name of an icon.");
+                scene.answerWith(id, {"/d/Projects"}, u"Projects"_s, {fault == u"path"_s ? "/d/Projects" : ""});
+            } else if (fault == u"itself"_s) {
+                scene.answerWith(id, {"/d/a", "/d/Projects"}, {}, {"Projects"});
             } else if (fault != u"slow app"_s) {
                 scene.answerWith(id, {"/d/a"}, u"a"_s);
             }
@@ -913,6 +924,174 @@ private Q_SLOTS:
         QVERIFY(scene.moveTo("browser.desktop"));
         QVERIFY(scene.drop(IconScene::centerOf(scene.icon("browser.desktop"))));
         QCOMPARE(scene.drops().size(), 1);
+    }
+
+    // Files of another program are copied into a folder, also on the same disk. Only Shift moves them.
+    void filesOntoAFolder_data()
+    {
+        QTest::addColumn<QByteArray>("folder");
+        QTest::addColumn<QByteArrayList>("paths");
+        QTest::addColumn<int>("modifiers");
+        QTest::addColumn<int>("allowed");
+        QTest::addColumn<QByteArray>("end");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("isMove");
+        const QByteArrayList one{"/d/Notes.txt"};
+        const QByteArrayList three{"/d/a", "/d/b\xff", "/e/c"};
+        const int both = int(DragScene::kActions);
+        const int copy = int(Qt::CopyAction);
+        const int shift = int(Qt::ShiftModifier);
+        const int ctrl = int(Qt::ControlModifier);
+        const QByteArray end = "\r\n";
+        const auto row = [](const char* name, const QByteArray& folder, const QByteArrayList& paths, int modifiers,
+                            int allowed, const QByteArray& end, const char* text, bool isMove) {
+            QTest::newRow(name) << folder << paths << modifiers << allowed << end << QString::fromUtf8(text) << isMove;
+        };
+        row("one", "Projects", one, 0, both, end, "Copy Notes.txt to Projects", false);
+        row("three", "Projects", three, 0, both, end, "Copy 3 items to Projects", false);
+        row("Shift with one", "Projects", one, shift, both, end, "Move Notes.txt to Projects", true);
+        row("Shift with three", "Projects", three, shift, both, end, "Move 3 items to Projects", true);
+        row("Ctrl", "Projects", three, ctrl, both, end, "Copy 3 items to Projects", false);
+        row("Ctrl and Shift", "Projects", three, ctrl | shift, both, end, "Copy 3 items to Projects", false);
+        row("no move is allowed", "Projects", three, shift, copy, end, "Copy 3 items to Projects", false);
+        row("no line end with Shift", "Projects", three, shift, both, {}, "Copy 3 items to Projects", false);
+        row("another disk", "Archive", three, 0, both, end, "Copy 3 items to Archive", false);
+        row("another disk with Shift", "Archive", three, shift, both, end, "Move 3 items to Archive", true);
+        row("a link to a folder", "Link", three, 0, both, end, "Copy 3 items to Work", false);
+        row("a link to a folder with Shift", "Link", three, shift, both, end, "Move 3 items to Work", true);
+        row("a name that is not UTF-8", "f\xff", three, 0, both, end, "Copy 3 items to f?", false);
+    }
+    void filesOntoAFolder()
+    {
+        QFETCH(const QByteArray, folder);
+        QFETCH(const QByteArrayList, paths);
+        QFETCH(const int, modifiers);
+        QFETCH(const int, allowed);
+        QFETCH(const QByteArray, end);
+        QFETCH(const QString, text);
+        QFETCH(const bool, isMove);
+        const Qt::KeyboardModifiers keys = Qt::KeyboardModifiers::fromInt(modifiers);
+        IconFilesModel files(sampleFiles());
+        files.add({.fileName = "Link", .kind = IconKind::Folder, .isSymlink = true, .label = u"Work"_s});
+        files.add({.fileName = "f\xff", .kind = IconKind::Folder, .label = u"f?"_s});
+        DragScene scene(files);
+        scene.allowed = Qt::DropActions::fromInt(allowed);
+        // Another folder is one of the files.
+        scene.bring(paths, paths.size() == 1 ? u"Notes.txt"_s : QString(), end, {"Pictures", "f"});
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(folder, keys));
+        QCOMPARE(scene.text(), text);
+        QCOMPARE(scene.framed(), QByteArrayList{folder});
+        // A source can delete its files after another answer than "copy".
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QVERIFY(scene.drop(IconScene::centerOf(scene.icon(folder)), keys));
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QCOMPARE(scene.text(), QString());
+        QCOMPARE(scene.framed(), QByteArrayList());
+        QCOMPARE(scene.drops().size(), 1);
+        const QVariantList asked = scene.drops().value(0).toList();
+        QCOMPARE(asked.size(), 5);
+        QCOMPARE(asked.value(0).toString(), u"filesInto"_s);
+        QCOMPARE(asked.value(1).toList(), asList(paths));
+        QCOMPARE(asked.value(2).toBool(), isMove);
+        QCOMPARE(asked.value(3).toByteArray(), folder);
+        QCOMPARE(asked.value(4).toString(), files.idOf(folder));
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The app names the folders that are among the files or in one of them. The others still take the files.
+    void aFolderOfTheListTakesNothing()
+    {
+        IconFilesModel files(sampleFiles());
+        files.add({.fileName = "f\xff", .kind = IconKind::Folder, .label = u"f?"_s});
+        DragScene scene(files);
+        scene.bring({"/d/Projects", "/d/f\xff"}, {}, "\r\n", {"Projects", "f\xff"});
+        QVERIFY(!QTest::currentTestFailed());
+        for (const QByteArray& folder : {"Projects"_ba, "f\xff"_ba}) {
+            for (const Qt::KeyboardModifiers keys : {Qt::KeyboardModifiers{}, Qt::KeyboardModifiers{Qt::ShiftModifier},
+                                                     Qt::KeyboardModifiers{Qt::ControlModifier}}) {
+                QVERIFY(!scene.moveTo(folder, keys));
+                QCOMPARE(scene.text(), QString());
+                QCOMPARE(scene.framed(), QByteArrayList());
+            }
+        }
+        QVERIFY(scene.moveTo("Archive"));
+        QCOMPARE(scene.framed(), QByteArrayList{"Archive"});
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), u"Copy 2 items to the desktop"_s);
+        QCOMPARE(scene.framed(), QByteArrayList());
+        QVERIFY(!scene.moveTo("Projects"));
+        QVERIFY(!scene.drop(IconScene::centerOf(scene.icon("Projects"))));
+        QCOMPARE(scene.drops(), QVariantList());
+
+        // The names count only for their own drag.
+        scene.data = std::make_unique<ForeignData>();
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        scene.give("file:///d/a\r\n");
+        scene.answerWith(scene.requests().last(), {"/d/a"}, u"a"_s);
+        QVERIFY(scene.moveTo("Projects"));
+        QCOMPARE(scene.text(), u"Copy a to Projects"_s);
+    }
+
+    // The target is not the one of the text any more. The drop does nothing, and the source still gets its answer.
+    void theFolderChangesBeforeTheDrop_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::addColumn<bool>("isLate");
+        for (const bool isLate : {false, true}) {
+            const auto row = [isLate](const char* name) -> QTestData& {
+                return QTest::addRow("%s%s", name, isLate ? " in the moment of the drop" : "");
+            };
+            row("it goes away") << u"gone"_s << isLate;
+            row("it gets another name") << u"renamed"_s << isLate;
+            row("another folder has its name") << u"replaced"_s << isLate;
+            row("a file has its name") << u"a file"_s << isLate;
+        }
+    }
+    void theFolderChangesBeforeTheDrop()
+    {
+        QFETCH(const QString, change);
+        QFETCH(const bool, isLate);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.bring({"/d/a", "/d/b"});
+        QVERIFY(!QTest::currentTestFailed());
+        const QPoint at = IconScene::centerOf(scene.icon("Projects"));
+        QVERIFY(scene.moveTo(at, Qt::ShiftModifier));
+        QCOMPARE(scene.framed(), QByteArrayList{"Projects"});
+        if (change == u"gone"_s) {
+            files.remove("Projects");
+        } else if (change == u"renamed"_s) {
+            files.rename("Projects", "Plans");
+        } else if (change == u"replaced"_s) {
+            files.replace("Projects");
+        } else {
+            files.change("Projects", {.fileName = "Projects"});
+        }
+        if (!isLate) {
+            IconScene::settle();
+            QCOMPARE(scene.text(), QString());
+            QCOMPARE(scene.framed(), QByteArrayList());
+        }
+        QVERIFY(scene.drop(at, Qt::ShiftModifier));
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QCOMPARE(scene.drops(), QVariantList());
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The app gives such a link the kind of a file.
+    void aLinkToNothingIsAsTheFreeDesktop()
+    {
+        IconFilesModel files(sampleFiles());
+        files.add({.fileName = "Link", .isSymlink = true});
+        DragScene scene(files);
+        scene.bring({"/d/a", "/d/b"});
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo("Link"));
+        QCOMPARE(scene.text(), u"Copy 2 items to the desktop"_s);
+        QCOMPARE(scene.framed(), QByteArrayList());
+        QVERIFY(scene.drop(IconScene::centerOf(scene.icon("Link"))));
+        QCOMPARE(scene.drops().value(0).toList().value(0).toString(), u"files"_s);
     }
 
     // What the app or another program says too late, or for another drag.
@@ -1053,12 +1232,16 @@ private Q_SLOTS:
         IconFilesModel files(sampleFiles());
         DragScene scene(files);
         scene.object->setProperty("answerAtOnce", QStringList{u"/d/b\u00ff"_s});
+        scene.object->setProperty("refusedAtOnce", QStringList{u"Projects"_s});
         scene.takeForeign();
         QVERIFY(!scene.moveTo(DragScene::kHere));
         scene.give("file:///d/b%FF\r\n");
         QCOMPARE(scene.text(), QString());
         QVERIFY(scene.moveTo(DragScene::kHere));
         QCOMPARE(scene.text(), u"Copy a to the desktop"_s);
+        QVERIFY(!scene.moveTo("Projects"));
+        QVERIFY(scene.moveTo("Archive"));
+        QVERIFY(scene.moveTo(DragScene::kHere));
         QVERIFY(scene.drop(DragScene::kHere));
         QCOMPARE(scene.drops().value(0).toList().value(1).toList(), asList({"/d/b\xff"}));
         QCOMPARE(scene.warnings, QStringList());
@@ -1150,7 +1333,8 @@ private Q_SLOTS:
         QCOMPARE(scene.requests().size(), 2);
         QVERIFY(scene.requests().value(0) != scene.requests().value(1));
         QVERIFY(QMetaObject::invokeMethod(scene.second, "setDragList", Q_ARG(double, scene.requests().value(1)),
-                                          Q_ARG(QVariantList, QVariantList{"/d/a"_ba}), Q_ARG(QString, u"a"_s)));
+                                          Q_ARG(QVariantList, QVariantList{"/d/a"_ba}), Q_ARG(QString, u"a"_s),
+                                          Q_ARG(QVariantList, QVariantList())));
         QVERIFY(scene.moveTo(QPoint(800, 200)));
         QCOMPARE(scene.text(), u"Copy a to the desktop"_s);
         QVERIFY(scene.drop({800, 200}));
