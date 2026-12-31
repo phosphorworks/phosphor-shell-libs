@@ -1211,6 +1211,8 @@ private Q_SLOTS:
     void otherEntryIsNotTheOriginal()
     {
         QVERIFY(putSource(from("a"), false) && put(from("other"), "text 2") && setTime(from("other"), kOldTime));
+        // The library records "a" twice when its last change is in the present step of the clock.
+        QVERIFY(FileCalls::waitForALaterTime(root(), from("a")));
         bool isExchanged = false;
         FileCalls::setHook([&, opens = 0](const Call& call) mutable {
             // The count opens the name, then the record, and then the transfer.

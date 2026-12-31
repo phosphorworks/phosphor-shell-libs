@@ -121,6 +121,12 @@ void end();
 /// the work goes on only after the library has told the worker to stop.
 void waitUntilMainWaits(const std::atomic<bool>& isEnding);
 
+/// Waits until the next change on the disk gets a later time than the last change of `entry`. The
+/// clock of a disk makes steps, and a change in the same step looks like no change. It makes a
+/// small file in `folder` again and again, which must be on the disk of `entry`. It follows a link.
+/// False with a warning after 10 s, as for an entry with a time in the future. Also for a hook.
+[[nodiscard]] bool waitForALaterTime(const QByteArray& folder, const QByteArray& entry);
+
 /// Returns when the thread with this name has nothing to do. The event loop of the
 /// caller does not run.
 void waitUntilThreadWaits(const QByteArray& name);

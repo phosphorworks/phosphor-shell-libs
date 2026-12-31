@@ -62,6 +62,12 @@ bool put(const QByteArray& name, const QByteArray& content = {})
     return ok;
 }
 
+/// See FileCalls::waitForALaterTime().
+bool waitForALaterTime(const QByteArray& path)
+{
+    return FileCalls::waitForALaterTime(QFile::encodeName(s_guard->root()), path);
+}
+
 bool putFolder(const QByteArray& name)
 {
     return ::mkdir(at(name).constData(), 0700) == 0;
@@ -360,7 +366,7 @@ private Q_SLOTS:
     void textFileThatWasWrittenAndEmptiedStays()
     {
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
-        QTest::qWait(20); // more than one tick of the clock of the disk
+        QVERIFY(waitForALaterTime(at("a.txt")));
         QVERIFY(put("a.txt", "text"));
         QVERIFY(put("a.txt"));
         FAILS(m_actions->undo(), ChangedSince);
@@ -1281,7 +1287,7 @@ private Q_SLOTS:
         FileCalls::setSameInode(true);
         SUCCEEDS(m_actions->makeFolder(QStringLiteral("folder")));
         QVERIFY(::rmdir(at("folder").constData()) == 0);
-        QTest::qWait(20);
+        QVERIFY(waitForALaterTime(QFile::encodeName(s_guard->desktop())));
         QVERIFY(putFolder("folder"));
         FAILS(m_actions->undo(), ChangedSince);
         QCOMPARE(names(), List{"folder"});

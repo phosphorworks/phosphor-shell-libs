@@ -5,6 +5,7 @@
 
 #include "fileids.h"
 
+#include <QElapsedTimer>
 #include <QtGlobal>
 
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <climits>
 #include <cstdarg>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -401,6 +403,43 @@ void FileCalls::waitUntilMainWaits(const std::atomic<bool>& isEnding)
         looks = isEnding && threadStatus(::getpid(), "State").startsWith('S') ? looks + 1 : 0;
         ::usleep(1000);
     }
+}
+
+bool FileCalls::waitForALaterTime(const QByteArray& folder, const QByteArray& entry)
+{
+    const auto isLater = [](const timespec& one, const timespec& other) {
+        return one.tv_sec != other.tv_sec ? one.tv_sec > other.tv_sec : one.tv_nsec > other.tv_nsec;
+    };
+    struct stat last{};
+    if (::stat(entry.constData(), &last) != 0) {
+        qWarning("no time of %s: %s", entry.constData(), std::strerror(errno));
+        return false;
+    }
+    const QByteArray probe = folder + "/clock-probe";
+    QElapsedTimer timer;
+    timer.start();
+    // Some disks have steps of 2 s.
+    while (!timer.hasExpired(10000)) {
+        const int file = ::open(probe.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        struct stat made{};
+        const bool isMade = file >= 0 && ::fstat(file, &made) == 0;
+        const int error = errno;
+        if (file >= 0) {
+            ::close(file);
+            ::unlink(probe.constData());
+        }
+        if (!isMade) {
+            qWarning("no file for the clock in %s: %s", folder.constData(), std::strerror(error));
+            return false;
+        }
+        // The two times of a disk can have different steps.
+        if (isLater(made.st_ctim, last.st_ctim) && isLater(made.st_mtim, last.st_mtim)) {
+            return true;
+        }
+        ::usleep(500);
+    }
+    qWarning("the clock of the disk of %s made no step in 10 s", entry.constData());
+    return false;
 }
 
 void FileCalls::waitUntilThreadWaits(const QByteArray& name)
