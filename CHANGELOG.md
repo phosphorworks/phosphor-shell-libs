@@ -774,6 +774,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: the notification center no longer takes the keyboard focus from a card when a different
+  notification comes or goes, or at the Up and Down keys. When the card with the focus goes away, the card that now
+  shows its message gets the focus on the same button, then the next card, then the last one. When that card does not
+  have the button, or the user wrote a reply, the center has the focus.
 - phosphor-service-sni: a tray app that does not answer no longer stops the shell. `StatusNotifierItem` read about 18
   properties one after the other, and waited up to 2 seconds for each. `DBusMenuModel` waited up to 25 seconds for the
   icon folders of a menu. Both now read without a wait. An item shows when its app gives the first answer, with all of

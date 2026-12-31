@@ -14,6 +14,8 @@
 #include <QColor>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -24,6 +26,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 #include <memory>
 
@@ -400,6 +403,46 @@ private Q_SLOTS:
         QVERIFY(m_window->activeFocusItem()->property("visualFocus").toBool());
         QVERIFY(m_page->setProperty("trayApps", QVariantList()));
         QVERIFY(named(u"barPart"_s)->hasActiveFocus());
+    }
+
+    // The library takes the keys for its pictures, and no picture has the focus itself.
+    void theLibraryOfPicturesKeepsTheFocus()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        auto* const library = PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr);
+        // Gives the path of the picture in the library.
+        const auto add = [&](const QString& name, Qt::GlobalColor color) {
+            QImage image(32, 18, QImage::Format_RGB32);
+            image.fill(color);
+            const QString path = directory.filePath(name);
+            const qsizetype before = library->wallpapers().size();
+            if (!image.save(path))
+                return QString();
+            library->importImages({QUrl::fromLocalFile(path)});
+            if (!QTest::qWaitFor([&] {
+                    return library->wallpapers().size() > before && !library->busy();
+                }))
+                return QString();
+            for (const QVariant& wall : library->wallpapers()) {
+                const QVariantMap entry = wall.toMap();
+                if (entry.value(u"name"_s).toString().contains(QFileInfo(path).baseName(), Qt::CaseInsensitive))
+                    return entry.value(u"path"_s).toString();
+            }
+            return QString();
+        };
+        const QString first = add(u"zzfirst.png"_s, Qt::darkGreen);
+        QVERIFY(!first.isEmpty());
+        loadWallpaper();
+        QVERIFY(m_page->setProperty("view", u"library"_s));
+        QTRY_VERIFY(named(u"picture-"_s + first));
+        QQuickItem* const list = focus(u"wallpaperPictures"_s);
+        QVERIFY(list);
+        const QString second = add(u"zzsecond.png"_s, Qt::darkBlue);
+        QVERIFY(!second.isEmpty());
+        QTRY_VERIFY(named(u"picture-"_s + second));
+        QTest::qWait(50);
+        QCOMPARE(m_window->activeFocusItem(), list);
     }
 
 private:

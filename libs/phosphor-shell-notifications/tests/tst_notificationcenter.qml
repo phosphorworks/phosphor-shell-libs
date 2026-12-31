@@ -78,6 +78,12 @@ TestCase {
     }
 
     Component {
+        id: spyComp
+
+        SignalSpy {}
+    }
+
+    Component {
         id: rulesComp
 
         NotificationRulesModel {}
@@ -274,6 +280,301 @@ TestCase {
         tryVerify(() => end() + room <= list.height + 0.5, 2000, "the last ring shows whole");
         findChild(list.itemAtIndex(0) ?? list, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
         tryVerify(() => list.itemAtIndex(0) && list.itemAtIndex(0).children[0].mapToItem(list, 0, 0).y >= room);
+    }
+
+    function test_a_change_of_the_list_leaves_the_focus_data(): var {
+        return [
+            {
+                "tag": "a new one comes",
+                "ids": [9, 1, 2, 3, 4],
+                "at": 3
+            },
+            {
+                "tag": "the first one goes",
+                "ids": [2, 3, 4],
+                "at": 3
+            },
+            {
+                "tag": "the last one comes up",
+                "ids": [4, 1, 2, 3],
+                "at": 3
+            },
+            {
+                "tag": "its own one goes",
+                "ids": [1, 2, 4],
+                "at": 4
+            },
+            {
+                "tag": "its own one and the ones after it go",
+                "ids": [1, 2],
+                "at": 2
+            }
+        ];
+    }
+
+    // The dismiss button keeps the focus when a different message comes or goes. When its own message goes, the button
+    // of the next one gets it, or of the one before when there is no next one.
+    function test_a_change_of_the_list_leaves_the_focus(data: var): void {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 4,
+            "rows": [1, 2, 3, 4].map(id => card(id))
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        const list = findChild(center, "notificationHistory");
+        waitForRendering(center);
+        const button = findChild(list.itemAtIndex(2), "dismissNotification");
+        button.forceActiveFocus(Qt.TabFocusReason);
+        verify(button.visualFocus);
+        backend.rows = data.ids.map(id => card(id));
+        backend.entriesChanged();
+        waitForRendering(center);
+        const at = data.ids.indexOf(data.at);
+        const next = findChild(list.itemAtIndex(at), "dismissNotification");
+        tryCompare(center.Window.window, "activeFocusItem", next);
+        verify(next.visualFocus, "the ring shows for the user of the keyboard");
+        keyClick(Qt.Key_Return);
+        compare(backend.dismissed, [data.at]);
+    }
+
+    // A center with the keyboard on a button of the card at `at`.
+    function centerWithFocus(rows: var, at: int, name: string, reason: int): Item {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": rows.length,
+            "rows": rows
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        waitForRendering(center);
+        const button = findChild(findChild(center, "notificationHistory").itemAtIndex(at), name);
+        button.forceActiveFocus(reason);
+        compare(center.Window.window.activeFocusItem, button);
+        return center;
+    }
+
+    function change(center: Item, rows: var): void {
+        center.backend.rows = rows;
+        center.backend.entriesChanged();
+    }
+
+    function stack(ids: var, app: string): var {
+        return card(ids[0], ids.length > 1 ? {
+            "appName": app,
+            "groupKey": "today/" + app,
+            "groupIds": ids
+        } : {
+            "appName": app
+        });
+    }
+
+    function test_a_stack_keeps_the_focus_data(): var {
+        return [
+            {
+                "tag": "a new message comes to the stack",
+                "ids": [5, 4],
+                "next": [9, 5, 4]
+            },
+            {
+                "tag": "a second message makes a stack",
+                "ids": [5],
+                "next": [9, 5]
+            },
+            {
+                "tag": "the top message goes",
+                "ids": [5, 4, 3],
+                "next": [4, 3]
+            },
+            {
+                "tag": "one message stays",
+                "ids": [5, 4],
+                "next": [4]
+            }
+        ];
+    }
+
+    // The newest message gives the card of a stack its key. The next key must not clear the messages of another app.
+    function test_a_stack_keeps_the_focus(data: var): void {
+        const other = stack([2, 1], "Mail");
+        const center = centerWithFocus([stack(data.ids, "Chat"), other], 0, "dismissNotification", Qt.TabFocusReason);
+        change(center, [stack(data.next, "Chat"), other]);
+        waitForRendering(center);
+        const next = findChild(findChild(center, "notificationHistory").itemAtIndex(0), "dismissNotification");
+        tryCompare(center.Window.window, "activeFocusItem", next);
+        verify(next.visualFocus);
+    }
+
+    // The list has no keys of its own: a row would take the focus from the button.
+    function test_the_arrow_keys_leave_the_focus(): void {
+        const center = centerWithFocus([card(1), card(2)], 1, "dismissNotification", Qt.TabFocusReason);
+        const button = center.Window.window.activeFocusItem;
+        for (const key of [Qt.Key_Down, Qt.Key_Up]) {
+            keyClick(key);
+            compare(center.Window.window.activeFocusItem, button);
+        }
+        change(center, [card(3), card(1), card(2)]);
+        waitForRendering(center);
+        compare(center.Window.window.activeFocusItem, button);
+    }
+
+    // The changes come faster than the frames.
+    function test_two_changes_in_one_frame_keep_the_focus(): void {
+        const center = centerWithFocus([card(1), card(2), card(3), card(4)], 2, "dismissNotification", Qt.TabFocusReason);
+        change(center, [card(9), card(1), card(2), card(3), card(4)]);
+        change(center, [card(9), card(1), card(2), card(4)]);
+        waitForRendering(center);
+        const next = findChild(findChild(center, "notificationHistory").itemAtIndex(3), "dismissNotification");
+        tryCompare(center.Window.window, "activeFocusItem", next);
+    }
+
+    // A pointer gave the focus, so the next card shows no ring.
+    function test_the_next_card_shows_no_ring_after_a_pointer(): void {
+        const center = centerWithFocus([card(1), card(2)], 0, "dismissNotification", Qt.MouseFocusReason);
+        change(center, [card(2)]);
+        waitForRendering(center);
+        const next = findChild(findChild(center, "notificationHistory").itemAtIndex(0), "dismissNotification");
+        tryCompare(center.Window.window, "activeFocusItem", next);
+        verify(!next.visualFocus);
+    }
+
+    function test_the_opener_gives_the_focus_to_an_opener_data(): var {
+        return [
+            {
+                "tag": "the next card opens",
+                "opens": true
+            },
+            {
+                "tag": "the next card does not open",
+                "opens": false
+            }
+        ];
+    }
+
+    // Return on the opener reads a message. It must not dismiss the next one.
+    function test_the_opener_gives_the_focus_to_an_opener(data: var): void {
+        const open = {
+            "actions": [
+                {
+                    "key": "show",
+                    "label": "Show"
+                }
+            ]
+        };
+        const center = centerWithFocus([card(1, open), card(2, data.opens ? open : {})], 0, "notificationOpener", Qt.TabFocusReason);
+        change(center, [card(2, data.opens ? open : {})]);
+        waitForRendering(center);
+        const opener = findChild(findChild(center, "notificationHistory").itemAtIndex(0), "notificationOpener");
+        compare(opener.enabled, data.opens);
+        tryCompare(center.Window.window, "activeFocusItem", data.opens ? opener : center);
+        keyClick(Qt.Key_Return);
+        compare(center.backend.dismissed, []);
+    }
+
+    // The user writes a reply, and no card takes a space or Return of the text.
+    function test_a_reply_that_goes_away_gives_its_keys_to_no_card(): void {
+        const center = replyCenter();
+        const card = findChild(center, "notificationHistory").itemAtIndex(0).card;
+        card.expanded = true;
+        card.replying = true;
+        const field = findChild(card, "notificationReply");
+        tryVerify(() => field.visible);
+        field.forceActiveFocus(Qt.TabFocusReason);
+        compare(center.Window.window.activeFocusItem, field);
+        change(center, center.backend.rows.slice(1));
+        waitForRendering(center);
+        tryCompare(center.Window.window, "activeFocusItem", center);
+    }
+
+    // The card gives the focus of an action that goes away to the next action, and the center leaves it there.
+    function test_a_new_action_keeps_the_focus(): void {
+        const actions = keys => ({
+                    "actions": keys.map(key => ({
+                                "key": key,
+                                "label": key
+                            }))
+                });
+        const center = centerWithFocus([card(1, actions(["open", "mute"])), card(2)], 0, "notificationOpener", Qt.TabFocusReason);
+        const shown = findChild(center, "notificationHistory").itemAtIndex(0).card;
+        shown.expanded = true;
+        waitForRendering(center);
+        const focused = () => center.Window.window.activeFocusItem;
+        for (let n = 0; n < 6 && focused().key !== "mute"; ++n)
+            keyClick(Qt.Key_Tab);
+        compare(focused().key, "mute");
+        change(center, [card(1, actions(["open", "later"])), card(2)]);
+        waitForRendering(center);
+        compare(focused().key, "later");
+        verify(focused().visualFocus);
+    }
+
+    // The list does not follow the focus of a pointer.
+    function test_a_card_that_moves_far_away_from_a_pointer_leaves_the_list(): void {
+        const cards = Array.from({
+            length: 60
+        }, (_, i) => card(i + 1));
+        const center = centerWithFocus(cards, 0, "dismissNotification", Qt.MouseFocusReason);
+        const list = findChild(center, "notificationHistory");
+        const before = list.contentY - list.originY;
+        change(center, cards.slice(1).concat([cards[0]]));
+        waitForRendering(center);
+        compare(list.contentY - list.originY, before);
+        compare(center.Window.window.activeFocusItem, center);
+    }
+
+    // The list releases the card that moves far away, and makes it again.
+    function test_a_card_that_moves_far_away_keeps_the_focus(): void {
+        const cards = Array.from({
+            length: 60
+        }, (_, i) => card(i + 1));
+        const center = centerWithFocus(cards, 0, "dismissNotification", Qt.TabFocusReason);
+        change(center, cards.slice(1).concat([cards[0]]));
+        waitForRendering(center);
+        keyClick(Qt.Key_Return);
+        compare(center.backend.dismissed, [1]);
+    }
+
+    // The last message goes, and the center keeps the keyboard for Escape.
+    function test_the_center_keeps_the_keyboard_without_messages(): void {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "rows": [card(1)]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        const list = findChild(center, "notificationHistory");
+        waitForRendering(center);
+        findChild(list.itemAtIndex(0), "dismissNotification").forceActiveFocus(Qt.TabFocusReason);
+        backend.count = 0;
+        backend.rows = [];
+        backend.entriesChanged();
+        wait(50);
+        compare(center.Window.window.activeFocusItem, center);
+        const closed = createTemporaryObject(spyComp, testCase, {
+            "target": center,
+            "signalName": "closeRequested"
+        });
+        keyClick(Qt.Key_Escape);
+        compare(closed.count, 1);
+    }
+
+    // The keyboard is not in the list, so a change of the list does not take it there.
+    function test_a_change_of_the_list_takes_no_focus(): void {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 2,
+            "rows": [card(1), card(2)]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        waitForRendering(center);
+        center.forceActiveFocus();
+        compare(center.Window.window.activeFocusItem, center);
+        backend.rows = [card(3), card(2)];
+        backend.entriesChanged();
+        waitForRendering(center);
+        compare(center.Window.window.activeFocusItem, center);
     }
 
     // A center with 12 cards that have a reply. It is lower than its cards.

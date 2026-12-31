@@ -38,6 +38,9 @@ FocusScope {
             result.push(source.get(i));
         return result;
     }
+    // The two buttons that can get the keyboard when a different card goes away.
+    readonly property alias openerButton: opener
+    readonly property alias dismissButton: dismiss
     // Not the visibility of the button: the button is in the row that this shows.
     readonly property bool expandable: previews && (title.truncated || message.truncated || expanded || _hasImage || actions.length > 0)
     // A finger gives no hover, so a tap on the card shows its buttons.
