@@ -5,11 +5,13 @@
 
 #include "actionproblem.h"
 #include "descriptor.h"
+#include "entrymove.h"
 
 #include <QByteArray>
 #include <QString>
 
 #include <expected>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 
@@ -30,5 +32,17 @@ inline constexpr int kMaxNumber = 10000;
 /// Opens a folder that the user selected as a target, by the exact bytes of its
 /// absolute path. It can be the home folder.
 [[nodiscard]] std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path);
+
+/// An open folder and its path, which has no link in it.
+struct HeldFolder
+{
+    Descriptor folder;
+    QByteArray path;
+};
+/// Opens a folder icon: the entry `name` of the open folder `own`, which is a folder or a link to one. `id` is that
+/// of the entry itself, as the user saw it. It opens each part once, so a change after that has no effect on what is
+/// open. The problem is `ChangedSince` when the entry is another one or when there is no id.
+[[nodiscard]] std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, const QByteArray& name,
+                                                                    const std::optional<NodeId>& id);
 
 } // namespace PhosphorServiceFiles

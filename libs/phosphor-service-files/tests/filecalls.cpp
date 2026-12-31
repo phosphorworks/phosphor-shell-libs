@@ -609,7 +609,7 @@ FAKE openat(int folder, const char* name, int flags, ...)
         mode = va_arg(arguments, mode_t);
         va_end(arguments);
     }
-    if (const int error = ask("openat", makes ? "" : name, makes ? name : "", folder)) {
+    if (const int error = ask("openat", makes ? "" : name, makes ? name : "", folder, flags)) {
         return fail(error);
     }
     if ((flags & O_CREAT) != 0 && isLocked(folder)) {

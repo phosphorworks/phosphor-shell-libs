@@ -69,6 +69,11 @@ struct Desk
     {
         return files.cut(names, idsOf(names));
     }
+    /// Pastes into a folder on the desktop.
+    FilePaste into(const QByteArray& folder)
+    {
+        return files.pasteInto(folder, idOf(folder));
+    }
     [[nodiscard]] FileActionResult wait(const FilePaste& paste) const
     {
         if (paste.id != 0) {
@@ -123,7 +128,7 @@ private Q_SLOTS:
 
     void nothingToPaste()
     {
-        QVERIFY(!m_desk->files.canPaste() && !m_desk->files.canPasteInto());
+        QVERIFY(!m_desk->files.canPaste());
         REFUSED(m_desk->files.paste(), NoFiles);
         m_desk->contents = {{QStringLiteral("text/uri-list"), QByteArray("https://example.org/a")}};
         m_desk->give();
@@ -384,14 +389,14 @@ private Q_SLOTS:
         QCOMPARE(m_desk->files.cutIds(), idsOf({"a", "b"}));
         QCOMPARE(m_desk->offered(), (List{at("a"), at("b")}));
         QCOMPARE(names(desktop()), (List{"a", "b", "folder"}));
-        QVERIFY(m_desk->files.canPasteInto());
-        const FilePaste paste = m_desk->files.pasteInto(at("folder"));
+        QVERIFY(m_desk->files.canPaste());
+        const FilePaste paste = m_desk->into("folder");
         QVERIFY(m_desk->files.cutNames().isEmpty() && !m_desk->files.canPaste());
         ENDS(m_desk->wait(paste), NoError);
         QCOMPARE(names(at("folder")), (List{"a", "b"}));
         // Other programs do not see the old paths any more.
         QVERIFY(m_desk->contents.isEmpty());
-        REFUSED(m_desk->files.pasteInto(at("folder")), NoFiles);
+        REFUSED(m_desk->into("folder"), NoFiles);
     }
 
     // Another file has the name now, and the user did not cut that one.
@@ -400,7 +405,7 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "a") && put(at("b"), "b") && putFolder(at("folder")));
         QVERIFY(m_desk->cut({"a", "b"}));
         QVERIFY(putAnother(at("a"), "precious"));
-        const FileActionResult result = m_desk->wait(m_desk->files.pasteInto(at("folder")));
+        const FileActionResult result = m_desk->wait(m_desk->into("folder"));
         QCOMPARE(result.error, FileActionError::ChangedSince);
         QCOMPARE(result.fileNames, List{"b"});
         QCOMPARE(content(at("a")), "precious");
@@ -413,13 +418,13 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "a") && put(at("b"), "b") && putFolder(at("folder")) && put(at("folder/b"), "old"));
         QVERIFY(m_desk->cut({"a", "b"}));
         const QString id = idOf("b");
-        const FilePaste paste = m_desk->files.pasteInto(at("folder"));
+        const FilePaste paste = m_desk->into("folder");
         m_desk->session->answer(m_desk->session.conflict(paste.id).question, FileConflictAnswer::Skip);
         ENDS(m_desk->wait(paste), NoError);
         QCOMPARE(m_desk->files.cutNames(), List{"b"});
         QCOMPARE(m_desk->files.cutIds(), QStringList{id});
         QCOMPARE(m_desk->offered(), List{at("b")});
-        QVERIFY(m_desk->files.canPasteInto());
+        QVERIFY(m_desk->files.canPaste());
     }
 
     void aCutIntoItsOwnFolder()
@@ -436,23 +441,99 @@ private Q_SLOTS:
         QVERIFY(put(at("a.txt"), "a") && putFolder(at("folder")));
         QVERIFY(m_desk->files.copy({"a.txt"}));
         QVERIFY(m_desk->files.cutNames().isEmpty());
-        ENDS(m_desk->wait(m_desk->files.pasteInto(at("folder"))), NoError);
+        ENDS(m_desk->wait(m_desk->into("folder")), NoError);
         ENDS(m_desk->wait(m_desk->files.paste()), NoError);
         QCOMPARE(names(desktop()), (List{"a 2.txt", "a.txt", "folder"}));
         QCOMPARE(names(at("folder")), List{"a.txt"});
         QVERIFY(m_desk->files.canPaste());
     }
 
-    // There is no call for it yet.
+    void otherFilesIntoAFolder_data()
+    {
+        QTest::addColumn<bool>("isCut");
+        QTest::newRow("cut") << true;
+        QTest::newRow("copy") << false;
+    }
     void otherFilesIntoAFolder()
     {
-        QVERIFY(put(from("a"), "a") && putFolder(at("folder")));
+        QFETCH(const bool, isCut);
+        QVERIFY(put(from("a"), "a") && put(from("b"), "b") && putFolder(at("folder")) && put(at("folder/b"), "old"));
+        m_desk->take({from("a"), from("b")}, isCut);
+        REFUSED(m_desk->files.pasteInto({}, idOf("folder")), NoFolder);
+        const FilePaste paste = m_desk->into("folder");
+        QCOMPARE(m_desk->files.canPaste(), !isCut);
+        m_desk->session->answer(m_desk->session.conflict(paste.id).question, FileConflictAnswer::Skip);
+        ENDS(m_desk->wait(paste), NoError);
+        QCOMPARE(names(at("folder")), (List{"a", "b"}));
+        QCOMPARE(content(at("folder/b")), "old");
+        QCOMPARE(names(from()), isCut ? List{"b"} : (List{"a", "b"}));
+        QVERIFY(m_desk->files.canPaste()); // for a cut, only the one that stayed
+    }
+
+    // Another program replaces the file of its cut while the question waits.
+    void anotherFileOfACutIntoAFolder()
+    {
+        QVERIFY(put(from("a"), "a") && putFolder(at("folder")) && put(at("folder/a"), "old"));
         m_desk->take({from("a")}, true);
-        QVERIFY(m_desk->files.canPaste() && !m_desk->files.canPasteInto());
-        REFUSED(m_desk->files.pasteInto(at("folder")), NotIntoFolder);
-        REFUSED(m_desk->files.pasteInto({}), NoFolder);
+        const FilePaste paste = m_desk->into("folder");
+        const quint64 question = m_desk->session.conflict(paste.id).question;
+        QVERIFY(question != 0 && putAnother(from("a"), "precious"));
+        m_desk->session->answer(question, FileConflictAnswer::KeepBoth);
+        ENDS(m_desk->wait(paste), ChangedSince);
+        QCOMPARE(content(from("a")), "precious");
+        QCOMPARE(names(at("folder")), List{"a"});
+    }
+
+    void anotherFolderAtTheName_data()
+    {
+        QTest::addColumn<bool>("isOwn");
+        QTest::addColumn<bool>("isCut");
+        QTest::newRow("own cut") << true << true;
+        QTest::newRow("own copy") << true << false;
+        QTest::newRow("cut of another program") << false << true;
+        QTest::newRow("copy of another program") << false << false;
+    }
+    // Nothing moved, so the same files can be pasted again.
+    void anotherFolderAtTheName()
+    {
+        QFETCH(const bool, isOwn);
+        QFETCH(const bool, isCut);
+        const QByteArray file = isOwn ? at("a") : from("a");
+        QVERIFY(put(file, "a") && putFolder(at("folder")));
+        const QString old = idOf("folder");
+        QVERIFY(::rename(at("folder").constData(), at("moved").constData()) == 0 && putFolder(at("folder")));
+        if (isOwn) {
+            QVERIFY(isCut ? m_desk->cut({"a"}) : m_desk->files.copy({"a"}));
+        } else {
+            m_desk->take({file}, isCut);
+        }
+        ENDS(m_desk->wait(m_desk->files.pasteInto("folder", old)), ChangedSince);
+        QVERIFY(names(at("folder")).isEmpty() && names(at("moved")).isEmpty());
+        QCOMPARE(content(file), "a");
         QVERIFY(m_desk->files.canPaste());
-        QCOMPARE(names(at("folder")), List{});
+        ENDS(m_desk->wait(m_desk->into("folder")), NoError);
+        QCOMPARE(names(at("folder")), List{"a"});
+    }
+
+    void aFolderIntoItself_data()
+    {
+        anotherFolderAtTheName_data();
+    }
+    // Through a link, so no path shows it.
+    void aFolderIntoItself()
+    {
+        QFETCH(const bool, isOwn);
+        QFETCH(const bool, isCut);
+        QVERIFY(putFolder(at("top/in")) && putLink(at("link"), at("top/in")) && putLink(from("desk"), desktop()));
+        if (isOwn) {
+            QVERIFY(isCut ? m_desk->cut({"top"}) : m_desk->files.copy({"top"}));
+        } else {
+            m_desk->take({from("desk/top")}, isCut);
+        }
+        ENDS(m_desk->wait(m_desk->into("link")), IntoItself);
+        QCOMPARE(names(at("top")), List{"in"});
+        QCOMPARE(names(at("top/in")), List{});
+        QVERIFY(m_desk->files.canPaste());
     }
 
     // The user cuts here while the paste of another cut still runs, and the clipboard is slow.
@@ -478,10 +559,10 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "a") && put(at("b"), "b") && putFolder(at("folder")) && put(at("folder/a"), "old"));
         QVERIFY(m_desk->cut({"a", "b"}));
         const QVariantMap cut = m_desk->contents;
-        const FilePaste paste = m_desk->files.pasteInto(at("folder"));
+        const FilePaste paste = m_desk->into("folder");
         const quint64 question = m_desk->session.conflict(paste.id).question;
         m_desk->give();
-        REFUSED(m_desk->files.pasteInto(at("folder")), CutIsUsed);
+        REFUSED(m_desk->into("folder"), CutIsUsed);
         QVERIFY(m_desk->files.cutNames().isEmpty());
         m_desk->contents = {};
         m_desk->give(); // a text
@@ -494,7 +575,7 @@ private Q_SLOTS:
         QCOMPARE(m_desk->offered(), List{at("a")});
         m_desk->contents = cut;
         m_desk->give();
-        REFUSED(m_desk->files.pasteInto(at("folder")), NoFiles);
+        REFUSED(m_desk->into("folder"), NoFiles);
     }
 
     void aContentThatCameTooLate()
@@ -516,7 +597,7 @@ private Q_SLOTS:
         QVERIFY(m_desk->files.copy({"a"}));
         m_desk->session->setFolder(QFile::decodeName(from()));
         m_desk->give();
-        QVERIFY(m_desk->files.canPaste() && !m_desk->files.canPasteInto());
+        QVERIFY(m_desk->files.canPaste());
         ENDS(m_desk->wait(m_desk->files.paste()), NoError);
         QCOMPARE(content(from("a")), "a");
         QCOMPARE(content(at("a")), "a");
@@ -555,9 +636,10 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "a") && putFolder(at("folder")));
         QVERIFY(m_desk->cut({"a"}));
         m_desk->take({at("a")}, true);
-        QVERIFY(m_desk->files.canPaste() && !m_desk->files.canPasteInto());
+        QVERIFY(m_desk->files.canPaste());
         QVERIFY(m_desk->files.cutNames().isEmpty());
-        REFUSED(m_desk->files.pasteInto(at("folder")), NotIntoFolder);
+        ENDS(m_desk->wait(m_desk->into("folder")), NoError);
+        QCOMPARE(names(at("folder")), List{"a"});
     }
 
     // The view cut the file before it saw that the file went to the trash.
@@ -583,7 +665,7 @@ private Q_SLOTS:
             m_desk->contents.insert(it.key(), *it);
         }
         m_desk->give();
-        QVERIFY(m_desk->files.cutNames().isEmpty() && !m_desk->files.canPasteInto());
+        QVERIFY(m_desk->files.cutNames().isEmpty());
         REFUSED(m_desk->files.paste(), NoFiles);
         QCOMPARE(content(from("b")), "b");
 
@@ -593,7 +675,7 @@ private Q_SLOTS:
             m_desk->contents.insert(it.key(), *it);
         }
         m_desk->give();
-        QVERIFY(!m_desk->files.canPaste() && !m_desk->files.canPasteInto());
+        QVERIFY(!m_desk->files.canPaste());
         QCOMPARE(content(at("a")), "a");
     }
 
@@ -612,13 +694,15 @@ private Q_SLOTS:
         QCOMPARE(names(desktop()), List{"a"});
     }
 
-    // A cut into the folder where the files are is only over.
-    void theOwnFolderByItsPath()
+    // The files are there already, so the move skips them, and the cut stays.
+    void aLinkToTheOwnFolder()
     {
-        QVERIFY(put(at("a"), "a"));
+        QVERIFY(put(at("a"), "a") && putLink(at("link"), desktop()));
         QVERIFY(m_desk->cut({"a"}));
-        REFUSED(m_desk->files.pasteInto(desktop() + "//"), NoError);
-        QVERIFY(m_desk->contents.isEmpty());
+        const FileActionResult result = m_desk->wait(m_desk->into("link"));
+        ENDS(result, NoError);
+        QCOMPARE(result.skipped, List{"a"});
+        QCOMPARE(m_desk->files.cutNames(), List{"a"});
         QCOMPARE(content(at("a")), "a");
     }
 
@@ -662,7 +746,7 @@ private Q_SLOTS:
                 && put(at("folder/b"), "old"));
         QVERIFY(m_desk->cut({"a", "b", "c"}));
         const QStringList ids = idsOf(left);
-        const FilePaste paste = m_desk->files.pasteInto(at("folder"));
+        const FilePaste paste = m_desk->into("folder");
         const quint64 question = m_desk->session.conflict(paste.id).question;
         QVERIFY(question != 0);
         if (change == u"cancel") {
@@ -747,7 +831,7 @@ private Q_SLOTS:
                 && put(from("c"), "c"));
         QVERIFY(m_desk->cut({"a", "b"}));
         const QVariantMap cut = m_desk->contents;
-        const FilePaste first = m_desk->files.pasteInto(at("folder"));
+        const FilePaste first = m_desk->into("folder");
         const quint64 question = m_desk->session.conflict(first.id).question;
         QVERIFY(question != 0);
         m_desk->take({from("c")}, true);
@@ -772,6 +856,7 @@ private Q_SLOTS:
         QTest::newRow("own, destroyed") << true << true;
         QTest::newRow("own, other actions") << true << false;
         QTest::newRow("of another program, destroyed") << false << true;
+        QTest::newRow("of another program, other actions") << false << false;
     }
     void noActionsDuringThePaste()
     {
@@ -788,7 +873,7 @@ private Q_SLOTS:
         } else {
             m_desk->take({from("a")}, true);
         }
-        const FilePaste paste = isOwn ? m_desk->files.pasteInto(at("folder")) : m_desk->files.paste();
+        const FilePaste paste = m_desk->into("folder");
         QVERIFY(paste.id != 0);
         QTRY_COMPARE_WITH_TIMEOUT(questions.size(), 1, kTimeoutMs);
         FileActions others;
@@ -798,7 +883,7 @@ private Q_SLOTS:
             QVERIFY(!m_desk->files.canPaste());
         } else {
             m_desk->files.setActions(&others);
-            REFUSED(m_desk->files.pasteInto(at("folder")), CutIsUsed);
+            REFUSED(m_desk->into("folder"), CutIsUsed);
             const auto question = questions.constFirst().constFirst().value<FileConflict>().question;
             actions->answer(question, FileConflictAnswer::Skip);
             QTRY_COMPARE_WITH_TIMEOUT(ends.size(), 1, kTimeoutMs);
@@ -906,7 +991,7 @@ private Q_SLOTS:
         // A copy has all that it needs in its paths.
         QVERIFY(m_desk->files.copy({"a"}));
         m_desk->session->setFolder(QFile::decodeName(desktop()));
-        QVERIFY(m_desk->files.canPaste() && !m_desk->files.canPasteInto());
+        QVERIFY(m_desk->files.canPaste());
         ENDS(m_desk->session.actions.wait(m_desk->session->moveToTrash({"a"}, {idOf("a")})), NoError);
         ENDS(m_desk->wait(m_desk->files.paste()), NoError);
         QCOMPARE(content(at("a")), "other");

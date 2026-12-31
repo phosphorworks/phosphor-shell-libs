@@ -24,6 +24,9 @@ namespace PhosphorServiceFiles {
 /// an `errno` value.
 [[nodiscard]] std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id);
 
+/// The text of an open link. The error is an `errno` value.
+[[nodiscard]] std::expected<QByteArray, int> linkText(const Descriptor& link);
+
 /// The path of an open folder as the kernel knows it now, with each byte. The error is an
 /// `errno` value.
 [[nodiscard]] std::expected<QByteArray, int> presentPath(const Descriptor& folder);

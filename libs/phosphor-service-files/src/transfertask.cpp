@@ -26,6 +26,10 @@ TransferTask::TransferTask(quint64 id, TransferStop stop)
     m_progress.id = id;
 }
 
+void TransferTask::prepare()
+{
+}
+
 void TransferTask::answer(quint64 question, FileConflictAnswer answer, bool forAll)
 {
     Q_UNUSED(question)

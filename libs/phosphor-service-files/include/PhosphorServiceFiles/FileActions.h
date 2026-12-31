@@ -332,9 +332,21 @@ public:
     /// with a number. Each copy runs beside the other actions.
     Q_INVOKABLE quint64 copyHere(const QByteArrayList& paths);
     /// Copies entries of `folder` into another folder, in the same way.
-    /// `targetFolder` has the exact bytes of its absolute path. Only here, the
-    /// home folder is allowed as a target.
+    /// `targetFolder` has the exact bytes of its absolute path. The home
+    /// folder is allowed as a target here, and so is a link to it in `copyInto()`.
     Q_INVOKABLE quint64 copyTo(const QByteArrayList& fileNames, const QByteArray& targetFolder);
+    /// Copies entries of `folder` into a folder icon of `folder`, in the same way. `folderName` has the exact bytes of
+    /// the name of the icon, and `folderId` is its role `fileId`. The icon can be a link to a folder. Both values are
+    /// then those of the link.
+    ///
+    /// When the name has another entry at the start of the work, or when the id cannot be read, nothing changes, and
+    /// the error is `ChangedSince` with no `failures`. Else the folder stays open, and each file goes only into that
+    /// one, also when a link then gets another target. The README tells what comes after a change of the folder.
+    Q_INVOKABLE quint64 copyInto(const QByteArrayList& fileNames, const QByteArray& folderName,
+                                 const QString& folderId);
+    /// As `copyInto()`, for files and folders of any place. `paths` is as in `copyHere()`.
+    Q_INVOKABLE quint64 copyPathsInto(const QByteArrayList& paths, const QByteArray& folderName,
+                                      const QString& folderId);
     /// Copies entries of `folder` in their place, with the next free number. It
     /// asks nothing.
     Q_INVOKABLE quint64 duplicate(const QByteArrayList& fileNames);
@@ -354,6 +366,15 @@ public:
     /// another disk.
     Q_INVOKABLE quint64 moveTo(const QByteArrayList& fileNames, const QStringList& fileIds,
                                const QByteArray& targetFolder);
+    /// Moves entries of `folder` into a folder icon of `folder`. `fileIds` is as in `moveTo()`, and the icon as in
+    /// `copyInto()`.
+    Q_INVOKABLE quint64 moveInto(const QByteArrayList& fileNames, const QStringList& fileIds,
+                                 const QByteArray& folderName, const QString& folderId);
+    /// As `moveInto()`, for files and folders of any place. The call has a thread of its own, which looks at the paths
+    /// a moment later, also when the call waits for earlier actions. It then moves only the files that it found.
+    /// Another file at a path stays, with `ChangedSince`.
+    Q_INVOKABLE quint64 movePathsInto(const QByteArrayList& paths, const QByteArray& folderName,
+                                      const QString& folderId);
     /// Answers a `conflict()`. `question` is `FileConflict::question`, and each
     /// one takes one answer. A value that is no answer does nothing, and the
     /// question stays. With `forAll`, the answer counts for each later entry

@@ -252,8 +252,6 @@ enum class FilePasteError : quint8 {
     TooLarge,
     /// The files of this cut are pasted already, or the paste still runs.
     CutIsUsed,
-    /// The files of another program can go only into the folder of `actions`.
-    NotIntoFolder,
     /// There is no folder: `actions` is not set or has none, or the call gave none.
     NoFolder,
 };

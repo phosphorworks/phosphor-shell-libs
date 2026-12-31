@@ -93,6 +93,17 @@ std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id)
     }
 }
 
+std::expected<QByteArray, int> linkText(const Descriptor& link)
+{
+    QByteArray text(PATH_MAX, Qt::Uninitialized);
+    const ssize_t length = ::readlinkat(link.get(), "", text.data(), size_t(text.size()));
+    if (length < 0 || length == text.size()) {
+        return std::unexpected(length < 0 ? errno : ENAMETOOLONG);
+    }
+    text.truncate(length);
+    return text;
+}
+
 std::expected<QByteArray, int> presentPath(const Descriptor& folder)
 {
     const QByteArray link = "/proc/self/fd/" + QByteArray::number(folder.get());

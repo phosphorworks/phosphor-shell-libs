@@ -4,6 +4,7 @@
 #include "entrycopy.h"
 
 #include "actionfolder.h"
+#include "folderplace.h"
 #include "newfolder.h"
 #include "runningcopies.h"
 #include "sourceflush.h"
@@ -12,7 +13,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -45,18 +45,6 @@ Done makeFault(int error)
 bool isUnknownCall(int error)
 {
     return errorOf(error) == FileActionError::NotSupported;
-}
-
-/// The text of an open link.
-std::expected<QByteArray, int> textOf(const Descriptor& link)
-{
-    QByteArray text(PATH_MAX, Qt::Uninitialized);
-    const ssize_t length = ::readlinkat(link.get(), "", text.data(), size_t(text.size()));
-    if (length < 0) {
-        return std::unexpected(errno);
-    }
-    text.truncate(length);
-    return text;
 }
 
 /// True for the same type and the same size.
@@ -504,7 +492,7 @@ private:
 
     Done copyLink(const SourceWalk::Item& item, const QByteArray& name, bool isTop)
     {
-        const auto text = textOf(item.file);
+        const auto text = linkText(item.file);
         if (!text) {
             return fail(Kind::Source, text.error());
         }
@@ -515,7 +503,7 @@ private:
         // While it is open, each disk keeps its id.
         const Descriptor made(::openat(into(), name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
         const auto node = made.isValid() ? nodeOf(made.get()) : std::unexpected(errno);
-        if (node && (!S_ISLNK(node->mode) || textOf(made) != text)) {
+        if (node && (!S_ISLNK(node->mode) || linkText(made) != text)) {
             return std::unexpected(CopyFault{Kind::Replaced, 0, name});
         }
         if (Done kept = keep(node, isTop); !kept) {

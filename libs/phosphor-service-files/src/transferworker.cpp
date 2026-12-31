@@ -55,6 +55,7 @@ bool isSame(const Node& one, const Node& other)
 TransferWorker::TransferWorker(TransferRequest request, TransferStop stop)
     : TransferTask(request.id, std::move(stop))
     , m_request(std::move(request))
+    , m_ids(m_request.ids)
 {
     m_result.id = m_request.id;
     m_result.action = m_request.action;
@@ -65,21 +66,32 @@ bool TransferWorker::isMove() const
     return m_request.action == FileAction::Move;
 }
 
+void TransferWorker::prepare()
+{
+    if (!std::exchange(m_isPrepared, true)) {
+        addEntries();
+        if (m_request.findsIds) {
+            findIds();
+        }
+    }
+}
+
 void TransferWorker::run()
 {
     if (isEnding()) {
         return;
     }
+    prepare();
     if (const auto opened = openFolders(); !opened) {
         const ActionProblem& problem = opened.error();
         m_result.error = problem.error;
         m_result.reason = problem.reason;
+        m_result.nameError = problem.nameError;
         m_result.folderState = problem.folderState;
         Q_EMIT ended(m_result, {});
         return;
     }
     beginProgress();
-    addEntries();
     countAll();
     goOn();
 }
@@ -91,12 +103,21 @@ std::expected<void, ActionProblem> TransferWorker::openFolders()
     if (!own) {
         return std::unexpected(std::move(own.error()));
     }
-    m_targetPath = withoutSlashes(m_request.target.value_or(QFile::encodeName(m_request.folder)));
-    auto target = m_request.target ? openTargetFolder(m_targetPath) : std::move(own);
-    if (!target) {
-        return std::unexpected(std::move(target.error()));
+    if (m_request.icon) {
+        auto held = openFolderIn(*own, m_request.icon->name, m_request.icon->id);
+        if (!held) {
+            return std::unexpected(std::move(held.error()));
+        }
+        m_target = std::move(held->folder);
+        m_targetPath = std::move(held->path);
+    } else {
+        m_targetPath = withoutSlashes(m_request.target.value_or(QFile::encodeName(m_request.folder)));
+        auto target = m_request.target ? openTargetFolder(m_targetPath) : std::move(own);
+        if (!target) {
+            return std::unexpected(std::move(target.error()));
+        }
+        m_target = std::move(*target);
     }
-    m_target = std::move(*target);
     const auto node = nodeOf(m_target.get());
     if (!node) {
         return std::unexpected(systemProblem(m_target, node.error(), QStringLiteral("Cannot read the target folder")));
@@ -137,6 +158,24 @@ void TransferWorker::addEntries()
         }
         m_sources[source].entries.push_back(m_entries.size());
         m_entries.push_back(std::move(entry));
+    }
+}
+
+/// An entry that is not there now has no id, so it fails at its turn.
+void TransferWorker::findIds()
+{
+    m_ids.emplace();
+    for (const SourceFolder& source : m_sources) {
+        const auto folder = openHolder(source.folder);
+        for (const std::size_t i : source.entries) {
+            if (!folder || shouldStop()) {
+                break;
+            }
+            const Entry& entry = m_entries[i];
+            if (const auto node = entry.problem ? std::unexpected(0) : nodeAt(folder->get(), entry.name)) {
+                m_ids->insert(entry.given, node->id);
+            }
+        }
     }
 }
 
@@ -199,7 +238,7 @@ std::optional<ActionProblem> TransferWorker::problemOf(const Entry& entry, const
 
 std::optional<ActionProblem> TransferWorker::idProblem(const Entry& entry, const Node& now) const
 {
-    return checkId(m_request.ids, entry.name, now, QLatin1String("Cannot move ") + quotedName(entry.name));
+    return checkId(m_ids, entry.given, now, QLatin1String("Cannot move ") + quotedName(entry.name));
 }
 
 void TransferWorker::goOn()
@@ -405,7 +444,7 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
                             .incoming = found.incoming,
                             .target = target,
                             .isMove = isMove(),
-                            .isGivenFile = m_request.ids.has_value(),
+                            .isGivenFile = m_ids.has_value(),
                             .firstNumber = firstNumber,
                             .old = old};
     const CopyProgress progress = copyProgress();
@@ -628,7 +667,8 @@ void TransferWorker::end()
     tellProgress(true);
     UndoStep step;
     if (!m_done.empty()) {
-        step = {m_request.action, m_request.folder, Transfers{m_targetPath, std::move(m_done)}};
+        const auto id = m_request.icon ? std::optional(m_targetNode.id) : std::nullopt;
+        step = {m_request.action, m_request.folder, Transfers{m_targetPath, std::move(m_done), id}};
     }
     m_target = Descriptor();
     Q_EMIT ended(m_result, step);

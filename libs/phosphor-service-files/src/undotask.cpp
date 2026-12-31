@@ -31,6 +31,24 @@ UndoTask::UndoTask(quint64 id, FileAction action, Transfers transfers, TrashEnvi
     m_result.count = quint64(m_transfers.entries.size());
 }
 
+std::expected<Descriptor, ActionProblem> UndoTask::openOwnFolder() const
+{
+    auto folder = openTargetFolder(m_transfers.folder);
+    if (!folder || !m_transfers.folderId) {
+        return folder;
+    }
+    const QString what = QLatin1String("The undo changes nothing in ") + quotedName(m_transfers.folder);
+    const auto node = nodeOf(folder->get());
+    if (!node) {
+        return std::unexpected(systemProblem(*folder, node.error(), what));
+    }
+    if (node->id != *m_transfers.folderId) {
+        return std::unexpected(ActionProblem{.error = FileActionError::ChangedSince,
+                                             .reason = what + QLatin1String(", because it is another folder now")});
+    }
+    return folder;
+}
+
 void UndoTask::run()
 {
     if (isEnding()) {
@@ -44,7 +62,7 @@ void UndoTask::run()
         }
         m_entries.push_back(std::move(entry));
     }
-    auto folder = openTargetFolder(m_transfers.folder);
+    auto folder = openOwnFolder();
     if (!folder) {
         const ActionProblem& problem = folder.error();
         m_result.error = problem.error;
@@ -318,7 +336,7 @@ void UndoTask::undo(Entry& entry)
 
 UndoStep UndoTask::rest()
 {
-    Transfers left{m_transfers.folder, {}};
+    Transfers left{m_transfers.folder, {}, m_transfers.folderId};
     for (std::size_t i = m_entries.size(); i > m_countDone; --i) {
         left.entries.push_back(std::move(m_entries[i - 1].done));
     }

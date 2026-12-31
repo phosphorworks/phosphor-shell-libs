@@ -41,6 +41,8 @@ class TransferTask : public QObject
 public:
     TransferTask(quint64 id, TransferStop stop);
 
+    /// The part of the work that does not wait for the earlier actions. `run()` comes after it.
+    virtual void prepare();
     virtual void run() = 0;
     virtual void answer(quint64 question, FileConflictAnswer answer, bool forAll);
     /// Looks at the stop when the work waits for an answer.

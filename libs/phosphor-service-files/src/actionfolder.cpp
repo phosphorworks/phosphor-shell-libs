@@ -3,6 +3,7 @@
 
 #include "actionfolder.h"
 
+#include "folderplace.h"
 #include "folderscan.h"
 #include "nametext.h"
 #include "trashgate.h"
@@ -13,6 +14,9 @@
 #include <utility>
 
 #include <fcntl.h>
+#include <linux/magic.h>
+#include <sys/stat.h>
+#include <sys/vfs.h>
 
 namespace PhosphorServiceFiles {
 
@@ -59,31 +63,96 @@ std::expected<Descriptor, ActionProblem> openActionFolder(const QString& path, c
     return std::move(*folder);
 }
 
+namespace {
+
+ActionProblem targetProblem(const QByteArray& name, FolderState state, const QString& why)
+{
+    return {.error = FileActionError::FolderUnusable,
+            .reason = QLatin1String("The folder ") + quotedName(name) + QLatin1String(" ") + why,
+            .folderState = state};
+}
+
+ActionProblem openProblem(const QByteArray& name, int error)
+{
+    switch (error) {
+    case ENOENT:
+    case ELOOP:
+        return targetProblem(name, FolderState::Missing, QStringLiteral("is missing"));
+    case ENOTDIR:
+        return targetProblem(name, FolderState::NotAFolder, QStringLiteral("is not a folder"));
+    default:
+        return targetProblem(name, FolderState::Unreadable, QLatin1String("cannot be opened: ") + errorText(error));
+    }
+}
+
+/// A disk that is mounted only when somebody uses the folder.
+bool isAutomount(const Descriptor& folder)
+{
+    struct statfs info{};
+    return ::fstatfs(folder.get(), &info) == 0 && info.f_type == AUTOFS_SUPER_MAGIC;
+}
+
+} // namespace
+
 std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path)
 {
-    const auto problem = [&path](FolderState state, const QString& why) {
-        return std::unexpected(
-            ActionProblem{.error = FileActionError::FolderUnusable,
-                          .reason = QLatin1String("The folder ") + quotedName(path) + QLatin1String(" ") + why,
-                          .folderState = state});
-    };
     if (!path.startsWith('/') || path.contains('\0')) {
-        return problem(FolderState::Missing, QStringLiteral("has no absolute path"));
+        return std::unexpected(targetProblem(path, FolderState::Missing, QStringLiteral("has no absolute path")));
     }
     Descriptor folder(::openat(AT_FDCWD, path.constData(), O_PATH | O_DIRECTORY | O_CLOEXEC));
     if (!folder.isValid()) {
-        switch (errno) {
-        case ENOENT:
-        case ELOOP:
-            return problem(FolderState::Missing, QStringLiteral("is missing"));
-        case ENOTDIR:
-            return problem(FolderState::NotAFolder, QStringLiteral("is not a folder"));
-        default:
-            return problem(FolderState::Unreadable, QLatin1String("cannot be opened: ") + errorText(errno));
-        }
+        return std::unexpected(openProblem(path, errno));
     }
     TrashGate::check(folder);
     return folder;
+}
+
+std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, const QByteArray& name,
+                                                      const std::optional<NodeId>& id)
+{
+    if (auto valid = checkEntryName(name); !valid) {
+        return std::unexpected(std::move(valid.error()));
+    }
+    Descriptor entry(::openat(own.get(), name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    if (!entry.isValid()) {
+        return std::unexpected(openProblem(name, errno));
+    }
+    const auto node = nodeOf(entry.get());
+    if (!node) {
+        return std::unexpected(openProblem(name, node.error()));
+    }
+    if (node->id != id) {
+        const QString now = quotedName(name) + QLatin1String(" is another entry now");
+        const QString noId = QLatin1String("the id of ") + quotedName(name) + QLatin1String(" cannot be read");
+        return std::unexpected(ActionProblem{.error = FileActionError::ChangedSince,
+                                             .reason = QLatin1String("Nothing changed, because ") + (id ? now : noId)});
+    }
+    if (S_ISLNK(node->mode)) {
+        // From the open link and the open folder, so that both are the ones that the user saw.
+        const auto text = linkText(entry);
+        if (!text) {
+            return std::unexpected(openProblem(name, text.error()));
+        }
+        entry = Descriptor(::openat(own.get(), text->constData(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+        if (!entry.isValid()) {
+            return std::unexpected(openProblem(name, errno));
+        }
+    } else if (!S_ISDIR(node->mode)) {
+        return std::unexpected(openProblem(name, ENOTDIR));
+    } else if (isAutomount(entry)) {
+        // The first call mounted nothing, so the row had the id of this empty folder. The next one mounts the disk.
+        // Only root can take the mount away in between, and then the name has the folder below it.
+        entry = Descriptor(::openat(own.get(), name.constData(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        if (!entry.isValid()) {
+            return std::unexpected(openProblem(name, errno));
+        }
+    }
+    TrashGate::check(entry);
+    auto path = presentPath(entry);
+    if (!path) {
+        return std::unexpected(openProblem(name, path.error()));
+    }
+    return HeldFolder{std::move(entry), std::move(*path)};
 }
 
 } // namespace PhosphorServiceFiles

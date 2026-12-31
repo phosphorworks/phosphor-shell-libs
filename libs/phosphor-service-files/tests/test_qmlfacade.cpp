@@ -276,10 +276,10 @@ QtObject {
     property string ended
     function cut(name, id) { return clipboard.cut([name], [id]); }
     function state() {
-        return [clipboard.canPaste, clipboard.canPasteInto, clipboard.cutNames.length, clipboard.cutIds.length].join("|");
+        return [clipboard.canPaste, clipboard.cutNames.length, clipboard.cutIds.length].join("|");
     }
-    function paste(folder) {
-        const paste = clipboard.pasteInto(folder);
+    function paste(folder, id) {
+        const paste = clipboard.pasteInto(folder, id);
         return [paste.id > 0, paste.error === Files.NoError, clipboard.paste().error === Files.CutIsUsed].join("|");
     }
 }
@@ -547,7 +547,7 @@ private Q_SLOTS:
         root->property("actions").value<FileActions*>()->setFolder(desktop);
         QVariant value;
         QVERIFY(QMetaObject::invokeMethod(root.get(), "state", Q_RETURN_ARG(QVariant, value)));
-        QCOMPARE(value.toString(), QStringLiteral("false|false|0|0"));
+        QCOMPARE(value.toString(), QStringLiteral("false|0|0"));
         QVERIFY(QMetaObject::invokeMethod(root.get(), "cut", Q_RETURN_ARG(QVariant, value),
                                           Q_ARG(QVariant, QStringLiteral("cut")),
                                           Q_ARG(QVariant, FileIds::idAt(QFile::encodeName(file.fileName())))));
@@ -555,9 +555,10 @@ private Q_SLOTS:
         // The bytes went through JavaScript.
         QCOMPARE(root->property("formats").toInt(), 4);
         QVERIFY(QMetaObject::invokeMethod(root.get(), "state", Q_RETURN_ARG(QVariant, value)));
-        QCOMPARE(value.toString(), QStringLiteral("true|true|1|1"));
+        QCOMPARE(value.toString(), QStringLiteral("true|1|1"));
         QVERIFY(QMetaObject::invokeMethod(root.get(), "paste", Q_RETURN_ARG(QVariant, value),
-                                          Q_ARG(QVariant, QString(desktop + QLatin1String("/folder")))));
+                                          Q_ARG(QVariant, QStringLiteral("folder")),
+                                          Q_ARG(QVariant, FileIds::idAt(QFile::encodeName(desktop) + "/folder"))));
         QCOMPARE(value.toString(), QStringLiteral("true|true|true"));
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|1"), 30000);
         QVERIFY(QFile::exists(desktop + QLatin1String("/folder/cut")) && !file.exists());

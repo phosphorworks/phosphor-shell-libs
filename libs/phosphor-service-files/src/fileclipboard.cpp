@@ -183,11 +183,6 @@ bool FileClipboard::canPaste() const
     return d->problem() == FilePasteError::NoError;
 }
 
-bool FileClipboard::canPasteInto() const
-{
-    return canPaste() && d->isOwn;
-}
-
 QByteArrayList FileClipboard::cutNames() const
 {
     return d->showsCut() ? d->taken->names : QByteArrayList();
@@ -300,44 +295,45 @@ void FileClipboard::offerAgain()
 
 FilePaste FileClipboard::paste()
 {
-    return start({});
-}
-
-FilePaste FileClipboard::pasteInto(const QByteArray& folder)
-{
-    if (folder.isEmpty()) {
-        return {0, FilePasteError::NoFolder};
-    }
-    QByteArray path = folder;
-    while (path.size() > 1 && path.endsWith('/')) {
-        path.chop(1);
-    }
-    return start(path == d->folder() ? QByteArray() : path);
-}
-
-/// `folder` is empty for the folder of the actions.
-FilePaste FileClipboard::start(const QByteArray& folder)
-{
     if (const FilePasteError problem = d->problem(); problem != FilePasteError::NoError) {
         return {0, problem};
     }
-    if (!folder.isEmpty() && !d->isOwn) {
-        return {0, FilePasteError::NotIntoFolder};
-    }
-    FileActions& actions = *d->actions;
     const QByteArrayList paths = d->files->paths;
     if (!d->files->isCut) {
-        return {folder.isEmpty() ? actions.copyHere(paths) : actions.copyTo(d->taken->names, folder)};
+        return {d->actions->copyHere(paths)};
     }
-    if (d->isOwn && folder.isEmpty()) {
+    if (d->isOwn) {
         // The files are in the folder already, so the cut is only over.
         d->taken.reset();
         offer(true);
         Q_EMIT changed();
         return {};
     }
-    const QByteArrayList entries = d->isOwn ? d->taken->names : paths;
-    const quint64 id = d->isOwn ? actions.moveTo(entries, d->taken->ids, folder) : actions.moveHere(entries);
+    return used(d->actions->moveHere(paths), paths);
+}
+
+FilePaste FileClipboard::pasteInto(const QByteArray& folderName, const QString& folderId)
+{
+    if (folderName.isEmpty()) {
+        return {0, FilePasteError::NoFolder};
+    }
+    if (const FilePasteError problem = d->problem(); problem != FilePasteError::NoError) {
+        return {0, problem};
+    }
+    FileActions& actions = *d->actions;
+    const QByteArrayList entries = d->isOwn ? d->taken->names : d->files->paths;
+    if (!d->files->isCut) {
+        return {d->isOwn ? actions.copyInto(entries, folderName, folderId)
+                         : actions.copyPathsInto(entries, folderName, folderId)};
+    }
+    return used(d->isOwn ? actions.moveInto(entries, d->taken->ids, folderName, folderId)
+                         : actions.movePathsInto(entries, folderName, folderId),
+                entries);
+}
+
+/// The present cut is used by this move.
+FilePaste FileClipboard::used(quint64 id, const QByteArrayList& entries)
+{
     if (d->isOwn) {
         d->taken->paste = Paste{id, entries};
     } else {
