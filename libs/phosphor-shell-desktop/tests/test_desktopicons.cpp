@@ -168,12 +168,12 @@ private Q_SLOTS:
         scene.key(Qt::Key_Return);
         QCOMPARE(scene.value(u"opened"_s).toList(), QVariantList{"Trash"_ba});
 
-        // A drag that starts on an icon is no frame.
+        // A drag that starts on an icon takes this icon, and it is no frame.
         scene.press(kEmpty);
         scene.drag(IconScene::centerOf(scene.icon("Projects")), {300, 300});
         QVERIFY(!frame->isVisible());
         scene.release({300, 300});
-        QCOMPARE(scene.selected(), QByteArrayList());
+        QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
     }
 
     // Tab shows the ring. The pointer, and a window that comes back, do not.

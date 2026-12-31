@@ -72,6 +72,13 @@ DesktopIcons {
     onCutRequested: (names, fileIds) => root.cut(names, fileIds)
     onCopyRequested: names => root.copy(names)
     onPasteRequested: root.paste()
+    acceptsFiles: true
+    sameDiskFolders: root.sameDiskFolders
+    onCopyHereRequested: (names, column, row) => root.copyTo(names, "DP-1", column, row)
+    onCopyIntoRequested: (names, folder, folderId) => root.copyInto(names, folder, folderId)
+    onMoveIntoRequested: (names, fileIds, folder, folderId) => root.moveInto(names, fileIds, folder, folderId)
+    onTrashRequested: (names, fileIds) => root.trash(names, fileIds)
+    onRemoveRequested: (names, fileIds) => root.trash(names, fileIds)
     onMenuRequested: (position, onIcons) => onIcons ? iconMenu.openFor(selection, position) : menu.open(position)
 
     DesktopMenu {
@@ -87,7 +94,12 @@ DesktopIcons {
         canPaste: root.clipboardHasFiles
         hasArchiver: root.hasArchiver
         onRenameRequested: view.renameSelected()
-        onTrashRequested: root.trash(selection.names)
+        // Empty text for a source with no role `fileId`.
+        function trashSelected() {
+            root.trash(selection.names, selection.valuesOf(selection.names, "fileId").map(id => id ?? ""))
+        }
+        onTrashRequested: trashSelected()
+        onRemoveRequested: trashSelected()
     }
 }
 ```
@@ -131,6 +143,28 @@ The model of the files has these roles for the view:
 - **The cut files** have their look while the app gives them in `cutNames` and `cutIds`. The two lists have the same
   order. An icon needs both the name and the id, so another file with the name does not look cut. A renamed file does
   not look cut while the lists have its old name. In phosphor-service-files, `FileClipboard` has these lists.
+- **A drag of the icons** changes their places, also to another monitor. The view does this itself with
+  `places.move()`, except while the places are locked. Above an icon that takes no files, the nearest free cell counts.
+  When another monitor has too few free cells, the icons with no cell there stay where they are. With
+  `arrangeAutomatically`, an icon changes its place only when it goes to another monitor.
+- **A drag onto a folder or the trash** needs `acceptsFiles`. Then a frame shows the target, and a text at the pointer
+  tells what a release does. The view asks the app and starts no file action itself:
+
+  | Target | Signal |
+  | --- | --- |
+  | A folder in `sameDiskFolders` | `moveIntoRequested()` |
+  | Another folder | `copyIntoRequested()`, and with Shift `moveIntoRequested()` |
+  | A folder, with Ctrl | `copyIntoRequested()` |
+  | A free place, with Ctrl | `copyHereRequested()`. The app gives the place of a copy to `places.expect()`. |
+  | The trash | `trashRequested()`, or `removeRequested()` for links to apps only, as in the menu |
+
+  The desktop refuses a drag that it cannot do for all its icons, with no text and no frame. The trash and the link of an
+  app have no copy, and they do not go into a folder. Ctrl never moves a file, so it has no effect above the trash.
+- **The drop does what the last text said, or nothing.** When a file or the target goes away during the drag, or another
+  file has its name, the text goes. The next move of the pointer shows what is possible then. The app still compares the
+  ids before it moves a file, because a file can change after the drop.
+- **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. Other programs take nothing from the
+  desktop, and the desktop takes nothing from them.
 - **A rename** starts with F2, `startRename()` or `renameSelected()`. The app gets `renameRequested()`, renames the
   file, and calls `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. When
   the source has the role `fileId`, `places.rename()` needs the id of the file too. With the text of an error, the field
