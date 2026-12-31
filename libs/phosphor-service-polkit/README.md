@@ -112,7 +112,8 @@ The tests need no `polkitd`.
   subclasses is in the `.cpp`. polkit-qt6 is a private link, so consumers do not include or link it.
 - **Registration is explicit.** `registerAgent()` makes the object the agent of the session. The constructor has no
   side effects. Only one agent serves a session. When another desktop agent already holds it, `registrationFailed()`
-  comes and the object stays inert (`registered() == false`).
+  comes and the object stays inert (`registered() == false`). The program can try again later. After a timeout, the
+  library takes the registration back, because `polkitd` can still accept it later.
 - **`polkitd` cannot stop the program.** The calls of libpolkit-agent wait for the answer of `polkitd`. They run in a
   thread of their own, with each callback of the listener. `registerAgent()` returns at once. The end of the agent
   waits for `polkitd` for 1 s at most.

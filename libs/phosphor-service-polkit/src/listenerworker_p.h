@@ -77,11 +77,14 @@ private:
 
     ListenerWorker();
 
+    [[nodiscard]] bool tryRegistration(const QString& sessionId, const QString& objectPath);
     void begin(ListenerRequest request, std::unique_ptr<PolkitQt1::Agent::AsyncResult> result);
     void finishAll();
     void stop();
 
     std::unique_ptr<PolkitListener> m_listener;
+    /// The object path of the registered listener. Only the thread of the workers uses it.
+    QString m_objectPath;
     std::unordered_map<uint64_t, std::unique_ptr<PolkitQt1::Agent::AsyncResult>> m_open;
     uint64_t m_lastId = 0;
 };

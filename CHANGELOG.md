@@ -786,6 +786,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   copied. After the next copy, the history waits 5 s, cancels that read, and goes on with the newest copy.
 - phosphor-service-polkit: a `polkitd` that does not answer no longer stops the program. Before, the registration of
   the agent held the start for up to 50 s, and a restart of `polkitd` and the end of the agent could wait too.
+- phosphor-service-polkit: a registration that timed out no longer blocks each later one. `polkitd` could accept it late,
+  for an agent that was not there any more.
 - phosphor-shell-bar: the first Tab in an open panel of the bar goes to the first control of the panel. Before, it went
   to the first control of the bar when the panel itself had the focus, as in the quick settings, the notifications, the
   calendar and the media panel. The focus at the opening does not change, so a screen reader still says the name of the
