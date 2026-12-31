@@ -774,6 +774,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the first Tab in an open panel of the bar goes to the first control of the panel. Before, it went
+  to the first control of the bar when the panel itself had the focus, as in the quick settings, the notifications, the
+  calendar and the media panel. The focus at the opening does not change, so a screen reader still says the name of the
+  panel, and no control has a focus ring before the first Tab.
 - phosphor-shell-notifications: the notification center no longer takes the keyboard focus from a card when a different
   notification comes or goes, or at the Up and Down keys. When the card with the focus goes away, the card that now
   shows its message gets the focus on the same button, then the next card, then the last one. When that card does not
