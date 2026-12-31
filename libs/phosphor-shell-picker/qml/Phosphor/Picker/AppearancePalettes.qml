@@ -6,6 +6,7 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Templates as T
 import Phosphor.Theme
 import Phosphor.Design as Design
+import Phosphor.Widgets as Widgets
 
 Column {
     id: root
@@ -40,12 +41,6 @@ Column {
 
     function keyOf(entry: var): string {
         return entry.id || "saved:" + entry.name;
-    }
-    function focusTile(key: string, reason: int): void {
-        for (let i = 0; i < tiles.count; ++i) {
-            if (keyOf(entries[i]) === key && !tiles.itemAt(i).activeFocus)
-                tiles.itemAt(i).forceActiveFocus(reason);
-        }
     }
     // Shows where a palette of the user goes.
     function showFolder(): void {
@@ -96,13 +91,16 @@ Column {
         visible: root.entries.length > 0
         columns: width < 480 ? 2 : 3
         spacing: Design.Metrics.gap
-        Repeater {
+        Widgets.KeyedRepeater {
             id: tiles
-            model: root.entries
+            entries: root.entries
+            keyOf: entry => root.keyOf(entry)
+            fallback: search
             T.AbstractButton {
                 id: tile
                 Keys.forwardTo: Design.HeldKeys
-                required property var modelData
+                required property string key
+                readonly property var modelData: tiles.entryOf(key)
                 readonly property bool chosen: root.keyOf(modelData) === root.current
                 objectName: "palette-" + root.keyOf(modelData)
                 width: (grid.width - (grid.columns - 1) * grid.spacing) / grid.columns
@@ -111,8 +109,6 @@ Column {
                 Accessible.description: tile.chosen ? qsTr("Active") : state.text
                 Accessible.selected: chosen
                 onClicked: {
-                    // The list can lose the palette that was in use, which makes the tiles again.
-                    Qt.callLater(root.focusTile, root.keyOf(modelData), visualFocus ? Qt.TabFocusReason : Qt.MouseFocusReason);
                     if (modelData.id)
                         AppearanceStore.choosePalette(modelData.id);
                     else

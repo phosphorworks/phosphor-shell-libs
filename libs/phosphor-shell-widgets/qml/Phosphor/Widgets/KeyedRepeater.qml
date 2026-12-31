@@ -7,7 +7,8 @@ import "ListRows.js" as ListRows
 // the keyboard loses its place. Here each entry has a key, and the row of a key stays with its open parts and its focus
 // when the entry changes, moves or gets a neighbor. A delegate has `required property string key`, and reads its entry
 // with entryOf(key). When the row with the focus goes away, the row at its place gets the focus. A row that takes no focus
-// itself has a property `control`, the item in it for the focus.
+// itself has a property `control`, the item in it for the focus. When its type uses that name for something else, the
+// property is `focusItem`.
 Repeater {
     id: root
 
@@ -25,13 +26,29 @@ Repeater {
 
     // A map and not an object: a key can come from foreign data, such as the name of a network.
     property var _entries: new Map()
-    // The entries of the rows. `_entries` also has the ones that went away last, because their rows can still read them.
+    // The entries of the rows. `_entries` also has the ones that went away, because their rows can still read them until
+    // the event loop deletes them.
     property var _shown: new Map()
+    // The change is in the map and not of the property, so no row reads its entry again.
+    property Timer _forget: Timer {
+        interval: 0
+        onTriggered: {
+            for (const key of Array.from(root._entries.keys())) {
+                if (!root._shown.has(key))
+                    root._entries.delete(key);
+            }
+        }
+    }
     property var _subject: null
     property bool _syncing: false
     property bool _changed: false
     // The row that had the focus and went away in this change.
     property var _lost: null
+    // The item that has the focus of the window. It is null while the window is not active.
+    readonly property Item _active: root.Window.window?.activeFocusItem ?? null
+    // The last item in a row that had it, then its parents up to the row that had it with the item. While each scope
+    // and the item have `focus`, the item gets the keyboard again when the window is active or a dialog closes.
+    property var _kept: []
     // The keys of the rows before this change.
     property var _before: []
 
@@ -60,7 +77,7 @@ Repeater {
                 next.set(key, entry);
             }
             const keys = Array.from(next.keys());
-            root._entries = new Map([...root._shown, ...next]);
+            root._entries = new Map([...root._entries, ...next]);
             root._before = Array.from({
                 length: rows.count
             }, (_, i) => rows.get(i).key);
@@ -72,6 +89,7 @@ Repeater {
             root._shown = next;
         }
         root._syncing = false;
+        root._forget.restart();
         root._passFocus();
     }
 
@@ -96,7 +114,7 @@ Repeater {
     function _passFocus(): void {
         const lost = root._lost;
         root._lost = null;
-        if (!lost || lost.stays || !root.activeFocus)
+        if (!lost || lost.stays || (lost.isActive && !root.activeFocus))
             return;
         // The first row after it that is still there, or else the one that has its place now.
         const items = Array.from({
@@ -106,8 +124,25 @@ Repeater {
         const next = (root.visible ? root.successorOf(lost.entry) ?? after ?? items[Math.min(lost.index, items.length - 1)] : null) ?? root.fallback;
         // An item that is not enabled loses the focus, and a hidden one must take no keys. The button of a row, because a
         // form that closed can leave the scope of the row with no focus item.
-        if (next?.enabled && next.visible)
-            (next.control ?? next).forceActiveFocus(Qt.OtherFocusReason);
+        if (!next?.enabled || !next.visible)
+            return;
+        const target = next.focusItem ?? next.control ?? next;
+        if (lost.isActive) {
+            target.forceActiveFocus(lost.reason);
+        } else {
+            // The keyboard is at a different place, and stays there.
+            target.focus = true;
+            if (next instanceof FocusScope)
+                next.focus = true;
+            root._kept = target === next ? [next] : [target, next];
+        }
+    }
+
+    // The item of the row that gets the keyboard again, but does not have it now.
+    function _keptIn(row: Item): Item {
+        // A row that is no scope has no focus of its own. The control of a scope keeps `focus` when the user leaves the scope.
+        const isKept = root._kept[root._kept.length - 1] === row && root._kept.every((item, place) => item.focus || (place > 0 && item === row && !(row instanceof FocusScope)));
+        return isKept ? root._kept[0] : null;
     }
 
     function _focusedIn(row: Item): Item {
@@ -125,8 +160,23 @@ Repeater {
     // Without this, Tab goes to the start of the window from here.
     activeFocusOnTab: activeFocus
     onEntriesChanged: root._sync()
+    on_ActiveChanged: {
+        const chain = [];
+        for (let item = root._active; item; item = item.parent) {
+            if (item.parent === root.parent) {
+                if (Array.from({
+                    length: root.count
+                }, (_, i) => root.itemAt(i)).includes(item))
+                    root._kept = chain.concat([item]);
+                return;
+            }
+            if (item.activeFocus)
+                chain.push(item);
+        }
+    }
     onItemRemoved: (_, item) => {
-        const focused = root._focusedIn(item);
+        const active = root._focusedIn(item);
+        const focused = active ?? root._keptIn(item);
         if (!focused)
             return;
         const place = root._before.indexOf(item.key);
@@ -135,8 +185,16 @@ Repeater {
             after: root._before.slice(place + 1),
             entry: root.entryOf(item.key),
             // The user writes, and a row must take no key of the text.
-            stays: focused instanceof TextInput
+            stays: focused instanceof TextInput,
+            isActive: active !== null,
+            // A user of the keyboard also sees where the focus is now.
+            reason: focused.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason
         };
-        root._hold(item);
+        if (active) {
+            root._hold(item);
+        } else {
+            root.y = item.y;
+            root.focus = true;
+        }
     }
 }

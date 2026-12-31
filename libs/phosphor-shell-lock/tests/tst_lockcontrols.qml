@@ -474,6 +474,25 @@ TestCase {
         compare(session.sleeps, 0);
         verify(!power.open);
     }
+    // An answer of the system can come while the user has the keyboard in the menu.
+    function test_aNewAnswerLeavesTheFocusInTheMenu() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const power = createTemporaryObject(powerComponent, testCase, {
+            session: session
+        });
+        mouseClick(findChild(power, "lockPowerButton"));
+        const row = id => findChild(power, "lockAction-" + id).children[0];
+        row("hibernate").forceActiveFocus(Qt.TabFocusReason);
+        session.canSuspend = 2;
+        verify(row("hibernate").activeFocus);
+        session.canHibernate = 2;
+        verify(row("reboot").activeFocus, "the next action");
+        verify(row("reboot").visualFocus, "with its ring");
+        session.canPowerOff = 2;
+        verify(row("reboot").activeFocus);
+        session.canReboot = 2;
+        verify(findChild(power, "lockPowerButton").activeFocus, "no action is left");
+    }
     function test_lockedMenuOmitsActionsNeedingExternalAuthorization() {
         const session = createTemporaryObject(sessionComponent, testCase, {
             canSuspend: 4,

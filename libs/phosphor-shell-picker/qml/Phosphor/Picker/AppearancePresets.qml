@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Phosphor.Theme
 import Phosphor.Design as Design
+import Phosphor.Widgets as Widgets
 
 Grid {
     id: root
@@ -35,11 +36,14 @@ Grid {
         return Object.keys(look).every(key => JSON.stringify(look[key]) === JSON.stringify(Appearance.settings[key]));
     }
 
-    Repeater {
-        model: AppearanceLibrary.presets
+    Widgets.KeyedRepeater {
+        id: cards
+        entries: AppearanceLibrary.presets
         Rectangle {
             id: card
-            required property var modelData
+            required property string key
+            readonly property var modelData: cards.entryOf(key)
+            readonly property Item control: applyButton.enabled ? applyButton : exportButton
             readonly property var look: root._applied(modelData.settings)
             readonly property bool chosen: modelData.builtIn ? AppearanceStore.currentPreset === modelData.id : root._inUse(look)
             readonly property var colors: {
@@ -47,6 +51,16 @@ Grid {
                 Appearance.settings;
                 return AppearanceStore.paletteFor(look);
             }
+            // A button that is not enabled cannot keep the focus, so the next button has it first.
+            function followChosen(): void {
+                if (chosen && applyButton.activeFocus)
+                    exportButton.forceActiveFocus(applyButton.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
+                else if (chosen && applyButton.focus)
+                    exportButton.focus = true;
+                applyButton.enabled = !chosen;
+            }
+            onChosenChanged: followChosen()
+            Component.onCompleted: followChosen()
             objectName: "preset-" + modelData.id
             width: (root.width - (root.columns - 1) * root.spacing) / root.columns
             height: body.implicitHeight + 2 * Design.Metrics.padCard
@@ -124,25 +138,22 @@ Grid {
                     spacing: Design.Metrics.space8
                     // The edge of the card shows the preset that applies.
                     Design.PushButton {
+                        id: applyButton
                         objectName: "apply-" + card.modelData.id
-                        enabled: !card.chosen
                         text: qsTr("Apply")
                         Accessible.name: card.chosen ? qsTr("%1 is active").arg(card.modelData.name) : qsTr("Apply %1").arg(card.modelData.name)
-                        onClicked: {
-                            root.apply(card.modelData);
-                            // A button that is not enabled cannot keep the focus.
-                            if (card.chosen)
-                                exportButton.forceActiveFocus(Qt.OtherFocusReason);
-                        }
+                        onClicked: root.apply(card.modelData)
                     }
                     Design.PushButton {
                         id: exportButton
+                        objectName: "export-" + card.modelData.id
                         flat: true
                         text: qsTr("Export")
                         Accessible.name: qsTr("Export %1").arg(card.modelData.name)
                         onClicked: root.exportRequested(card.modelData.id)
                     }
                     Design.PushButton {
+                        objectName: "delete-" + card.modelData.id
                         visible: !card.modelData.builtIn
                         flat: true
                         text: qsTr("Delete")

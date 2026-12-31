@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design as Design
+import Phosphor.Widgets as Widgets
 
 // The screens in their positions, each with its picture. The user selects the screen that gets the
 // next picture. The link gives each screen the same picture.
@@ -48,13 +49,16 @@ Row {
             radius: Design.Metrics.radiusControl
             color: Design.Theme.selected
         }
-        Repeater {
-            model: root.screens
+        Widgets.KeyedRepeater {
+            id: targets
+            entries: root.screens
+            keyOf: screen => screen.value
             T.AbstractButton {
                 id: target
                 Keys.forwardTo: Design.HeldKeys
-                required property var modelData
+                required property string key
                 required property int index
+                readonly property var modelData: targets.entryOf(key)
                 readonly property bool isCurrent: !root.linked && root.current === modelData.value
                 objectName: "screen-" + modelData.value
                 x: Math.round((modelData.x - root._bounds.x) * root._scale) + index * 2 * Design.Metrics.space4

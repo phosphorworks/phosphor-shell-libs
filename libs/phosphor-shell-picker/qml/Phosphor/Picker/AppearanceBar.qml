@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Phosphor.Theme
 import Phosphor.Design as Design
+import Phosphor.Widgets as Widgets
 
 // The bar. The picture at the top is the bar itself, which the host draws. The user selects a part,
 // and the list below has the widgets of that part in their order.
@@ -81,19 +82,16 @@ Column {
         // The page opens on this part the next time.
         controller.chosenWidget = widgetsOf(part)[0] || "";
     }
-    function removeWidget(id: string, index: int): void {
+    function removeWidget(id: string, ring: bool): void {
         AppearanceStore.moveWidget(id, "", -1);
-        // The row that had the focus is gone.
+        // With no row left, the button that brings a widget back has the focus.
         Qt.callLater(() => {
-            const row = removeRows.itemAt(Math.min(index, removeRows.count - 1));
-            if (row)
-                row.focusRemove();
-            else
-                focusHeader();
+            if (removeRows.count === 0)
+                focusHeader(ring ? Qt.TabFocusReason : Qt.OtherFocusReason);
         });
     }
-    function focusHeader(): void {
-        (addButton.enabled ? addButton : partChoice).forceActiveFocus(Qt.OtherFocusReason);
+    function focusHeader(reason: int): void {
+        (addButton.enabled ? addButton : partChoice).forceActiveFocus(reason);
     }
     function _partOf(id: string): string {
         return parts.find(part => widgetsOf(part).includes(id)) || "";
@@ -186,17 +184,18 @@ Column {
             Column {
                 id: remove
                 anchors.right: parent.right
-                Repeater {
+                Widgets.KeyedRepeater {
                     id: removeRows
-                    model: root.widgetsOf(root.part)
+                    entries: root.widgetsOf(root.part)
+                    keyOf: id => id
+                    subjectOf: () => root.part
+                    fallback: partChoice
                     Row {
                         id: removeCell
-                        required property string modelData
-                        required property int index
+                        required property string key
+                        readonly property string modelData: removeRows.entryOf(key)
+                        readonly property Item control: removeButton
                         height: Design.Metrics.listRowHeight
-                        function focusRemove(): void {
-                            removeButton.forceActiveFocus(Qt.OtherFocusReason);
-                        }
                         Design.IconButton {
                             id: moveButton
                             objectName: "move-" + removeCell.modelData
@@ -215,7 +214,7 @@ Column {
                             anchors.verticalCenter: parent.verticalCenter
                             iconName: "close"
                             text: qsTr("Remove %1 from the bar").arg(root.nameOf(removeCell.modelData))
-                            onClicked: root.removeWidget(removeCell.modelData, removeCell.index)
+                            onClicked: root.removeWidget(removeCell.modelData, removeButton.visualFocus)
                         }
                     }
                 }
@@ -236,9 +235,11 @@ Column {
                 property string widget: ""
                 // The button that opened the menu, while it is still there.
                 property Item opener: null
+                property int reason: Qt.OtherFocusReason
                 accessibleName: widget ? qsTr("Move %1 to another part").arg(root.nameOf(widget)) : qsTr("Add a widget")
                 function openAt(source: Item, x: real, y: real, id: string, entries: var): void {
                     opener = source;
+                    reason = source.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason;
                     widget = id;
                     open(x, y, entries);
                     currentIndex = 0;
@@ -256,9 +257,9 @@ Column {
                 // The change of the row comes after this signal.
                 onClosed: Qt.callLater(() => {
                     if (opener && opener.enabled)
-                        opener.forceActiveFocus(Qt.OtherFocusReason);
+                        opener.forceActiveFocus(reason);
                     else
-                        root.focusHeader();
+                        root.focusHeader(reason);
                 })
             }
         }
@@ -307,15 +308,14 @@ Column {
         objectName: "trayCard"
         visible: root.trayApps.length > 0 && root.widgetsOf(root.part).includes("tray")
         text: qsTr("Tray")
-        Repeater {
-            // The number, so that a new title of an app does not make the switches again and drop the focus.
-            model: root.trayApps.length
+        Widgets.KeyedRepeater {
+            id: trayRows
+            entries: root.trayApps
+            keyOf: app => app.key
+            fallback: partChoice
             LookToggle {
-                required property int index
-                readonly property var modelData: root.trayApps[index] || ({
-                        key: "",
-                        text: ""
-                    })
+                required property string key
+                readonly property var modelData: trayRows.entryOf(key)
                 objectName: "tray-" + modelData.key
                 text: modelData.text
                 checked: Appearance.settings.trayVisibility[modelData.key] !== "hidden"

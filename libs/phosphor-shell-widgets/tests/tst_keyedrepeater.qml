@@ -43,6 +43,58 @@ TestCase {
             }
         }
     }
+    // Rows that are a scope of their own, and one beside the list with a field.
+    component ScopeRow: FocusScope {
+        property alias control: button
+        property alias field: field
+
+        width: 100
+        height: 20
+
+        T.Button {
+            id: button
+
+            width: 50
+            height: 20
+            focus: true
+        }
+        TextInput {
+            id: field
+
+            x: 50
+            width: 50
+            height: 20
+        }
+    }
+    Component {
+        id: scopesComponent
+
+        FocusScope {
+            property alias rows: rows
+            property alias other: other
+
+            Column {
+                KeyedRepeater {
+                    id: rows
+
+                    fallback: other
+
+                    ScopeRow {
+                        required property string key
+                    }
+                }
+                ScopeRow {
+                    id: other
+                }
+            }
+        }
+    }
+    Window {
+        id: otherWindow
+
+        width: 50
+        height: 50
+    }
     // Rows that take no focus themselves.
     Component {
         id: fieldsComponent
@@ -204,6 +256,86 @@ TestCase {
         rows.itemAt(data.lost).forceActiveFocus();
         rows.entries = entries(data.left);
         verify(rows.itemAt(data.left.indexOf(data.next)).activeFocus);
+    }
+
+    // A user of the keyboard sees where the focus went. A user of the mouse sees no ring, as before.
+    function test_theNextRowShowsTheRingOfTheLostOne_data() {
+        return [
+            {
+                tag: "keyboard",
+                reason: Qt.TabFocusReason,
+                ring: true
+            },
+            {
+                tag: "mouse",
+                reason: Qt.MouseFocusReason,
+                ring: false
+            }
+        ];
+    }
+    function test_theNextRowShowsTheRingOfTheLostOne(data) {
+        const rows = list(["a", "b", "c", "d"]).rows;
+        rows.itemAt(1).forceActiveFocus(data.reason);
+        compare(rows.itemAt(1).visualFocus, data.ring);
+        rows.entries = entries(["a", "c", "d"]);
+        compare(rows.itemAt(1).key, "c");
+        verify(rows.itemAt(1).activeFocus);
+        compare(rows.itemAt(1).visualFocus, data.ring);
+        // Also when this row goes away next.
+        rows.entries = entries(["a", "d"]);
+        compare(rows.itemAt(1).visualFocus, data.ring);
+    }
+
+    // Changes `rows` while the user is in a different window, and comes back.
+    function changeInactive(rows: var, keys: var): void {
+        const own = tests.Window.window;
+        otherWindow.show();
+        otherWindow.requestActivate();
+        tryVerify(() => otherWindow.active && !own.activeFocusItem);
+        rows.entries = entries(keys);
+        otherWindow.close();
+        own.requestActivate();
+        tryVerify(() => own.active && own.activeFocusItem);
+    }
+
+    function test_aChangeInAnInactiveWindow() {
+        const plain = list(["a", "b", "c"]).rows;
+        plain.itemAt(1).forceActiveFocus(Qt.TabFocusReason);
+        changeInactive(plain, ["a", "c"]);
+        verify(plain.itemAt(1).activeFocus);
+        // Two times in a row, and with no row left. Tab goes on from the place of the list.
+        changeInactive(plain, ["a"]);
+        verify(plain.itemAt(0).activeFocus);
+        changeInactive(plain, []);
+        verify(plain.activeFocus);
+        const scopes = createTemporaryObject(scopesComponent, tests).rows;
+        scopes.entries = entries(["a", "b", "c"]);
+        scopes.itemAt(1).control.forceActiveFocus(Qt.TabFocusReason);
+        changeInactive(scopes, ["a", "c"]);
+        verify(scopes.itemAt(1).control.activeFocus);
+        changeInactive(scopes, ["a"]);
+        verify(scopes.itemAt(0).control.activeFocus);
+    }
+
+    // The control of a scope keeps its `focus` when the user leaves the scope.
+    function test_aRowThatTheUserLeftTakesNoFocus() {
+        const item = createTemporaryObject(scopesComponent, tests);
+        item.rows.entries = entries(["a"]);
+        item.rows.itemAt(0).control.forceActiveFocus(Qt.TabFocusReason);
+        item.other.field.forceActiveFocus(Qt.TabFocusReason);
+        item.rows.entries = [];
+        verify(item.other.field.activeFocus);
+    }
+
+    // The event loop deletes a row later, and the row can read its entry until then.
+    function test_twoChangesInOneTurnLeaveTheEntryOfALostRow() {
+        const rows = list(["a", "b", "c"]).rows;
+        rows.entries = entries(["b", "c"]);
+        rows.entries = entries(["c"]);
+        verify(rows.entryOf("a"));
+        verify(rows.entryOf("b"));
+        tryVerify(() => !rows.entryOf("a") && !rows.entryOf("b"));
+        verify(rows.entryOf("c"));
     }
 
     function test_noRowIsLeft() {
