@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QImage>
+#include <QMetaType>
 #include <QMimeData>
 #include <QObject>
 #include <QSizeF>
@@ -42,6 +43,12 @@ public:
     /// through the desktop portal, and a Qt program then takes them from there. The portal loses a name that is not
     /// UTF-8, it gives the target of a link in place of the link, and without its service the program gets nothing.
     [[nodiscard]] bool hasFormat(const QString& format) const override;
+
+protected:
+    /// A program can ask for the newer format of the desktop portal also when nothing offers it. With an empty answer,
+    /// Qt gives the files and folders of the list to the portal itself, with the right to write. So the answer is a
+    /// text that is no key.
+    [[nodiscard]] QVariant retrieveData(const QString& format, QMetaType type) const override;
 
 private:
     std::vector<DraggedIcon> m_icons;

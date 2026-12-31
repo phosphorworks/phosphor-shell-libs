@@ -1515,6 +1515,7 @@ private Q_SLOTS:
         QCOMPARE(watch.list, list);
         QCOMPARE(watch.formats, (QStringList{u"application/x-desktop-icons"_s, u"text/uri-list"_s}));
         QVERIFY(!watch.offersPortal);
+        QCOMPARE(watch.portalAnswer, "none"_ba);
         QCOMPARE(watch.actions, DragScene::kActions);
         QCOMPARE(watch.names, names);
         // The app gave the list one time, for the icons of the drag.

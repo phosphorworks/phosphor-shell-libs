@@ -30,6 +30,7 @@ public:
                 formats = drag->mimeData()->formats();
                 list = drag->mimeData()->data(QStringLiteral("text/uri-list"));
                 offersPortal = drag->mimeData()->hasUrls();
+                portalAnswer = drag->mimeData()->data(QStringLiteral("application/vnd.portal.filetransfer"));
                 actions = drag->supportedActions();
                 const auto* const data = qobject_cast<const PhosphorShellDesktop::IconDragData*>(drag->mimeData());
                 names.clear();
@@ -51,6 +52,9 @@ public:
     QByteArray list;
     /// Qt then adds the format of the portal, and a Qt program reads that one and not the list.
     bool offersPortal = false;
+    /// What a program gets that asks for this format without an offer. When it is empty, Qt gives the files to the
+    /// portal, with the right to write.
+    QByteArray portalAnswer;
     Qt::DropActions actions;
     QByteArrayList names;
     QStringList ids;
