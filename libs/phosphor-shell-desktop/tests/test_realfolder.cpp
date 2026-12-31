@@ -797,6 +797,52 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings.filter(u"a.png"_s).size(), 1);
     }
 
+    // The view calls the service of the other library by the names of its methods. There is no portal here.
+    void theFilesForASandbox()
+    {
+        const DesktopHome home;
+        home.add(u"a.txt"_s);
+        home.add(u"app.txt"_s);
+        const QByteArray odd = QFile::encodeName(home.folder) + "/b\xff.txt";
+        const int file = ::open(odd.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        QVERIFY(file >= 0);
+        ::close(file);
+        const auto clean = qScopeGuard([&odd] {
+            ::unlink(odd.constData());
+        });
+        Files::DesktopFolderModel files;
+        Files::FileShare share;
+        share.setFolder(home.folder);
+        IconScene scene(&files);
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 3);
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("list", "file:///d/a\r\n"_ba);
+        scene.object->setProperty("fileShare", QVariant::fromValue<QObject*>(&share));
+        DragWatch watch;
+        const QPoint from = IconScene::centerOf(scene.icon("a.txt"));
+        scene.selection->select({"a.txt"_ba, "app.txt"_ba});
+        scene.drag(from, from + QPoint(60, 60));
+        QTRY_COMPARE(watch.count, 1);
+        scene.release(from + QPoint(60, 60));
+        QCOMPARE(
+            watch.formats,
+            (QStringList{u"application/x-desktop-icons"_s, u"text/uri-list"_s, u"application/vnd.portal.files"_s}));
+        // One name that is not UTF-8, and the service refuses them all.
+        const QPoint next = IconScene::centerOf(scene.icon("app.txt"));
+        scene.selection->select({"b\xff.txt"_ba, "app.txt"_ba});
+        scene.drag(next, next + QPoint(60, 60));
+        QTRY_COMPARE(watch.count, 2);
+        scene.release(next + QPoint(60, 60));
+        QCOMPARE(watch.formats, (QStringList{u"application/x-desktop-icons"_s, u"text/uri-list"_s}));
+        QCOMPARE(scene.warnings, QStringList());
+        // The other names, which no call reached here.
+        const QMetaObject& meta = Files::FileShare::staticMetaObject;
+        for (const char* const method : {"share(quint64)", "waitForKey(quint64,int)", "end(quint64)"}) {
+            QVERIFY2(meta.indexOfMethod(QMetaObject::normalizedSignature(method).constData()) >= 0, method);
+        }
+        QVERIFY(meta.indexOfSignal(QMetaObject::normalizedSignature("keyReady(quint64,QByteArray)").constData()) >= 0);
+    }
+
     // A file manager gets each file with its exact name, and moves it away itself. The icon goes with the file, and an
     // undo of an earlier action finds no file and changes nothing.
     void aFileManagerTakesTheFiles()

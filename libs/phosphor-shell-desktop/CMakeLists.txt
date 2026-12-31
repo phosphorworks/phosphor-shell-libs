@@ -144,6 +144,8 @@ qt_add_qml_module(PhosphorShellDesktopQml
         src/desktopplaces.cpp
         src/draglistsource.cpp
         src/draglistsource.h
+        src/dragshare.cpp
+        src/dragshare.h
         src/dropplan.cpp
         src/dropplan.h
         src/icondrag.cpp

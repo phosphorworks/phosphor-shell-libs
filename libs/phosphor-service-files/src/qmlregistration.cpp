@@ -9,6 +9,7 @@
 #include <PhosphorServiceFiles/FileClipboard.h>
 #include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/FileOpener.h>
+#include <PhosphorServiceFiles/FileShare.h>
 #include <PhosphorServiceFiles/TrashState.h>
 
 #include <QQmlEngine>
@@ -35,6 +36,7 @@ void registerQmlTypes()
         qmlRegisterType<TrashState>(kModule, kModuleVersionMajor, kModuleVersionMinor, "TrashState");
         qmlRegisterType<AppLinks>(kModule, kModuleVersionMajor, kModuleVersionMinor, "AppLinks");
         qmlRegisterType<FileOpener>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileOpener");
+        qmlRegisterType<FileShare>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileShare");
         // The enums of the namespace: Files.HomeFolder, Files.Picture.
         qmlRegisterUncreatableMetaObject(staticMetaObject, kModule, kModuleVersionMajor, kModuleVersionMinor, "Files",
                                          QStringLiteral("Files has only enums"));

@@ -56,6 +56,8 @@ FocusScope {
     // What other programs get of a drag. The function gets the names of the icons, and it returns the bytes of a
     // "text/uri-list" with their files. With null or an empty list, other programs take nothing.
     property var fileListOf: null
+    // It lets browsers in a sandbox read these files, for example a `FileShare` of phosphor-service-files.
+    property QtObject fileShare: null
     // Why the folder cannot show, a value of Problem. A message then takes the place of the icons.
     property int problem: DesktopIcons.NoProblem
     // The space around the icons. A bar needs more on its side.
@@ -396,6 +398,12 @@ FocusScope {
         return none;
     }
 
+    // A browser in a sandbox gets all files of a drag or none, and only files that are in the folder itself.
+    function _canShare(): bool {
+        const others = [IconKind.Folder, IconKind.AppLink, IconKind.LocationLink, IconKind.Trash];
+        return !selection.values("kind").some(kind => others.includes(kind)) && !selection.values("isSymlink").includes(true);
+    }
+
     // Starts the drag of the selected icons, or of this one alone. The picture needs a moment.
     function _drag(icon: Delegate): void {
         if (icon === null || icon === _field || (places.locked && !acceptsFiles && typeof fileListOf !== "function"))
@@ -413,11 +421,12 @@ FocusScope {
         const fileList = _fileList();
         if (hold !== _hold || (places.locked && !acceptsFiles && fileList.byteLength === 0))
             return;
+        const share = fileList.byteLength > 0 && _canShare() ? fileShare : null;
         const scale = dragger.pictureScale();
         stack.count = names.length;
         stack.grabToImage(result => {
             if (hold === root._hold)
-                dragger.start(names, ids, fileList, grabbed, result.image, Qt.size(stack.width, stack.height));
+                dragger.start(names, ids, fileList, grabbed, result.image, Qt.size(stack.width, stack.height), share);
         }, Qt.size(Math.ceil(stack.width * scale), Math.ceil(stack.height * scale)));
     }
 

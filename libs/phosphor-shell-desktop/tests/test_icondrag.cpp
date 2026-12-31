@@ -5,6 +5,7 @@
 
 #include "desktopdroparea.h"
 #include "dragwatch.h"
+#include "fakeshare.h"
 #include "foreigndrag.h"
 #include "icondrag.h"
 #include "iconfiles.h"
@@ -1569,6 +1570,55 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    // Browsers in a sandbox get all files of the drag or none.
+    void theFilesForASandbox_data()
+    {
+        QTest::addColumn<QByteArrayList>("names");
+        QTest::addColumn<bool>("isShared");
+        QTest::newRow("files") << QByteArrayList{"Notes.txt", "coast.png"} << true;
+        QTest::newRow("a folder") << QByteArrayList{"Projects"} << false;
+        QTest::newRow("a file and a folder") << QByteArrayList{"Notes.txt", "Projects"} << false;
+        QTest::newRow("a file and a location") << QByteArrayList{"Notes.txt", "server.desktop"} << false;
+        QTest::newRow("a file and a link") << QByteArrayList{"Notes.txt", "link.txt"} << false;
+        QTest::newRow("a file and an app") << QByteArrayList{"Notes.txt", "mail.desktop"} << false;
+    }
+    void theFilesForASandbox()
+    {
+        QFETCH(const QByteArrayList, names);
+        QFETCH(const bool, isShared);
+        std::vector<IconFile> all = sampleFiles();
+        all.push_back({.fileName = "coast.png", .kind = IconKind::Picture});
+        all.push_back({.fileName = "link.txt", .isSymlink = true});
+        IconFilesModel files(all);
+        DragScene scene(files);
+        DragWatch watch;
+        FakeShare share;
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("list", "file:///d/a\r\n"_ba);
+        scene.object->setProperty("fileShare", QVariant::fromValue<QObject*>(&share));
+        scene.selection->select(asList(names));
+        scene.drag(IconScene::centerOf(scene.icon(names.first())), kFree);
+        QTRY_COMPARE(watch.count, 1);
+        scene.release(kFree);
+        QCOMPARE(watch.formats.contains(u"application/vnd.portal.files"_s), isShared);
+        // The drag ended at once, and it did not leave.
+        QCOMPARE(share.calls, isShared ? (QStringList{u"prepare"_s, u"end %1"_s.arg(share.last)}) : QStringList());
+        QVERIFY(!watch.offersPortal);
+        if (isShared) {
+            QCOMPARE(share.names, watch.names);
+            QCOMPARE(share.ids, watch.ids);
+            QCOMPARE(watch.list, "file:///d/a\r\n"_ba);
+        }
+        // With no list, there is no offer for a sandbox either.
+        share.calls.clear();
+        scene.object->setProperty("list", QByteArray());
+        scene.drag(IconScene::centerOf(scene.icon(names.first())), kFree);
+        QTRY_COMPARE(watch.count, 2);
+        scene.release(kFree);
+        QCOMPARE(share.calls, QStringList());
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
     // The user can still drag the icons on the desktop.
     void aFaultOfTheApp_data()
     {
@@ -1702,9 +1752,12 @@ private Q_SLOTS:
         QTest::mousePress(scene->window, Qt::LeftButton, {}, from);
         QImage picture(32, 32, QImage::Format_ARGB32_Premultiplied);
         picture.fill(Qt::transparent);
-        PhosphorShellDesktop::IconDrag::start({"Notes.txt"_ba}, {files.idOf("Notes.txt")}, {}, 0, picture, {32, 32});
+        FakeShare share;
+        PhosphorShellDesktop::IconDrag::start({"Notes.txt"_ba}, {files.idOf("Notes.txt")}, "file:///d/a\r\n", 0,
+                                              picture, {32, 32}, &share);
         scene.reset();
         QTRY_COMPARE(watch.count, 1);
+        QCOMPARE(share.calls, (QStringList{u"prepare"_s, u"end %1"_s.arg(share.last)}));
         // The next view takes a drag that began above the one that is gone.
         DragScene next(files);
         next.release(from);

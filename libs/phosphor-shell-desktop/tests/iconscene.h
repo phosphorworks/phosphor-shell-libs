@@ -279,6 +279,7 @@ private:
             property list<var> sameDisk: []
             // The list for other programs, and the names of each call for it.
             property bool givesLists: false
+            property QtObject fileShare: null
             // What the app does wrong: "undefined", "throws", "text" or "other bytes".
             property string listFault
             property var list
@@ -352,6 +353,7 @@ private:
                 onPasteRequested: root.clips = root.clips.concat([["paste"]])
                 acceptsFiles: root.acceptsFiles
                 fileListOf: !root.givesLists ? null : root.listFault === "undefined" ? undefined : root.listOf
+                fileShare: root.fileShare
                 sameDiskFolders: root.sameDisk
                 onDragListRead: (id, list) => {
                     root.lists = root.lists.concat([[id, list]]);
