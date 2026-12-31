@@ -774,6 +774,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the first Tab in an open panel of the bar goes to the first control of the panel. Before, it went
+  to the first control of the bar when the panel itself had the focus, as in the quick settings, the notifications, the
+  calendar and the media panel. The focus at the opening does not change, so a screen reader still says the name of the
+  panel, and no control has a focus ring before the first Tab.
 - phosphor-shell-bar, phosphor-shell-launcher, phosphor-shell-notifications: a new title, count or state in a list no
   longer takes the keyboard focus from its row. This applies to the status icons and their settings, the sound outputs
   and power profiles, the tray, the windows and actions of an app, the hidden apps, the layouts of the window map, the
