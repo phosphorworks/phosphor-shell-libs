@@ -22,6 +22,12 @@ namespace {
 
 const FileTestGuard* s_guard = nullptr;
 
+QByteArray mountList()
+{
+    QFile file(QStringLiteral("/proc/self/mountinfo"));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 } // namespace
 
 class ReplaceFilesTest : public QObject
@@ -582,6 +588,148 @@ private Q_SLOTS:
         } else {
             QCOMPARE(content(at(isMove ? "a/b" : "a 2/b")), QByteArray("precious"));
         }
+    }
+
+    /// The entries of one folder do not follow each other. The reason names the first one of all, which is
+    /// not in the first folder of the call.
+    void firstLaterEntryIsNamed()
+    {
+        QVERIFY(putFolder(at("a/in")) && put(at("a/in/k"), "k") && put(at("a/in/m"), "m") && put(at("a/z"), "z")
+                && put(at("a/y"), "y") && put(from("a"), "new"));
+        for (const List& later : {List{at("a/z"), at("a/in/m")}, List{at("a/in/gone"), at("a/z"), at("a/in/m")}}) {
+            const quint64 id = m_desk->copyHere(List{at("a/in/k"), at("a/y"), from("a")} + later);
+            m_desk->answer(m_desk.conflict(id).question, FileConflictAnswer::Replace);
+            const FileActionResult result = m_desk.wait(id);
+            ENDS(result, NeedsReplaced);
+            QVERIFY2(result.reason.contains(QLatin1String("\"z\"")), qPrintable(result.reason));
+            clear(at("y"));
+            clear(at("k"));
+            clear(at("z"));
+            clear(at("m"));
+        }
+    }
+
+    /// Nobody can tell if the folder of the later entry is in the old one.
+    void laterFolderThatCannotBeSeen()
+    {
+        QVERIFY(putFolder(at("a")) && put(at("a/x"), "precious") && putFolder(from("other"))
+                && put(from("other/b"), "b") && put(from("a"), "new"));
+        const quint64 id = m_desk->copyHere(pathsOf({"a", "other/b"}));
+        const quint64 question = m_desk.conflict(id).question;
+        FileCalls::setHook([](const Call& call) {
+            return call.function == "openat" && call.from == ".." && call.folder == from("other") ? EIO : 0;
+        });
+        m_desk->answer(question, FileConflictAnswer::Replace);
+        const FileActionResult result = m_desk.wait(id);
+        FileCalls::setHook({});
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].fileName, from("a"));
+        QCOMPARE(result.failures[0].error, FileActionError::OtherError);
+        QVERIFY2(result.reason.contains(QLatin1String("cannot be checked")), qPrintable(result.reason));
+        QCOMPARE(content(at("a/x")), QByteArray("precious"));
+    }
+
+    /// The call never takes this entry, so it needs nothing.
+    void laterEntryWithNoNameNeedsNothing()
+    {
+        for (const List& later : {List{at("a/..")}, List{at("a/gone"), at("a/..")}}) {
+            m_desk.begin(*s_guard);
+            QVERIFY(putFolder(at("a")) && put(at("a/x"), "old") && put(from("a"), "new"));
+            const quint64 id = m_desk->copyHere(List{from("a")} + later);
+            m_desk->answer(m_desk.conflict(id).question, FileConflictAnswer::Replace);
+            const FileActionResult result = m_desk.wait(id);
+            QCOMPARE(result.failures.size(), later.size());
+            QCOMPARE(result.failures.last().fileName, at("a/.."));
+            QCOMPARE(content(at("a")), QByteArray("new"));
+        }
+    }
+
+    /// The first later entry of the old folder is gone, and the next one needs it. With only the
+    /// first one, nothing needs it.
+    void missingLaterEntryNeedsNothing()
+    {
+        for (const bool hasNext : {false, true}) {
+            m_desk.begin(*s_guard);
+            QVERIFY(putFolder(at("a")) && put(at("a/m"), "m") && put(at("a/z"), "z") && put(from("a"), "new"));
+            const List later = hasNext ? List{at("a/m"), at("a/z")} : List{at("a/m")};
+            const quint64 id = m_desk->copyHere(List{from("a")} + later);
+            const quint64 question = m_desk.conflict(id).question;
+            QVERIFY(::unlink(at("a/m").constData()) == 0);
+            m_desk->answer(question, FileConflictAnswer::Replace);
+            // The old folder changed, so the question comes again.
+            m_desk->answer(m_desk.conflict(id).question, FileConflictAnswer::Replace);
+            const FileActionResult result = m_desk.wait(id);
+            QCOMPARE(content(at("a")) == "new", !hasNext);
+            QCOMPARE(result.failures.size(), hasNext ? 2 : 1);
+            QCOMPARE(result.failures[0].error,
+                     hasNext ? FileActionError::NeedsReplaced : FileActionError::SourceMissing);
+        }
+    }
+
+    /// While the question waits, the folder of the later entry becomes a link into the old folder.
+    void folderOfALaterEntryChanges()
+    {
+        QVERIFY(putFolder(at("a/in")) && put(at("a/in/b"), "precious") && putFolder(from("other"))
+                && put(from("other/b"), "b") && put(from("a"), "new"));
+        const quint64 id = m_desk->copyHere(pathsOf({"a", "other/b"}));
+        const quint64 question = m_desk.conflict(id).question;
+        QVERIFY(::rename(from("other").constData(), from("away").constData()) == 0
+                && putLink(from("other"), at("a/in")));
+        m_desk->answer(question, FileConflictAnswer::Replace);
+        ENDS(m_desk.wait(id), NeedsReplaced);
+        QCOMPARE(content(at("a/in/b")), QByteArray("precious"));
+        QCOMPARE(content(at("b")), QByteArray("precious"));
+    }
+
+    void lookAtLaterEntriesIsShort_data()
+    {
+        QTest::addColumn<bool>("isMove");
+        QTest::addColumn<bool>("isFolder");
+        for (const bool isMove : {false, true}) {
+            for (const bool isFolder : {false, true}) {
+                QTest::addRow("%s, %s", isMove ? "move" : "copy", isFolder ? "folders" : "files") << isMove << isFolder;
+            }
+        }
+    }
+
+    /// The number of calls for each entry does not grow with the number of the entries.
+    void lookAtLaterEntriesIsShort()
+    {
+        QFETCH(bool, isMove);
+        QFETCH(bool, isFolder);
+        const auto callsForEach = [&](int count) {
+            m_desk.begin(*s_guard);
+            List all;
+            for (int i = 0; i < count; ++i) {
+                const QByteArray name = QByteArray::number(i);
+                const bool isMade = isFolder ? putFolder(at(name)) && putFolder(from(name))
+                                             : put(at(name), "old") && put(from(name), "new");
+                all += isMade ? List{name} : List();
+            }
+            std::atomic<int> calls = 0;
+            FileCalls::setHook([&](const Call& call) {
+                calls += call.function == "statx" || call.function == "openat" ? 1 : 0;
+                return 0;
+            });
+            const quint64 id = m_desk.start(isMove, all);
+            m_desk->answer(m_desk.conflict(id).question, FileConflictAnswer::Replace, true);
+            const FileActionResult result = m_desk.wait(id);
+            FileCalls::setHook({});
+            return result.error == FileActionError::NoError && all.size() == count ? calls / count : -1;
+        };
+        int few = 0;
+        int many = 0;
+        // After a mount of another program, the worker looks at each entry. Then the count tells nothing.
+        for (int attempt = 0; attempt < 5; ++attempt) {
+            const QByteArray mounts = mountList();
+            few = callsForEach(10);
+            many = callsForEach(100);
+            if (mountList() == mounts) {
+                break;
+            }
+        }
+        QVERIFY(few > 0 && many > 0);
+        QVERIFY2(many <= few + 5, qPrintable(QStringLiteral("%1 and %2 calls").arg(few).arg(many)));
     }
 
     /// Only the old entry counts, and not another name of the same file.

@@ -8,6 +8,7 @@
 #include "entrymove.h"
 #include "entrytransfer.h"
 #include "knownids.h"
+#include "mountwatch.h"
 #include "transferstep.h"
 #include "transfertask.h"
 #include "trashfolder.h"
@@ -58,6 +59,14 @@ public:
     void wake() override;
 
 private:
+    /// A folder through one mount. Another mount of it can have other mounts in it.
+    struct SeenFolder
+    {
+        NodeId id;
+        quint64 mount = 0;
+
+        bool operator==(const SeenFolder&) const = default;
+    };
     struct Entry
     {
         /// What the call gave.
@@ -67,8 +76,18 @@ private:
         Load load = {};
         /// The entry only gets a new name, as far as the count can tell.
         bool isRename = false;
+        /// The folder in which a look found it with nothing mounted at it.
+        std::optional<SeenFolder> plainIn = {};
         /// Why it cannot be copied. Nothing of it is tried then.
         std::optional<ActionProblem> problem = {};
+    };
+    /// The entries of the call that have the same folder, as numbers in `m_entries`.
+    struct SourceFolder
+    {
+        QByteArray folder;
+        std::vector<std::size_t> entries;
+        /// The `plainIn` of its entries, when all have the same one.
+        std::optional<SeenFolder> plainIn = {};
     };
     /// An entry with its open folder and what is there now.
     struct Found
@@ -117,8 +136,10 @@ private:
     [[nodiscard]] std::optional<CopyFault> findFault(const Found& found) const;
     [[nodiscard]] Outcome replace(Entry& entry, const Found& found);
     /// The fault that stops a "Replace": the source, or a later entry of the call, is
-    /// in the old entry, or is that entry.
-    [[nodiscard]] std::optional<CopyFault> findNeed(const Entry& entry, const Found& found) const;
+    /// in the old entry, or is that entry. It opens each folder again for each "Replace", because
+    /// another program can change it. It looks at an entry only when that can be the old one: in the
+    /// target folder, or with something mounted at it.
+    [[nodiscard]] std::optional<CopyFault> findNeed(const Entry& entry, const Found& found);
     [[nodiscard]] Outcome transfer(Entry& entry, const Found& found, int firstNumber, const OldEntry* old = nullptr);
     Outcome refuse(const Entry& entry, const CopyFault& fault);
     void keep(const Entry& entry, Transferred done);
@@ -148,6 +169,9 @@ private:
     Descriptor m_target;
     Node m_targetNode;
     std::vector<Entry> m_entries;
+    std::vector<SourceFolder> m_sources;
+    /// Only when the call has later entries.
+    std::optional<MountWatch> m_mounts;
     std::size_t m_next = 0;
     /// A cancel ended the work on `m_next`.
     bool m_isStopped = false;
