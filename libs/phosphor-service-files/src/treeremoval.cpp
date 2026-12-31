@@ -3,6 +3,8 @@
 
 #include "treeremoval.h"
 
+#include "folderplace.h"
+
 #include <QString>
 
 #include <cerrno>
@@ -67,6 +69,24 @@ std::expected<WalkFolder, int> enter(const Descriptor& parent, const QByteArray&
     return WalkFolder{std::move(folder), node->id};
 }
 
+/// Looks at an entry before its removal, so that a later look can tell if it went.
+Held lookAt(const Descriptor& folder, const QByteArray& name)
+{
+    Held held = holdEntry(folder, name);
+    if (!held.entry.isValid()) {
+        held.before = listedNodeAt(folder.get(), name);
+    }
+    return held;
+}
+
+/// The disk did not find the entry at its removal. True when it was there and is gone now. False
+/// when no look found it before, as with a name of a damaged disk, or when a look finds it at
+/// another place. NFS does not tell another place, so an entry that moved counts as gone there.
+bool hasGone(const Descriptor& folder, const QByteArray& name, const Held& held)
+{
+    return held.before && !canBeThere(folder.get(), name) && !hasPlace(held.entry, held.before->id);
+}
+
 } // namespace
 
 std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QByteArray& name, const Node& expected,
@@ -113,12 +133,15 @@ std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QBy
                 return fault(ECANCELED);
             }
             isEmpty = false;
+            // Only until a part is gone, so that each other file needs no look.
+            const Held held = isPartial ? Held() : lookAt(current.folder, item);
             if (::unlinkat(current.folder.get(), item, 0) == 0) {
                 looks = 0;
                 isPartial = true;
                 continue;
             }
             if (errno == ENOENT) {
+                isPartial = isPartial || hasGone(current.folder, item, held);
                 continue;
             }
             if (const int error = errno; error != EISDIR) {
@@ -166,7 +189,12 @@ std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QBy
             isPartial = true;
         } else if (const int error = errno; levels.empty()) {
             return endOf(above, level.name, {std::move(current.folder), before}, expected.id, {error, isPartial});
-        } else if (error != ENOENT) {
+        } else if (error == ENOENT) {
+            if (hasGone(above, level.name, {std::move(current.folder), before})) {
+                looks = 0;
+                isPartial = true;
+            }
+        } else {
             if (canBeThere(above.get(), level.name)) {
                 return fault(error);
             }

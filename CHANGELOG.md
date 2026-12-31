@@ -76,8 +76,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with `isUnsure` if the library possibly put it there by mistake. When a trash moves away during the work, each entry
   that is left has a failure. (phosphorworks/workspace#287)
 - phosphor-service-files: `emptyTrash()` counts an entry as deleted when the disk deletes it and reports an error, and its
-  info file goes. When no look can tell if the entry is deleted, `reason` says that, and the info file stays.
-  (phosphorworks/workspace#287)
+  info file goes. When no look can tell if the entry is deleted, `reason` says that, and the info file stays. A part
+  that the disk deletes and does not find counts as gone too (`isPartial`). (phosphorworks/workspace#287)
 - phosphor-service-files: when the disk deletes a part of the source of a move and reports an error, and the rest stays,
   `outcome` is `OriginalPartial`, and not `BothStay`. The same is true when another program takes a part
   away. The undo of a new folder or a new link works after such an error, and so does an action whose hidden test file
