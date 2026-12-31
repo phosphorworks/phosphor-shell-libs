@@ -416,6 +416,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-polkit: `PolkitAgent::registerAgent()` returns at once and gives no value. `registeredChanged()` or
+  the new signal `registrationFailed()` tells the result.
 - phosphor-shell-notifications: `NotificationRulesModel` is in the new shared library `PhosphorShellNotifications`, so a
   program can use the rules of the apps without the QML module. The package, the header and the QML type keep their
   names. (phosphorworks/workspace#28)
@@ -779,6 +781,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-service-clipboard: the clipboard history no longer stops when a program does not finish the data that it
   copied. After the next copy, the history waits 5 s, cancels that read, and goes on with the newest copy.
+- phosphor-service-polkit: a `polkitd` that does not answer no longer stops the program. Before, the registration of
+  the agent held the start for up to 50 s, and a restart of `polkitd` and the end of the agent could wait too.
 - phosphor-shell-bar: the first Tab in an open panel of the bar goes to the first control of the panel. Before, it went
   to the first control of the bar when the panel itself had the focus, as in the quick settings, the notifications, the
   calendar and the media panel. The focus at the opening does not change, so a screen reader still says the name of the

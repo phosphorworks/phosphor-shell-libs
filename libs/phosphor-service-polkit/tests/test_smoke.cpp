@@ -3,12 +3,12 @@
 //
 // Smoke test for phosphor-service-polkit. Pins the plumbing contract:
 // QML-registration idempotency, the default object path, and inert
-// construction. registerAgent() is exercised against a deliberately bogus
-// session id so the test can never register as the real session's agent (which
+// construction. registerAgent() is exercised with no system bus and a bogus
+// session id, so the test can never register as the real session's agent (which
 // would intercept the tester's authentications); it must fail and leave the
-// object inert. The pure request decode is unit-tested in test_decode.cpp; the
-// full PAM session lifecycle needs a live polkitd and is exercised via the CLI
-// demo against pkexec.
+// object inert. test_silentpolkitd.cpp has the registration with a fake polkitd. The pure request decode is unit-tested
+// in test_decode.cpp; the full PAM session lifecycle needs a live polkitd and is exercised via the CLI demo against
+// pkexec.
 
 #include <PhosphorServicePolkit/PolkitAgent.h>
 #include <PhosphorServicePolkit/QmlRegistration.h>
@@ -24,6 +24,10 @@ class PolkitSmokeTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase()
+    {
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/system-bus");
+    }
     void registerQmlTypesIsIdempotent();
     void defaultObjectPath();
     void constructsInert();
@@ -67,10 +71,11 @@ void PolkitSmokeTest::constructsInert()
 void PolkitSmokeTest::registerWithBogusSessionStaysInert()
 {
     PolkitAgent agent(bogusSession(), PolkitAgent::defaultObjectPath());
-    // Registering for a session that does not exist cannot succeed; the agent
+    // A registration without a polkitd cannot succeed; the agent
     // reports failure and stays inert rather than crashing.
-    const bool ok = agent.registerAgent();
-    QVERIFY(!ok);
+    QSignalSpy failed(&agent, &PolkitAgent::registrationFailed);
+    agent.registerAgent();
+    QTRY_COMPARE(failed.count(), 1);
     QVERIFY(!agent.registered());
 }
 

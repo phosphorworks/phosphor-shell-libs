@@ -6,15 +6,13 @@
 #include <PhosphorServicePolkit/AuthRequest.h>
 
 #include "authenticationsession_p.h"
+#include "listenerworker_p.h"
 #include "polkitdecode.h"
 
-#include <polkitqt1-agent-listener.h>
 #include <polkitqt1-agent-session.h>
 #include <polkitqt1-details.h>
 #include <polkitqt1-identity.h>
-#include <polkitqt1-subject.h>
 
-#include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QStringList>
@@ -88,37 +86,14 @@ private:
     bool m_finished = false;
 };
 
-class ListenerImpl : public PolkitQt1::Agent::Listener
-{
-public:
-    explicit ListenerImpl(PolkitAgent* facade)
-        : m_facade(facade)
-    {
-    }
-    void initiateAuthentication(const QString& actionId, const QString& message, const QString& iconName,
-                                const PolkitQt1::Details& details, const QString& cookie,
-                                const PolkitQt1::Identity::List& identities,
-                                PolkitQt1::Agent::AsyncResult* result) override;
-    bool initiateAuthenticationFinish() override
-    {
-        return true;
-    }
-    void cancelAuthentication() override
-    {
-        m_facade->cancel();
-    }
-
-private:
-    PolkitAgent* m_facade;
-};
-
 class PolkitAgent::Private
 {
 public:
     PolkitStore store;
-    // Listener construction/registration has GLib side effects. Keep it lazy
-    // so a bare agent and the conversation tests never claim a real session.
-    std::unique_ptr<ListenerImpl> listener;
+    // The worker is made at the first registration, so a bare agent and the
+    // conversation tests never claim a real session.
+    detail::ListenerWorker* worker = nullptr;
+    bool registering = false;
     AuthRequest* request = nullptr;
     QPointer<detail::AuthenticationSession> session;
     std::function<detail::AuthenticationSession*(int, QObject*)> sessionFactory;
@@ -146,11 +121,12 @@ PolkitAgent::~PolkitAgent()
     stopSession(true);
     d->request = nullptr;
     d->sessionFactory = {};
-    // Destroy the polkit listener before resolving AsyncResult so a synchronous
-    // replacement callback cannot re-enter a destructing agent.
-    d->listener.reset();
     if (auto complete = std::exchange(d->completeResult, {}))
         complete();
+    if (auto* worker = std::exchange(d->worker, nullptr)) {
+        worker->disconnect(this);
+        detail::ListenerWorker::release(worker);
+    }
 }
 
 bool PolkitAgent::registered() const
@@ -163,23 +139,45 @@ QString PolkitAgent::defaultObjectPath()
     return QLatin1String(kDefaultObjectPath);
 }
 
-bool PolkitAgent::registerAgent()
+void PolkitAgent::registerAgent()
 {
-    if (d->store.registered())
-        return true;
-    const QString& sessionId = d->store.cold().sessionId;
-    const PolkitQt1::UnixSessionSubject subject = sessionId.isEmpty()
-        ? PolkitQt1::UnixSessionSubject(static_cast<qint64>(QCoreApplication::applicationPid()))
-        : PolkitQt1::UnixSessionSubject(sessionId);
-    if (!d->listener)
-        d->listener = std::make_unique<ListenerImpl>(this);
-    const bool ok = d->listener->registerListener(subject, d->store.cold().objectPath);
-    if (!ok)
+    if (d->store.registered() || d->registering)
+        return;
+    d->registering = true;
+    if (!d->worker) {
+        d->worker = detail::ListenerWorker::create();
+        connect(d->worker, &detail::ListenerWorker::registrationFinished, this, &PolkitAgent::onRegistrationFinished);
+        connect(d->worker, &detail::ListenerWorker::withdrawn, this, &PolkitAgent::cancel);
+        connect(d->worker, &detail::ListenerWorker::requested, this, [this](const detail::ListenerRequest& request) {
+            beginRequest(
+                request.actionId, request.message, request.iconName, detail::detailsToMap(request.details),
+                request.cookie, detail::identityNames(request.identities),
+                [identities = request.identities,
+                 cookie = request.cookie](int index, QObject* parent) -> detail::AuthenticationSession* {
+                    if (index < 0 || index >= identities.size() || !identities.at(index).isValid())
+                        return nullptr;
+                    return new NativeAuthenticationSession(identities.at(index), cookie, parent);
+                },
+                // The worker answers what is open when the agent goes away.
+                [self = QPointer<PolkitAgent>(this), id = request.id] {
+                    if (self && self->d->worker)
+                        self->d->worker->finish(id);
+                });
+        });
+    }
+    d->worker->registerAgent(d->store.cold().sessionId, d->store.cold().objectPath);
+}
+
+void PolkitAgent::onRegistrationFinished(bool registered)
+{
+    d->registering = false;
+    if (!registered) {
         qCInfo(lcPolkitAgent) << "could not register as the authentication agent for the session; staying inert";
-    const QPointer<PolkitAgent> selfGuard(this);
-    if (d->store.setRegistered(ok))
+        Q_EMIT registrationFailed();
+        return;
+    }
+    if (d->store.setRegistered(true))
         Q_EMIT registeredChanged();
-    return selfGuard ? d->store.registered() : ok;
 }
 
 AuthRequest* PolkitAgent::activeRequest() const
@@ -574,28 +572,6 @@ void PolkitAgent::beginRequest(const QString& actionId, const QString& message, 
     Q_EMIT activeRequestChanged();
     if (selfGuard && d->request == request && d->store.requestGeneration() == generation)
         Q_EMIT authenticationRequested(request);
-}
-
-void ListenerImpl::initiateAuthentication(const QString& actionId, const QString& message, const QString& iconName,
-                                          const PolkitQt1::Details& details, const QString& cookie,
-                                          const PolkitQt1::Identity::List& identities,
-                                          PolkitQt1::Agent::AsyncResult* result)
-{
-    // polkit-qt allocates this wrapper for the listener and never deletes it.
-    // Keep one owner until the request is resolved; individual PAM sessions
-    // need only the cookie and do not own or complete the result.
-    auto ownedResult = std::shared_ptr<PolkitQt1::Agent::AsyncResult>(result);
-    m_facade->beginRequest(
-        actionId, message, iconName, detail::detailsToMap(details), cookie, detail::identityNames(identities),
-        [identities, cookie](int index, QObject* parent) -> detail::AuthenticationSession* {
-            if (index < 0 || index >= identities.size() || !identities.at(index).isValid())
-                return nullptr;
-            return new NativeAuthenticationSession(identities.at(index), cookie, parent);
-        },
-        [ownedResult] {
-            if (ownedResult)
-                ownedResult->setCompleted();
-        });
 }
 
 } // namespace PhosphorServicePolkit

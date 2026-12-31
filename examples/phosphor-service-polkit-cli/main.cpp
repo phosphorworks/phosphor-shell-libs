@@ -118,15 +118,18 @@ int main(int argc, char** argv)
     }
 
     auto* agent = new PolkitAgent(&app);
-    if (!agent->registerAgent()) {
+    QObject::connect(agent, &PolkitAgent::registrationFailed, &app, [] {
         err() << "could not register as the authentication agent: another agent owns this\n"
-              << "session. Stop your desktop's polkit agent first to test this demo.\n";
+              << "session, or polkitd gives no answer. Stop your desktop's polkit agent first\n"
+              << "to test this demo.\n";
         err().flush();
-        return kRuntime;
-    }
-    out() << "phosphor polkit agent registered at " << PolkitAgent::defaultObjectPath() << "\n"
-          << "trigger an action (e.g. `pkexec true`) from another terminal. Ctrl+C to stop.\n";
-    out().flush();
+        QCoreApplication::exit(kRuntime);
+    });
+    QObject::connect(agent, &PolkitAgent::registeredChanged, &app, [] {
+        out() << "phosphor polkit agent registered at " << PolkitAgent::defaultObjectPath() << "\n"
+              << "trigger an action (e.g. `pkexec true`) from another terminal. Ctrl+C to stop.\n";
+        out().flush();
+    });
 
     QObject::connect(agent, &PolkitAgent::authenticationRequested, &app, [agent](AuthRequest* request) {
         out() << "+ auth request: action=" << request->actionId() << "\n"
@@ -174,5 +177,6 @@ int main(int argc, char** argv)
         out().flush();
     });
 
+    agent->registerAgent();
     return app.exec();
 }

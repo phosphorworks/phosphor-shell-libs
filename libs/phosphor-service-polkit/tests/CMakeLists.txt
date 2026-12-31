@@ -61,6 +61,12 @@ target_include_directories(test_phosphorservicepolkit_lifecycle PRIVATE ${CMAKE_
 
 _phosphorservicepolkit_test(test_phosphorservicepolkit_store test_polkitstore.cpp)
 
+# The registration against a fake polkitd on a private bus, also one that gives
+# no answer.
+find_package(Qt6 REQUIRED COMPONENTS DBus)
+_phosphorservicepolkit_test(test_phosphorservicepolkit_silentpolkitd test_silentpolkitd.cpp)
+target_link_libraries(test_phosphorservicepolkit_silentpolkitd PRIVATE Qt6::DBus)
+
 # Decode unit test: drives the internal Details/Identity -> Qt-types decode with
 # real polkit-qt values. It links PolkitQt6-1::Core directly (the lib links it
 # PRIVATE, so it is not transitive) and includes the lib's src/ for the internal
