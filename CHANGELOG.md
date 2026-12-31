@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-sni: a tray app that starts after the host took over `org.kde.StatusNotifierWatcher` from a different
+  shell shows its item. The host did not register with its own watcher then. Thus the watcher told that there is no
+  host, and some apps, such as Chromium, waited for one.
 - phosphor-service-brightness: a `BrightnessHost` that goes away no longer waits for the thread that talks to the
   external monitors. A call of libddcutil can hang, and the close of the control center then stopped the shell for 15 s
   and more. All hosts of a process now share one thread, which initializes libddcutil one time. A brightness that a
