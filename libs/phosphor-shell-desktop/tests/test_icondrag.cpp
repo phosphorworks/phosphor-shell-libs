@@ -3,6 +3,7 @@
 
 // Dragging the icons of the desktop. The offscreen platform starts no real drag, so the tests send its events.
 
+#include "dragwatch.h"
 #include "icondrag.h"
 #include "iconfiles.h"
 #include "iconscene.h"
@@ -10,11 +11,11 @@
 
 #include <PhosphorShell/PopupWindow.h>
 
-#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QQmlProperty>
 #include <QQuickItemGrabResult>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSharedPointer>
 #include <QSignalSpy>
@@ -22,6 +23,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 
 namespace IconKind = PhosphorShellDesktop::IconKind;
@@ -172,50 +174,34 @@ QVariantList asList(const QByteArrayList& names)
     return {names.begin(), names.end()};
 }
 
-/// Sees each QDrag that started, before Qt deletes it.
-class DragWatch : public QObject
-{
-public:
-    DragWatch()
-    {
-        qGuiApp->installEventFilter(this);
-    }
-
-    bool eventFilter(QObject* watched, QEvent* event) override
-    {
-        if (event->type() == QEvent::DeferredDelete) {
-            if (const auto* const drag = qobject_cast<QDrag*>(watched)) {
-                ++count;
-                picture = drag->pixmap();
-                hotSpot = drag->hotSpot();
-                formats = drag->mimeData()->formats();
-                const auto* const data = qobject_cast<const IconDragData*>(drag->mimeData());
-                names.clear();
-                ids.clear();
-                for (const PhosphorShellDesktop::DraggedIcon& icon : data->icons()) {
-                    names.append(icon.name);
-                    ids.append(icon.fileId);
-                }
-                grabbed = names.value(data->grabbed());
-            }
-        }
-        return QObject::eventFilter(watched, event);
-    }
-
-    int count = 0;
-    QPixmap picture;
-    QPoint hotSpot;
-    QStringList formats;
-    QByteArrayList names;
-    QStringList ids;
-    QByteArray grabbed;
-};
-
 } // namespace
 
 class TestIconDrag : public QObject
 {
     Q_OBJECT
+
+public Q_SLOTS:
+    void listed()
+    {
+        if (m_whenListed) {
+            m_whenListed();
+        }
+    }
+
+private:
+    /// This picture is asked for last, so the picture of an earlier drag is there when it is.
+    static bool waitForPicture(const DragScene& scene)
+    {
+        const QSharedPointer<QQuickItemGrabResult> later = scene.first->grabToImage();
+        QSignalSpy isThere(later.data(), &QQuickItemGrabResult::ready);
+        const bool came = QTest::qWaitFor([&isThere] {
+            return isThere.count() == 1;
+        });
+        IconScene::settle();
+        return came;
+    }
+
+    std::function<void()> m_whenListed;
 
 private Q_SLOTS:
     void initTestCase()
@@ -833,6 +819,179 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    // Another program can copy or move the files. The offscreen platform gives no answer of another program.
+    void theListForOtherPrograms()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        DragWatch watch;
+        const QByteArray list = "file:///d/Notes.txt\r\nfile:///d/b%FF\r\n";
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("list", list);
+        scene.selection->select({"Notes.txt"_ba, "b\xff"_ba});
+        const QByteArrayList names = scene.selection->names();
+        scene.drag(IconScene::centerOf(scene.icon("Notes.txt")), kFree);
+        QTRY_COMPARE(watch.count, 1);
+        scene.release(kFree);
+        QCOMPARE(watch.list, list);
+        QCOMPARE(watch.formats, (QStringList{u"application/x-desktop-icons"_s, u"text/uri-list"_s}));
+        QVERIFY(!watch.offersPortal);
+        QCOMPARE(watch.actions, DragScene::kActions);
+        QCOMPARE(watch.names, names);
+        // The app gave the list one time, for the icons of the drag.
+        QCOMPARE(scene.value(u"listed"_s).toList(), (QVariantList{QVariant(asList(names))}));
+        QCOMPARE(scene.drops(), QVariantList());
+        QCOMPARE(scene.warnings, QStringList());
+
+        // The own desktop still knows its icons.
+        scene.data = std::make_unique<IconDragData>(
+            std::vector<PhosphorShellDesktop::DraggedIcon>{{"Notes.txt", files.idOf("Notes.txt")}}, 0, list);
+        QVERIFY(scene.moveTo("Projects"));
+        QCOMPARE(scene.text(), u"Move Notes.txt to Projects"_s);
+        // Above another window, nothing of it shows.
+        scene.leave();
+        QCOMPARE(scene.text(), QString());
+        QCOMPARE(scene.framed(), QByteArrayList());
+    }
+
+    // As in the menu, the trash and the link of an app have no copy.
+    void aDragWithNoList_data()
+    {
+        QTest::addColumn<QByteArrayList>("names");
+        QTest::addColumn<bool>("givesLists");
+        QTest::addColumn<QByteArray>("list");
+        QTest::addColumn<int>("calls");
+        const QByteArray list = "file:///d/a\r\n";
+        QTest::newRow("no function") << QByteArrayList{"Notes.txt"} << false << list << 0;
+        QTest::newRow("an empty list") << QByteArrayList{"Notes.txt"} << true << QByteArray() << 1;
+        QTest::newRow("the trash") << QByteArrayList{"Trash"} << true << list << 0;
+        QTest::newRow("an app") << QByteArrayList{"browser.desktop"} << true << list << 0;
+        QTest::newRow("a file and an app") << QByteArrayList{"Notes.txt", "mail.desktop"} << true << list << 0;
+        QTest::newRow("a file and the trash") << QByteArrayList{"Notes.txt", "Trash"} << true << list << 0;
+    }
+    void aDragWithNoList()
+    {
+        QFETCH(const QByteArrayList, names);
+        QFETCH(const bool, givesLists);
+        QFETCH(const QByteArray, list);
+        QFETCH(const int, calls);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        DragWatch watch;
+        scene.object->setProperty("givesLists", givesLists);
+        scene.object->setProperty("list", list);
+        scene.selection->select(asList(names));
+        scene.drag(IconScene::centerOf(scene.icon(names.first())), kFree);
+        QTRY_COMPARE(watch.count, 1);
+        scene.release(kFree);
+        QCOMPARE(watch.formats, QStringList{u"application/x-desktop-icons"_s});
+        QCOMPARE(scene.value(u"listed"_s).toList().size(), calls);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The user can still drag the icons on the desktop.
+    void aFaultOfTheApp_data()
+    {
+        QTest::addColumn<int>("warnings");
+        QTest::newRow("undefined") << 0;
+        QTest::newRow("throws") << 1;
+        QTest::newRow("text") << 1;
+        QTest::newRow("other bytes") << 1;
+    }
+    void aFaultOfTheApp()
+    {
+        QFETCH(const int, warnings);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        DragWatch watch;
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("listFault", QString::fromUtf8(QTest::currentDataTag()));
+        const QPoint from = IconScene::centerOf(scene.icon("Notes.txt"));
+        if (warnings > 0) {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"DesktopIcons: .*other programs"_s));
+        }
+        scene.drag(from, kFree);
+        QTRY_COMPARE(watch.count, 1);
+        scene.release(kFree);
+        QCOMPARE(watch.formats, QStringList{u"application/x-desktop-icons"_s});
+        QCOMPARE(scene.warnings, QStringList());
+
+        // Where nobody can take the icons, there is no drag.
+        scene.places->setLocked(true);
+        scene.object->setProperty("acceptsFiles", false);
+        if (warnings > 0) {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"DesktopIcons: .*other programs"_s));
+        }
+        scene.drag(from, kFree);
+        QVERIFY(waitForPicture(scene));
+        scene.release(kFree);
+        QCOMPARE(watch.count, 1);
+        scene.places->setLocked(false);
+        scene.object->setProperty("givesLists", false);
+        scene.drag(from, kFree);
+        QTRY_VERIFY(watch.count > 1);
+        scene.release(kFree);
+        QCOMPARE(watch.count, 2);
+    }
+
+    // The app waits for something, and the user holds another icon then.
+    void aListThatTakesTime()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        DragWatch watch;
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("list", "file:///d/a\r\n"_ba);
+        const QPoint from = IconScene::centerOf(scene.icon("Notes.txt"));
+        const QPoint held = IconScene::centerOf(scene.icon("Archive"));
+        int calls = 0;
+        m_whenListed = [&calls, window = scene.window, from, held] {
+            ++calls;
+            QTest::mouseRelease(window, Qt::LeftButton, {}, from);
+            QTest::mousePress(window, Qt::LeftButton, {}, held);
+        };
+        const auto clean = qScopeGuard([this] {
+            m_whenListed = nullptr;
+        });
+        QVERIFY(connect(scene.object.get(), SIGNAL(listedChanged()), this, SLOT(listed())));
+        QTest::mousePress(scene.window, Qt::LeftButton, {}, from);
+        for (int step = 1; step <= 4 && calls == 0; ++step) {
+            scene.moveOnly(from + QPoint(10 * step, 0));
+        }
+        QCOMPARE(calls, 1);
+        QVERIFY(waitForPicture(scene));
+        scene.release(held);
+        QCOMPARE(watch.count, 0);
+        m_whenListed = nullptr;
+        scene.drag(from, kFree);
+        QTRY_VERIFY(watch.count > 0);
+        scene.release(kFree);
+        QCOMPARE(watch.count, 1);
+    }
+
+    // The desktop itself takes nothing here, but another program can.
+    void aDragOnlyForOtherPrograms()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        DragWatch watch;
+        scene.places->setLocked(true);
+        scene.object->setProperty("acceptsFiles", false);
+        scene.object->setProperty("givesLists", true);
+        scene.object->setProperty("list", "file:///d/Notes.txt\r\n"_ba);
+        const QPoint app = IconScene::centerOf(scene.icon("browser.desktop"));
+        scene.drag(app, kFree); // nobody takes this one
+        QVERIFY(waitForPicture(scene));
+        QCOMPARE(watch.count, 0);
+        scene.release(kFree);
+        scene.drag(IconScene::centerOf(scene.icon("Notes.txt")), kFree);
+        QTRY_VERIFY(watch.count > 0);
+        scene.release(kFree);
+        QCOMPARE(watch.count, 1);
+        QCOMPARE(watch.names, QByteArrayList{"Notes.txt"});
+        QCOMPARE(watch.list, "file:///d/Notes.txt\r\n"_ba);
+    }
+
     // The picture needs a moment. The drag still has the icons that the user took.
     void aFileThatGoesBeforeTheStart()
     {
@@ -863,7 +1022,7 @@ private Q_SLOTS:
         QTest::mousePress(scene->window, Qt::LeftButton, {}, from);
         QImage picture(32, 32, QImage::Format_ARGB32_Premultiplied);
         picture.fill(Qt::transparent);
-        PhosphorShellDesktop::IconDrag::start({"Notes.txt"_ba}, {files.idOf("Notes.txt")}, 0, picture, {32, 32});
+        PhosphorShellDesktop::IconDrag::start({"Notes.txt"_ba}, {files.idOf("Notes.txt")}, {}, 0, picture, {32, 32});
         scene.reset();
         QTRY_COMPARE(watch.count, 1);
         // The next view takes a drag that began above the one that is gone.
@@ -916,17 +1075,14 @@ private Q_SLOTS:
         // Then the user holds another icon, and the late picture of the first one starts nothing.
         const QPoint held = IconScene::centerOf(scene.icon("Archive"));
         QTest::mousePress(scene.window, Qt::LeftButton, {}, held);
-        // This picture is asked for later, so the first one is there when it is.
-        const QSharedPointer<QQuickItemGrabResult> later = scene.first->grabToImage();
-        QSignalSpy isThere(later.data(), &QQuickItemGrabResult::ready);
-        QTRY_COMPARE(isThere.count(), 1);
-        IconScene::settle();
+        QVERIFY(waitForPicture(scene));
         QTest::mouseRelease(scene.window, Qt::LeftButton, {}, held);
         IconScene::settle();
         // Nothing can take the icons then.
         scene.places->setLocked(true);
         scene.object->setProperty("acceptsFiles", false);
         scene.drag(from, from + QPoint(60, 0));
+        QVERIFY(waitForPicture(scene));
         scene.release(from + QPoint(60, 0));
         scene.places->setLocked(false);
         scene.object->setProperty("acceptsFiles", true);

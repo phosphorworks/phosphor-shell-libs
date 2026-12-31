@@ -15,12 +15,15 @@
 
 namespace PhosphorShellDesktop {
 
-IconDragData::IconDragData(std::vector<DraggedIcon> icons, int grabbed)
+IconDragData::IconDragData(std::vector<DraggedIcon> icons, int grabbed, const QByteArray& fileList)
     : m_icons(std::move(icons))
     , m_grabbed(grabbed)
 {
     // A drag needs a format. No other program knows this one, and it has no content.
     setData(QStringLiteral("application/x-desktop-icons"), {});
+    if (!fileList.isEmpty()) {
+        setData(QStringLiteral("text/uri-list"), fileList);
+    }
 }
 
 const std::vector<DraggedIcon>& IconDragData::icons() const
@@ -33,8 +36,13 @@ int IconDragData::grabbed() const
     return m_grabbed;
 }
 
-void IconDrag::start(const QVariantList& names, const QStringList& fileIds, int grabbed, const QImage& picture,
-                     QSizeF size)
+bool IconDragData::hasFormat(const QString& format) const
+{
+    return format != QLatin1String("text/uri-list") && QMimeData::hasFormat(format);
+}
+
+void IconDrag::start(const QVariantList& names, const QStringList& fileIds, const QByteArray& fileList, int grabbed,
+                     const QImage& picture, QSizeF size)
 {
     if (names.isEmpty() || names.size() != fileIds.size() || grabbed < 0 || grabbed >= names.size()) {
         return;
@@ -53,17 +61,18 @@ void IconDrag::start(const QVariantList& names, const QStringList& fileIds, int 
 
     // exec() runs an event loop, in which the view can go away with its monitor. So no code of the view is on the
     // stack then, and the application owns the drag.
-    const auto run = [icons = std::move(icons), grabbed, pixmap] {
+    const auto run = [icons = std::move(icons), fileList, grabbed, pixmap] {
         static bool s_runs = false;
         if (s_runs || !QGuiApplication::mouseButtons().testFlag(Qt::LeftButton)) {
             return;
         }
         s_runs = true;
         auto* const drag = new QDrag(qGuiApp);
-        drag->setMimeData(new IconDragData(icons, grabbed));
+        drag->setMimeData(new IconDragData(icons, grabbed, fileList));
         drag->setPixmap(pixmap);
         drag->setHotSpot({});
-        // The views do what the drop needs, so the answer has no meaning here.
+        // The views do what the drop needs. Another program does its copy or move itself, so its answer deletes no
+        // file.
         drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
         s_runs = false;
     };
