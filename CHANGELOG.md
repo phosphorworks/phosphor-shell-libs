@@ -686,6 +686,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   of the light Phosphor palette.
 - phosphor-shell-control-center: the quick settings (focus, night light and the others) stand on the card, as the
   tiles do. Before, they were on the recess, darker than the drawer.
+- **Breaking:** phosphor-shell-control-center: the button at the bottom right of the quick settings is "Settings" and not
+  "Appearance". It sends `settingsRequested()` and no longer `panelRequested("appearance")`, so a host must open its
+  settings app there. A computer with no battery has the same button, in the same place. (phosphorworks/workspace#28)
 - phosphor-shell-picker: `RetintController` no longer strips the brand stops. A palette without stops gets the
   stops of its own roles.
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and

@@ -587,6 +587,50 @@ TestCase {
         compare(findChild(cc, "quickSettingsBattery").visible, true);
     }
 
+    // The button for the settings stays in its corner, with and without a battery.
+    function test_the_settings_button_asks_the_host_data() {
+        return [
+            {
+                "tag": "left to right",
+                "mirrored": false
+            },
+            {
+                "tag": "right to left",
+                "mirrored": true
+            }
+        ];
+    }
+    function test_the_settings_button_asks_the_host(data) {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent);
+        cc.LayoutMirroring.enabled = data.mirrored;
+        const settings = [];
+        const panels = [];
+        cc.settingsRequested.connect(() => settings.push(true));
+        cc.panelRequested.connect(panel => panels.push(panel));
+        const main = findChild(cc, "control-center-main");
+        const button = findChild(cc, "quickSettingsSettings");
+        const row = findChild(cc, "quickSettingsBottomRow");
+        const inCorner = () => button.width > 0 && Math.abs(button.mapToItem(main, 0, 0).x - (data.mirrored ? 0 : main.width - button.width)) < 0.5;
+        compare(button.Accessible.name, "Settings");
+        tryVerify(inCorner);
+        // The row gets its height in the layout after the first one.
+        tryVerify(() => row.height > button.height);
+        const height = row.height;
+        mouseClick(button);
+        compare(settings.length, 1);
+
+        for (const battery of [true, false]) {
+            cc.batteryAvailable = battery;
+            compare(findChild(cc, "quickSettingsBattery").visible, battery);
+            waitForRendering(cc);
+            tryVerify(inCorner);
+            compare(row.height, height);
+        }
+        mouseClick(button);
+        compare(settings.length, 2);
+        compare(panels, []);
+    }
+
     // A tile with no service is dim and has no text for its state. The screen
     // reader still says the state.
     function test_a_tile_with_no_service_is_dim_with_no_text() {
@@ -647,7 +691,7 @@ TestCase {
         verify(cc);
         const message = findChild(cc, data.message);
         const main = findChild(cc, "control-center-main");
-        const lastRow = findChild(cc, "quickSettingsAppearanceRow");
+        const lastRow = findChild(cc, "quickSettingsBottomRow");
         const level = findChild(cc, "levelsGrid");
         tryVerify(() => level.visible && level.height > 0);
         // The panel keeps its place at the bar, so the distance to that end counts.
