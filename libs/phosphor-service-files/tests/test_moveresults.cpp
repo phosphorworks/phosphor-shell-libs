@@ -543,7 +543,7 @@ private Q_SLOTS:
         QVERIFY(put(from("Work/a"), "text"));
         ENDS(wait((*m_actions)->moveHere({from("Work/a")})), NoError);
         // The first look is for the count.
-        FileCalls::setStatError([=, looks = 0](const QByteArray& path) mutable {
+        FileCalls::setStatError([=, looks = 0](const QByteArray& path, int) mutable {
             if (path != from("Work") || ++looks != 2) {
                 return 0;
             }
@@ -690,7 +690,7 @@ private Q_SLOTS:
             QVERIFY(putSource(from("a"), isFolder));
             bool isGone = false;
             bool isWritten = false;
-            FileCalls::setStatError([&, looks = 0](const QByteArray& path) mutable {
+            FileCalls::setStatError([&, looks = 0](const QByteArray& path, int) mutable {
                 if (path != from("a") && !path.startsWith(from("a ("))) {
                     return 0;
                 }

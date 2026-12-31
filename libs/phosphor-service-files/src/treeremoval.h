@@ -23,6 +23,8 @@ struct RemovalFault
     int error = 0;
     /// Something of the entry is gone.
     bool isPartial = false;
+    /// The disk reported `error` for the entry itself, and no look tells if the entry is deleted.
+    bool isUnknown = false;
 };
 
 /// Removes an entry with all that is in it. `expected` is what the caller found
@@ -32,6 +34,9 @@ struct RemovalFault
 /// It works with open folders, one at a time, so a deep tree takes no stack
 /// and no more descriptors. A link is removed and never followed. A folder of
 /// the user gets the rights that its removal needs.
+///
+/// A disk can delete an entry and report an error. The entry counts as removed when a look
+/// proves it.
 [[nodiscard]] std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QByteArray& name,
                                                            const Node& expected,
                                                            const std::function<bool()>& shouldStop);

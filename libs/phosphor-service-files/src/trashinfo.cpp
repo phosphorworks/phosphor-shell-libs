@@ -164,7 +164,12 @@ bool removeInfo(const Descriptor& info, const QByteArray& entry, OwnInfo own)
         return false;
     }
     own.file = Descriptor();
-    return ::unlinkat(info.get(), name.constData(), 0) == 0;
+    if (::unlinkat(info.get(), name.constData(), 0) == 0) {
+        return true;
+    }
+    // A disk can delete it and report an error.
+    const auto left = freshNodeAt(info.get(), name);
+    return !left && left.error() == ENOENT;
 }
 
 std::expected<std::optional<NodeId>, int> infoOf(const Descriptor& info, const QByteArray& entry)

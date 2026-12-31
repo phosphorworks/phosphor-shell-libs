@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -54,7 +55,8 @@ private:
 
 Shared<FileCalls::Hook> s_hook;
 Shared<FileCalls::Stat> s_stat;
-Shared<std::function<int(const QByteArray&)>> s_statError;
+Shared<std::function<int(const QByteArray&, int)>> s_statError;
+std::atomic<long> s_diskKind = 0;
 Shared<FileCalls::Hook> s_renameFault;
 QList<FileCalls::Disk> s_disks;
 /// See setForgets().
@@ -295,7 +297,12 @@ QStringList FileCalls::idsIn(const QByteArray& folder, const QByteArrayList& nam
     return ids;
 }
 
-void FileCalls::setStatError(std::function<int(const QByteArray& path)> error)
+void FileCalls::setDiskKind(long kind)
+{
+    s_diskKind = kind;
+}
+
+void FileCalls::setStatError(std::function<int(const QByteArray& path, int flags)> error)
 {
     s_statError.set(std::move(error));
 }
@@ -344,6 +351,7 @@ void FileCalls::reset()
     s_hook.set({});
     s_stat.set({});
     s_statError.set({});
+    s_diskKind = 0;
     s_renameFault.set({});
     s_forgets.reset();
     s_disks.clear();
@@ -492,7 +500,7 @@ FAKE statx(int folder, const char* __restrict from, int flags, unsigned int mask
     if (from[0] == '\0') {
         if (const auto statError = s_statError.get(); statError && isFaked()) {
             t_isInHook = true;
-            const int error = (*statError)(pathOf(folder));
+            const int error = (*statError)(pathOf(folder), flags);
             t_isInHook = false;
             if (error != 0) {
                 return fail(error);
@@ -513,6 +521,26 @@ FAKE statx(int folder, const char* __restrict from, int flags, unsigned int mask
     }
     if (result == 0) {
         change(pathOf(folder, from), *info);
+    }
+    return result;
+}
+
+FAKE fstatfs(int file, struct statfs* info) noexcept
+{
+    static auto* const call = real<int(int, struct statfs*)>("fstatfs");
+    const int result = call(file, info);
+    if (const long kind = s_diskKind; result == 0 && kind != 0 && isFaked()) {
+        info->f_type = kind;
+    }
+    return result;
+}
+
+FAKE fstatfs64(int file, struct statfs64* info) noexcept
+{
+    static auto* const call = real<int(int, struct statfs64*)>("fstatfs64");
+    const int result = call(file, info);
+    if (const long kind = s_diskKind; result == 0 && kind != 0 && isFaked()) {
+        info->f_type = kind;
     }
     return result;
 }

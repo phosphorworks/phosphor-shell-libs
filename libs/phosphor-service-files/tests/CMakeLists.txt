@@ -66,6 +66,9 @@ target_link_libraries(test_phosphorservicefiles_trashsize PRIVATE ${CMAKE_DL_LIB
 _phosphorservicefiles_test(test_phosphorservicefiles_emptyraces
     test_emptyraces.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_emptyraces PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_deletefaults
+    test_deletefaults.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_deletefaults PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_desktopapps
     test_desktopapps.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_desktopapps PRIVATE ${CMAKE_DL_LIBS})

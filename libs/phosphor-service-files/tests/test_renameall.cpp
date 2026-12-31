@@ -1102,7 +1102,7 @@ private Q_SLOTS:
             hasRenamed = true;
             return EIO;
         });
-        FileCalls::setStatError([&hasRenamed](const QByteArray&) {
+        FileCalls::setStatError([&hasRenamed](const QByteArray&, int) {
             return hasRenamed ? EIO : 0;
         });
         const FileActionResult result = renameAll({"a"}, QStringLiteral("Trip"));
