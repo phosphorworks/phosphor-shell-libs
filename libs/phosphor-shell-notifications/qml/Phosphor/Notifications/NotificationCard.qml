@@ -15,6 +15,7 @@ FocusScope {
     property bool previews: Appearance.notificationPreviews
     property bool expanded: false
     property bool replying: false
+    property alias replyText: replyInput.text
     // Above 1, the card is the top of the stack of its app.
     property int stackCount: 1
     property bool stackOpen: false
@@ -407,9 +408,18 @@ FocusScope {
                 text: label.replace(/&/g, "&&")
                 Accessible.name: label
                 enabled: replyInput.text.trim().length > 0
-                onClicked: if (enabled && root.backend && root.backend.reply(root.notification.id, replyInput.text)) {
+                onClicked: {
+                    if (!enabled || !root.backend)
+                        return;
+                    // The answer can close the message, and then the list can release this card before the call returns.
+                    const text = replyInput.text;
                     replyInput.clear();
                     root.closeReply();
+                    if (root.backend.reply(root.notification.id, text))
+                        return;
+                    replyInput.text = text;
+                    root.replying = true;
+                    replyInput.forceActiveFocus();
                 }
             }
         }

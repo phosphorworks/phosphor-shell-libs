@@ -58,7 +58,10 @@ JSON persistence. The demo `../../examples/phosphor-toast-demo/` uses the rules 
 ## Design notes
 
 - **Pause while you read.** A card with the pointer or the focus asks the backend to pause the expiry. The pause has
-  the holder key `center`, so it does not end the pause of a popup.
+  the holder key `center`, so it does not end the pause of a popup. An open reply has a pause with the key `reply`.
+- **An open reply keeps its place.** No new card comes above a card with an open reply, and no closed stack takes it in.
+  The usual order comes back when the field closes. The center holds the texts by the ID of the message, and only while
+  the center exists.
 - **Hidden previews hide everything.** With `previews: false`, a card shows the app only. It also closes an open reply.
 
 ## Dependencies
