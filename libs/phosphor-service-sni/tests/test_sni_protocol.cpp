@@ -47,16 +47,16 @@ public:
         m_itemIsMenu = itemIsMenu;
     }
 
-    void setFailMenuReads(bool fail)
+    void setFailReads(bool fail)
     {
         QMutexLocker lock(&m_mutex);
-        m_failMenuReads = fail;
+        m_failReads = fail;
     }
 
-    int menuReadCount() const
+    int readCount() const
     {
         QMutexLocker lock(&m_mutex);
-        return m_menuReadCount;
+        return m_readCount;
     }
 
     void setWindowIdVariant(const QVariant& value)
@@ -82,45 +82,23 @@ public:
     bool handleMessage(const QDBusMessage& message, const QDBusConnection& bus) override
     {
         if (message.interface() == QLatin1String("org.freedesktop.DBus.Properties")
-            && message.member() == QLatin1String("Get")) {
-            const QString prop = message.arguments().value(1).toString();
-            QVariant value;
-            if (prop == QLatin1String("Id")) {
-                value = QStringLiteral("org.example.TrayApp");
-            } else if (prop == QLatin1String("Title")) {
-                value = QStringLiteral("Tray App");
-            } else if (prop == QLatin1String("Category")) {
-                value = QStringLiteral("ApplicationStatus");
-            } else if (prop == QLatin1String("Status")) {
-                value = QStringLiteral("Active");
-            } else if (prop == QLatin1String("WindowId")) {
-                QMutexLocker lock(&m_mutex);
-                value = m_windowId;
-            } else if (prop == QLatin1String("ItemIsMenu")) {
-                QMutexLocker lock(&m_mutex);
-                if (m_failMenuReads) {
-                    bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.Failed"),
-                                                      QStringLiteral("menu unavailable")));
-                    return true;
-                }
-                value = m_itemIsMenu;
-            } else if (prop == QLatin1String("Menu")) {
-                QMutexLocker lock(&m_mutex);
-                ++m_menuReadCount;
-                if (m_failMenuReads) {
-                    bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.Failed"),
-                                                      QStringLiteral("menu unavailable")));
-                    return true;
-                }
-                value = QVariant::fromValue(QDBusObjectPath(m_menuPath));
-            } else if (prop.endsWith(QLatin1String("Name")) || prop == QLatin1String("IconThemePath")) {
-                value = QString();
-            } else {
-                bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.UnknownProperty"),
-                                                  QStringLiteral("none")));
+            && message.member() == QLatin1String("GetAll")) {
+            QMutexLocker lock(&m_mutex);
+            ++m_readCount;
+            if (m_failReads) {
+                bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.Failed"),
+                                                  QStringLiteral("not now")));
                 return true;
             }
-            bus.send(message.createReply({QVariant::fromValue(QDBusVariant(value))}));
+            bus.send(message.createReply({QVariant(QVariantMap{
+                {QStringLiteral("Id"), QStringLiteral("org.example.TrayApp")},
+                {QStringLiteral("Title"), QStringLiteral("Tray App")},
+                {QStringLiteral("Category"), QStringLiteral("ApplicationStatus")},
+                {QStringLiteral("Status"), QStringLiteral("Active")},
+                {QStringLiteral("WindowId"), m_windowId},
+                {QStringLiteral("ItemIsMenu"), m_itemIsMenu},
+                {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath(m_menuPath))},
+            })}));
             return true;
         }
 
@@ -158,8 +136,8 @@ private:
     mutable QMutex m_mutex;
     QString m_menuPath = QStringLiteral("/Menu/Initial");
     bool m_itemIsMenu = false;
-    bool m_failMenuReads = false;
-    int m_menuReadCount = 0;
+    bool m_failReads = false;
+    int m_readCount = 0;
     QVariant m_windowId = QVariant::fromValue<qint32>(0);
     QStringList m_calls;
 };
@@ -576,17 +554,17 @@ private Q_SLOTS:
         QVERIFY(lastRoles.contains(StatusNotifierItemModel::ItemIsMenuRole));
 
         // Transient D-Bus errors during async NewMenu refresh preserve the last known good menuPath and itemIsMenu.
-        const int readsBeforeError = peerThread.peer()->menuReadCount();
-        peerThread.peer()->setFailMenuReads(true);
+        const int readsBeforeError = peerThread.peer()->readCount();
+        peerThread.peer()->setFailReads(true);
         peerThread.emitNewMenu(itemPath);
-        QTRY_VERIFY_WITH_TIMEOUT(peerThread.peer()->menuReadCount() > readsBeforeError, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(peerThread.peer()->readCount() > readsBeforeError, 3000);
         QTest::qWait(50);
         QCOMPARE(item->menuPath(), QStringLiteral("/Menu/Updated"));
         QCOMPARE(item->itemIsMenu(), true);
         QCOMPARE(menuSpy.count(), 1);
 
         // Once the peer recovers, a subsequent NewMenu updates cleanly.
-        peerThread.peer()->setFailMenuReads(false);
+        peerThread.peer()->setFailReads(false);
         peerThread.peer()->setMenuState(QStringLiteral("/Menu/Recovered"), false);
         peerThread.emitNewMenu(itemPath);
         QTRY_COMPARE_WITH_TIMEOUT(item->menuPath(), QStringLiteral("/Menu/Recovered"), 3000);

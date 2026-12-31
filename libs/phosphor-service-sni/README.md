@@ -23,7 +23,7 @@ It has no UI. The shell decides how to show the tray slot (capsule, dock, panel 
 | `TrayPolicyTable` | QObject-free policy table that sorts and partitions tray entries into bar and overflow lists over integer indices. |
 | `StatusNotifierHost` | The host of one shell. It owns `SniItemStore`, exposes `store()`, registers the watcher service if absent, and manages live items. |
 | `StatusNotifierWatcher` | Implements `org.kde.StatusNotifierWatcher`, so apps and other hosts can find the host. |
-| `StatusNotifierItem` | Live proxy for one tray item. It syncs updates into `SniItemStore` and renders icons (`QImage`). |
+| `StatusNotifierItem` | Live proxy for one tray item. It reads all properties with one asynchronous call, syncs updates into `SniItemStore` and renders icons (`QImage`). |
 | `StatusNotifierItemModel` | `QAbstractListModel` backed by `SniItemHandle` entries and a dense per-row icon URL cache. |
 | `DBusMenuModel` | `QAbstractListModel` backed by `DBusMenuStore` for one level of a `com.canonical.dbusmenu` tree. |
 | `TrayItems` | Presentation policy controller backed by `TrayPolicyTable` with incremental `dataChanged` updates and O(1) instance lookup. |

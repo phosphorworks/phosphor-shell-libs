@@ -10,8 +10,10 @@
 #include "dbustypes.h"
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QImage>
 #include <QLoggingCategory>
 #include <QPointer>
@@ -20,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <memory_resource>
 #include <vector>
 
@@ -85,6 +88,7 @@ public:
     uint revision = 0;
     quint64 proxyGeneration = 0;
     QPointer<QDBusPendingCallWatcher> pendingLayoutWatcher;
+    QPointer<QDBusPendingCallWatcher> pendingThemePaths;
     bool rebuildScheduled = false;
     bool inReset = false;
     bool deferredRebuild = false;
@@ -93,6 +97,7 @@ public:
     DBusMenuStore store;
 
     void buildProxy();
+    void readThemePaths();
     void refresh();
     void scheduleProxyRebuild();
     void runScheduledRebuild();
@@ -219,6 +224,12 @@ void DBusMenuModel::Private::buildProxy()
         pendingLayoutWatcher->deleteLater();
         pendingLayoutWatcher.clear();
     }
+    if (pendingThemePaths) {
+        pendingThemePaths->disconnect(q);
+        pendingThemePaths->deleteLater();
+        pendingThemePaths.clear();
+    }
+    themePaths.clear();
     if (service.isEmpty() || path.isEmpty()) {
         return;
     }
@@ -230,7 +241,39 @@ void DBusMenuModel::Private::buildProxy()
                      [this](const DBusMenuItemPropertiesList& u, const DBusMenuItemKeysList& r) {
                          onPropertiesUpdated(u, r);
                      });
-    themePaths = proxy->iconThemePath();
+    readThemePaths();
+}
+
+void DBusMenuModel::Private::readThemePaths()
+{
+    // The app can be slow or silent, so the thread does not wait for it. The bus ends the read when the app goes away.
+    static constexpr int kNoTimeout = std::numeric_limits<int>::max();
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                       QStringLiteral("Get"));
+    call << QStringLiteral("com.canonical.dbusmenu") << QStringLiteral("IconThemePath");
+    auto* const read = new QDBusPendingCallWatcher(proxy->connection().asyncCall(call, kNoTimeout), q);
+    pendingThemePaths = read;
+    QObject::connect(read, &QDBusPendingCallWatcher::finished, q, [this, read] {
+        read->deleteLater();
+        pendingThemePaths.clear();
+        const QDBusPendingReply<QDBusVariant> reply(*read);
+        if (reply.isError()) {
+            return;
+        }
+        const QVariant value = reply.value().variant();
+        const QStringList paths = value.typeId() == QMetaType::QStringList ? value.toStringList() : QStringList();
+        if (paths == themePaths) {
+            return;
+        }
+        themePaths = paths;
+        // Entries that came first can have icons in these folders.
+        store.invalidateIconCaches();
+        if (!inReset && store.rowCount() > 0) {
+            Q_EMIT q->dataChanged(
+                q->index(0), q->index(static_cast<int>(store.rowCount()) - 1),
+                {DBusMenuModel::IconUrlRole, DBusMenuModel::IconImageRole, DBusMenuModel::IconIsMaskRole});
+        }
+    });
 }
 
 void DBusMenuModel::Private::refresh()

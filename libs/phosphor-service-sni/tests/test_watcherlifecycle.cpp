@@ -50,7 +50,8 @@ public:
 
     bool handleMessage(const QDBusMessage& message, const QDBusConnection& bus) override
     {
-        if (message.interface() != propertiesInterface || message.member() != QLatin1String("Get")) {
+        if (message.interface() != propertiesInterface
+            || (message.member() != QLatin1String("Get") && message.member() != QLatin1String("GetAll"))) {
             bus.send(message.createReply());
             return true;
         }
@@ -79,25 +80,14 @@ public:
             QCoreApplication::quit();
             return true;
         }
-        QVariant value;
-        if (property == QLatin1String("Id") || property == QLatin1String("Title"))
-            value = message.path();
-        else if (property == QLatin1String("Status"))
-            value = QStringLiteral("Active");
-        else if (property == QLatin1String("Category"))
-            value = QStringLiteral("ApplicationStatus");
-        else if (property == QLatin1String("ItemIsMenu"))
-            value = false;
-        else if (property == QLatin1String("Menu"))
-            value = QVariant::fromValue(QDBusObjectPath(QStringLiteral("/Menu")));
-        else if (property.endsWith(QLatin1String("Name")) || property == QLatin1String("IconThemePath"))
-            value = QString();
-        else {
-            bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.UnknownProperty"),
-                                              QStringLiteral("No image payload")));
-            return true;
-        }
-        bus.send(message.createReply({QVariant::fromValue(QDBusVariant(value))}));
+        bus.send(message.createReply({QVariant(QVariantMap{
+            {QStringLiteral("Id"), message.path()},
+            {QStringLiteral("Title"), message.path()},
+            {QStringLiteral("Status"), QStringLiteral("Active")},
+            {QStringLiteral("Category"), QStringLiteral("ApplicationStatus")},
+            {QStringLiteral("ItemIsMenu"), false},
+            {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath(QStringLiteral("/Menu")))},
+        })}));
         return true;
     }
 };

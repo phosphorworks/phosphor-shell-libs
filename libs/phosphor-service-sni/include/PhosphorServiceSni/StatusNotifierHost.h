@@ -51,6 +51,7 @@ public:
     void setActivationTokenSource(StatusNotifierItem::ActivationTokenSource source);
 
 Q_SIGNALS:
+    /// The app of the item has answered, so the item has its values. An app that does not answer gets no item.
     void itemAdded(StatusNotifierItem* item);
     void itemRemoved(StatusNotifierItem* item);
     void itemCountChanged();

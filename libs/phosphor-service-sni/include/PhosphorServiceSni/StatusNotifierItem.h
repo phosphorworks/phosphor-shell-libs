@@ -88,6 +88,8 @@ public:
     [[nodiscard]] qint32 windowId() const;
     [[nodiscard]] QString dbusService() const;
     [[nodiscard]] QString dbusPath() const;
+    /// True from the first answer of the app. The item reads its properties without a wait, so all of them are empty
+    /// after the constructor. validChanged() is the last signal of the first answer.
     [[nodiscard]] bool isValid() const;
 
     /// Preferred render size in logical pixels. Passed through to the

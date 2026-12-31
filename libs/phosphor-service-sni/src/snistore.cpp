@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -192,23 +193,27 @@ SniItemHandle SniItemStore::insertItem(const QString& canonical, const QString& 
         m_slots.push_back(Slot{});
     }
 
-    const uint32_t denseIdx = static_cast<uint32_t>(m_handles.size());
+    // An app that answers late gets its place in the order of the registrations.
+    const auto place = std::ranges::upper_bound(m_hot, registrationSeq, {}, &SniItemHot::registrationSeq);
+    const std::ptrdiff_t denseIdx = std::distance(m_hot.begin(), place);
     Slot& slot = m_slots[slotIdx];
-    slot.denseIndex = denseIdx;
     slot.alive = true;
 
     const SniItemHandle handle{slotIdx, slot.generation};
-    m_handles.push_back(handle);
+    m_handles.insert(m_handles.begin() + denseIdx, handle);
 
     SniItemHot hot;
     hot.registrationSeq = registrationSeq;
-    m_hot.push_back(hot);
+    m_hot.insert(place, hot);
 
     SniItemCold cold;
     cold.canonical = canonical;
     cold.dbusService = dbusService;
     cold.dbusPath = dbusPath;
-    m_cold.push_back(std::move(cold));
+    m_cold.insert(m_cold.begin() + denseIdx, std::move(cold));
+    for (std::size_t i = static_cast<std::size_t>(denseIdx); i < m_handles.size(); ++i) {
+        m_slots[m_handles[i].index].denseIndex = static_cast<uint32_t>(i);
+    }
     m_canonicalToSlot.insert(canonical, slotIdx);
 
     if (createdOut) {
@@ -929,6 +934,13 @@ const DBusMenuRowHot* DBusMenuStore::hotAt(std::size_t denseIdx) const noexcept
 const DBusMenuRowCold* DBusMenuStore::coldAt(std::size_t denseIdx) const noexcept
 {
     return (denseIdx < m_cold.size()) ? &m_cold[denseIdx] : nullptr;
+}
+
+void DBusMenuStore::invalidateIconCaches() noexcept
+{
+    for (DBusMenuRowCold& cold : m_cold) {
+        cold.iconCacheValid = false;
+    }
 }
 
 void DBusMenuStore::setIconCacheAt(std::size_t denseIdx, const QImage& image, const QString& dataUrl, bool isMask) const

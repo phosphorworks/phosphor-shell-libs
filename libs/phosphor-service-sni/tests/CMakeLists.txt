@@ -60,4 +60,6 @@ _phosphorservicesni_test(test_phosphorservicesni_watcherlifecycle test_watcherli
 _phosphorservicesni_test(test_phosphorservicesni_dbusmenumodel test_dbusmenumodel.cpp)
 _phosphorservicesni_test(test_phosphorservicesni_store test_snistore.cpp)
 _phosphorservicesni_test(test_phosphorservicesni_protocol test_sni_protocol.cpp)
+# An app that answers late or never does not stop the thread of the shell.
+_phosphorservicesni_test(test_phosphorservicesni_silentapp test_silentapp.cpp)
 _phosphorservicesni_test(test_phosphorservicesni_benchmark test_sni_benchmark.cpp)
