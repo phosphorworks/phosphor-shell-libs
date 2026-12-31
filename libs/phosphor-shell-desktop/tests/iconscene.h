@@ -262,6 +262,10 @@ private:
             property bool menuOnIcons: false
             property point menuAt
             property int folderCount: 0
+            // Each cut, copy and paste, with its names and its ids.
+            property var clips: []
+            property list<var> cutNames: []
+            property list<string> cutIds: []
 
             function monitorOf(view, primary) {
                 return { identity: "", name: view.monitor, columns: view.columns, rows: view.rows, primary: primary };
@@ -305,6 +309,11 @@ private:
                 iconsShown: root.shown
                 problem: root.problem
                 previews: root.previews
+                cutNames: root.cutNames
+                cutIds: root.cutIds
+                onCutRequested: (names, fileIds) => root.clips = root.clips.concat([["cut", names, fileIds]])
+                onCopyRequested: names => root.clips = root.clips.concat([["copy", names]])
+                onPasteRequested: root.clips = root.clips.concat([["paste"]])
                 onOpenRequested: names => {
                     root.opened = names;
                     ++root.openCount;

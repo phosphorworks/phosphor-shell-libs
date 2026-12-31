@@ -6,6 +6,7 @@
 #include "desk.h"
 
 #include <QRandomGenerator>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -1786,6 +1787,31 @@ private Q_SLOTS:
         selection.select({"a"_ba});
         QCOMPARE(selection.count(), 0);
         QVERIFY(selection.values(QStringLiteral("label")).isEmpty());
+    }
+
+    // Equal keys need the same bytes and the same id. "\xc3\xa9" is a letter in UTF-8, and "\xe9" is one in Latin 1.
+    void theKeyOfAFile()
+    {
+        const IconSelection selection;
+        const QList<std::pair<QByteArray, QString>> files{
+            {"a", u"1"_s},    {"a", u"2"_s}, {"a", {}},        {"a1", {}},      {"b", u"1"_s}, {"\xff", u"1"_s},
+            {"\xfe", u"1"_s}, {"\xe9", {}},  {"\xc3\xa9", {}}, {"a", u"1/2"_s}, {"A", u"1"_s}};
+        QVariantList names;
+        QStringList ids;
+        for (const auto& [name, id] : files) {
+            names.append(name);
+            ids.append(id);
+        }
+        const QStringList keys = selection.keysOf(names, ids);
+        QCOMPARE(keys.size(), files.size());
+        QCOMPARE(QSet<QString>(keys.begin(), keys.end()).size(), files.size());
+        for (qsizetype i = 0; i < files.size(); ++i) {
+            QCOMPARE(selection.keyOf(names[i], ids[i]), keys[i]);
+        }
+        // A name can come as text too.
+        QCOMPARE(selection.keyOf(u"\u00e9"_s, {}), selection.keyOf("\xc3\xa9"_ba, {}));
+        ids.removeLast();
+        QCOMPARE(selection.keysOf(names, ids), QStringList());
     }
 
     void stepsFollowTheGrid()
