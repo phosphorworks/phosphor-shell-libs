@@ -624,7 +624,7 @@ whole, and it is never merged. The library deletes nothing of the old entry.
   - `CanBeInTrash`: no look told where the entry is, such as after a read error, or `emptyTrash()` works on it at that
     moment. That is so too when the trash is not at its place, such as when its disk is not mounted, or when another
     program removed the whole folder of the trash. There is no path when `emptyTrash()` could not give the entry its
-    name back. Its result told the hidden name.
+    name back. Its result told the new or the hidden name.
   - `NotInTrash`: the library opened the trash, and the entry is not there any more, or another file has its name. There
     is no path.
   - `NotTold`: the entry has its name, or the next undo can bring it back. The value is the same when another program
@@ -646,10 +646,10 @@ whole, and it is never merged. The library deletes nothing of the old entry.
 - **Itself.** A file never replaces itself.
 - **Undo.** First the library looks for the old entry in the trash. When it is not there any more, the undo changes
   nothing for this entry, and the new one stays. The failure has `NotInTrash` and `Unchanged`. That is so too when the
-  look fails, when the entry has only a hidden name, and when an `emptyTrash()` of this process works on it. It is so
-  too when the trash cannot be used, such as a link in its place or a trash with no right to write. `replacedState` is
-  `InTrash` then when the old entry was seen there. The step of the undo is gone then, and the next `undo()` takes the
-  action before it.
+  look fails, when an `emptyTrash()` could not give the entry its name back, and when an `emptyTrash()` of this process
+  works on it. It is so too when the trash cannot be used, such as a link in its place or a trash with no right to
+  write. `replacedState` is `InTrash` then when the old entry was seen there. The step of the undo is gone then, and the
+  next `undo()` takes the action before it.
 - **The two parts of the undo.** The new entry goes back, or a copy goes to the trash. Then the old one comes from the
   trash. When the first part fails, the old one stays in the trash. When only the second part fails, `outcome` is
   `OriginalGone`, because the new entry went back. That is so too when the old one came back only in part (`isPartial`),
@@ -826,9 +826,9 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
 - **A trash that moves away.** Before each entry, empty opens the trash again from its path. When another folder is
   there, it stops in that trash with `ChangedSince`. Each entry that it did not come to is in `failures`.
 - **What the failures of empty tell.** `isInTrash` is true when a look after the failure found the entry in the trash,
-  at its name or at its hidden name. When it is false, the entry can be gone or can still be there. `isUnsure` is true
-  for an entry that is not sure to be trash. `UsedByUndo` tells that an undo of a "Replace" used this file at that
-  moment. The entry stays, and the next call can delete it.
+  at its name, or at the new or hidden name that the `reason` tells. When it is false, the entry can be gone or can
+  still be there. `isUnsure` is true for an entry that is not sure to be trash. `UsedByUndo` tells that an undo of a
+  "Replace" used this file at that moment. The entry stays, and the next call can delete it.
 - **Full disk.** The private name needs a small new info file. When there is no space, a file goes directly, and then
   the folders try again. A folder goes directly only when nothing else gives space. An undo of this process does not
   take an entry that goes directly.
@@ -875,8 +875,9 @@ Other programs can change the trash at the same time. These cases stay open:
   moment leaves it in the trash with that name and with its info file. A folder can then have only a part of its files,
   and nothing tells that later. On a full disk, this can happen at the old name.
 - When the program or the object ends while empty works on a folder, no result comes. When another entry has the name
-  of the folder by then, the hidden name stays, and at most a warning in the log tells it. The next `listTrash()`
-  counts such an entry as a normal one.
+  of the folder by then, the folder gets a number, and nothing tells it. When the disk gives it no name again, the
+  hidden name stays, and at most a warning in the log tells it. The next `listTrash()` counts such an entry as a normal
+  one.
 - An end of the process while an entry gets its hidden name can leave a second info file, with the hidden name. It has
   no entry, and nothing removes it.
 - An info file goes only when it is the one that the library made or read. When another program replaced it, the file
@@ -885,10 +886,12 @@ Other programs can change the trash at the same time. These cases stay open:
   one is then gone.
 - On a disk with no safe rename, an entry gets its hidden name with a plain rename. The name is random and was free just
   before. When another program puts a file at that name in between, that file is gone.
-- When empty cannot remove an entry, the entry gets its name back. When that name is taken, or the disk has no safe
-  rename or no space, the entry keeps the hidden name. The `reason` of its failure tells it.
-  When the entry came just then, its info file can be a copy of the one of the entry before, or tell no old place. It
-  then counts as not sure.
+- When empty cannot remove an entry or is canceled, the entry gets its name back. When that name is taken, it gets a
+  number, such as "trip 2", and its info file gets that name too. The entry keeps the hidden name when
+  the disk has no safe rename or no space, when it reports another error, or when 1000 names are taken. It also does
+  when another program changed the entry just before and its name is taken. The `reason` of its failure tells the new
+  or the hidden name. When the entry came just then, its info file can be a copy of the one of the entry before, or
+  tell no old place. It then counts as not sure.
 - After a removal that failed, the info file has the same text as before. It is a new file with the rights 0600.
 - Empty knows an entry and its info file by device, inode and time of birth. On a disk with no time of birth, a new
   entry looks the same when it has the name and the inode of the old one, and its info file the inode of the old info

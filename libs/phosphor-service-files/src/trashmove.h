@@ -41,8 +41,8 @@ enum class InTrash : quint8 {
     There,
     /// The trash is there, and the name in it is free, or another entry has it.
     Gone,
-    /// The same, but an `emptyTrash()` of this process gave it a hidden name. It does not get its
-    /// name back when that is taken.
+    /// The same, but an `emptyTrash()` of this process gave it a hidden name, or a number
+    /// because its name was taken.
     Hidden,
     /// The trash does not open or is on another disk, and its path does not lead to the entry. That
     /// is so when the disk of the entry is not mounted, so the entry can be there.

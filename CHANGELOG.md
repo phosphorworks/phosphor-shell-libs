@@ -72,6 +72,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `emptyTrash()` counts an entry as deleted when the disk deletes it and reports an error, and its
   info file goes. When no look can tell if the entry is deleted, `reason` says that, and the info file stays.
   (phosphorworks/workspace#287)
+- phosphor-service-files: when `emptyTrash()` cannot delete an entry or is canceled, and another entry has the name by
+  then, the entry gets a number, such as "trip 2". Its info file gets that name too. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileConflictAnswer::Replace` puts the old file in the trash, and the new one gets its name.
   `FileConflict::canReplace` is false when the old file has no trash or when the disk has no safe rename. When one of
   the two files changed since the question, the question comes again. `FileActionFailure::replacedAt` tells where the

@@ -625,7 +625,8 @@ private Q_SLOTS:
         QTest::newRow("the name of the info file") << QByteArray("linkat");
     }
 
-    /// The entry cannot go, and its way back fails. Its info file has the hidden name too.
+    /// The entry cannot go, and each name for its way back is taken. Its info file has the hidden
+    /// name too.
     void hiddenInfoFileIsTold()
     {
         QFETCH(QByteArray, function);
@@ -635,7 +636,7 @@ private Q_SLOTS:
         FileCalls::setHook([&function](const Call& call) {
             const bool isRemoval =
                 call.function == "unlinkat" && isHidden(call.from) && call.folder == trash() + "/files";
-            const bool isBack = call.function == function && (call.to == "a" || call.to == "a.trashinfo");
+            const bool isBack = call.function == function && call.to.startsWith('a');
             return isRemoval ? EACCES : isBack ? EEXIST : 0;
         });
         const FileActionResult emptied = wait((*m_actions)->emptyTrash(list));
