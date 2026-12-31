@@ -148,6 +148,8 @@ set(phosphorservicefiles_SRCS
     src/nodeid.cpp
     src/opentarget.cpp
     src/opentarget.h
+    src/removalend.cpp
+    src/removalend.h
     src/removals.cpp
     src/removals.h
     src/renaming.cpp

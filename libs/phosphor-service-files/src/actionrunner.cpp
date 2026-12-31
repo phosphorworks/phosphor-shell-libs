@@ -9,6 +9,7 @@
 #include "folderscan.h"
 #include "mimeappsfile.h"
 #include "nametext.h"
+#include "removalend.h"
 #include "transferundo.h"
 
 #include <PhosphorServiceFiles/FileName.h>
@@ -129,13 +130,36 @@ ActionProblem moveProblem(const Descriptor& folder, const MoveProblem& move, con
 /// action made it. No call here can remove a file with content.
 Done removeAside(const Descriptor& folder, const QByteArray& aside, const MadeEntry& made, const QString& what)
 {
+    const Held held = holdEntry(folder, aside);
     const auto now = freshNodeAt(folder.get(), aside);
     if (!now || !isAsMade(folder, aside, *now, made)) {
         return std::unexpected(changedProblem(what));
     }
     if (::unlinkat(folder.get(), aside.constData(), S_ISDIR(now->mode) ? AT_REMOVEDIR : 0) != 0) {
-        const bool isFull = errno == ENOTEMPTY || errno == EEXIST;
-        return std::unexpected(isFull ? changedProblem(what) : systemProblem(folder, errno, what));
+        const int error = errno;
+        if (error == ENOTEMPTY || error == EEXIST) {
+            return std::unexpected(changedProblem(what)); // another program put something in it
+        }
+        const auto end = endOf(folder, aside, held, now->id, {error});
+        const bool isUnknown = !end && end.error().isUnknown;
+        const auto left = freshNodeAt(folder.get(), aside);
+        // Nobody else knows the hidden name, so a free one is enough for an entry with no content.
+        if (end || (isUnknown && !left && left.error() == ENOENT)) {
+            return {};
+        }
+        if (isUnknown && (!left || left->id != now->id)) {
+            return std::unexpected(unknownEnd(error, what));
+        }
+        if (left ? left->id != now->id : left.error() == ENOENT) {
+            return std::unexpected(changedProblem(what)); // another program moved it away
+        }
+        // The entry is there, so an error such as "missing" is not true.
+        ActionProblem problem = systemProblem(folder, error, what);
+        if (problem.error == FileActionError::SourceMissing || problem.error == FileActionError::FolderUnusable) {
+            problem = {.error = FileActionError::OtherError,
+                       .reason = what + QLatin1String(": the disk did not remove it")};
+        }
+        return std::unexpected(std::move(problem));
     }
     return {};
 }

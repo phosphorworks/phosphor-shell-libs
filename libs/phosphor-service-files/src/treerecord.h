@@ -36,7 +36,8 @@ inline constexpr qint64 kLongestStepNs = 2'000'000'000;
 class TreeRecord
 {
 public:
-    void add(const SourceWalk::Item& item);
+    /// `path` is that of `SourceWalk::pathOf()`.
+    void add(const SourceWalk::Item& item, const QByteArray& path);
     /// Call it after the last `add()`.
     void close();
     /// The id of the entry itself, which is the first `add()`. Empty for an empty record.
@@ -45,6 +46,8 @@ public:
         return m_top;
     }
 
+    /// An entry with this id is in the record. It can have changed.
+    [[nodiscard]] bool hasId(const NodeId& id) const;
     /// The entry is in the record, with the same size and time. For a folder, only
     /// its identity counts, because the removal of its files changes it.
     [[nodiscard]] bool has(const Node& node) const;
@@ -55,6 +58,12 @@ public:
     /// The caller gave the entry another name, which changes only
     /// `Node::changed`. `node` is the entry after that.
     void setRenamed(const Node& node);
+    /// The entry with this path has the path `now`.
+    void setPath(const QByteArray& path, const QByteArray& now);
+    /// `rest` is what is left of the same entry, and a part is missing in it. A part is there when
+    /// it has another place in `rest`, or when something new has its place, such as another version
+    /// of a file. False when another entry has the name now.
+    [[nodiscard]] bool hasMissing(const TreeRecord& rest) const;
     /// How long the clock of the disk must go on until each change of an entry gives it
     /// a time that is not in the record, in nanoseconds. 0 or less when that is so now.
     /// `clock` is a file that was new on the same disk after the last `add()`. The times
@@ -75,10 +84,9 @@ private:
         qint64 modified = 0;
         qint64 changed = 0;
         quint32 links = 1;
-        /// Its place. Only the comparison of two records looks at it, because the removal gives
-        /// each file a hidden name.
-        NodeId parent = {};
-        QByteArray name = {};
+        /// Its place, from the entry itself on. No look at one entry uses it, because the removal
+        /// gives each file a hidden name. It is a path, because a disk can give a folder another id.
+        QByteArray path = {};
 
         [[nodiscard]] auto operator<=>(const Entry&) const = default;
         /// `time` is far in the future. False for a file with more hard links, because its
@@ -98,6 +106,22 @@ private:
                                                               SourceWalk::Specials specials,
                                                               const std::function<bool()>& shouldStop);
 
+/// What is left of an entry with a record. All are false when it cannot be read.
+struct Rest
+{
+    bool isRead = false;
+    /// All of it is in the record, and nobody changed it.
+    bool isRecorded = false;
+    /// A part of the record is not there (`TreeRecord::hasMissing()`).
+    bool hasMissing = false;
+    TreeRecord entries = {};
+};
+
+/// Looks at what is left of the entry `name`. Another program can change it at the same time, so
+/// a part is missing only when a second look does not find it too.
+[[nodiscard]] Rest lookAtRest(const Descriptor& parent, const QByteArray& name, const TreeRecord& known,
+                              const std::function<bool()>& shouldStop);
+
 /// What `removeRecorded()` did.
 struct Removal
 {
@@ -108,7 +132,8 @@ struct Removal
     /// The name is free or cannot be read, and the disk tells neither a deletion nor another
     /// place.
     bool isLost = false;
-    /// At least one entry went.
+    /// At least one entry went, or nothing finds it after its removal failed. Another program
+    /// can have deleted it.
     bool hasRemoved = false;
     /// The name of the entry itself, when it could not get its own one again. Else
     /// empty.

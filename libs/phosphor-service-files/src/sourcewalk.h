@@ -47,8 +47,6 @@ public:
         /// For `Entry` and `Leave`, the entry itself. The one of a folder can be
         /// read.
         Descriptor file{};
-        /// The folder that holds it. Empty for the first entry.
-        NodeId parent = {};
     };
 
     /// What a pipe, a socket or a device is for the walk. It is never opened.
@@ -73,6 +71,11 @@ public:
     }
     /// The path of an entry of `folder()`, from the first entry on.
     [[nodiscard]] QByteArray pathOf(const QByteArray& name) const;
+    /// The path of the entry that `next()` gave last.
+    [[nodiscard]] QByteArray pathOf(const Item& item) const
+    {
+        return item.step == Step::Enter ? pathOf(QByteArray()).chopped(1) : pathOf(item.name);
+    }
 
 private:
     struct Level

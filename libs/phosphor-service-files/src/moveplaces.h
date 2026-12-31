@@ -14,6 +14,8 @@
 
 #include <QString>
 
+#include <functional>
+
 namespace PhosphorServiceFiles {
 
 /// What a look at the new one finds.
@@ -46,12 +48,17 @@ enum class Original : quint8 {
     /// It has its name, or another name or place. An entry that another program put at the name
     /// counts too, such as after a save that makes a new file.
     There,
+    /// As `There`, and a part of it is missing.
+    Partial,
     Gone,
     /// The disk does not tell it, such as after a read error.
     Unknown,
 };
 
 [[nodiscard]] Original lookForOriginal(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry);
+/// The same, and it looks for each part of `known` too. Only this one gives `Partial`.
+[[nodiscard]] Original lookForParts(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry,
+                                    const TreeRecord& known, const std::function<bool()>& shouldStop);
 
 struct MovePlaces
 {

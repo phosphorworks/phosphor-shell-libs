@@ -37,9 +37,18 @@ Original lookForOriginal(const Descriptor& folder, const QByteArray& name, const
     return now.error() == ENOENT && isDeleted(entry.file, entry.node) ? Original::Gone : Original::Unknown;
 }
 
+Original lookForParts(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry, const TreeRecord& known,
+                      const std::function<bool()>& shouldStop)
+{
+    const bool hasMissing = lookAtRest(folder, name, known, shouldStop).hasMissing;
+    // After the look at the parts, because the whole original can go during it.
+    const Original original = lookForOriginal(folder, name, entry);
+    return hasMissing && original == Original::There ? Original::Partial : original;
+}
+
 MovePlaces placesOf(const NewEntry& made, Original original, bool hasAll)
 {
-    const bool isOldThere = original == Original::There;
+    const bool isOldThere = original == Original::There || original == Original::Partial;
     const bool canBeThere = original == Original::Unknown;
     if (made.isTaken()) {
         const QString taken = made.state == State::Gone ? QStringLiteral(". Another program took the new one away")
@@ -47,6 +56,11 @@ MovePlaces placesOf(const NewEntry& made, Original original, bool hasAll)
         return isOldThere ? MovePlaces{FileOutcome::Unchanged, false, false, taken}
                           : MovePlaces{FileOutcome::OriginalGone, false, canBeThere,
                                        taken + QLatin1String(", and the old one is gone or cannot be read")};
+    }
+    if (original == Original::Partial) {
+        // Nobody may take the original for the whole one. What is left can have changed too, so nothing
+        // tells that the new one has all of it.
+        return {FileOutcome::OriginalPartial, false, false, outcomeText(FileOutcome::OriginalPartial, false)};
     }
     if (isOldThere) {
         return {FileOutcome::BothStay, false, false,

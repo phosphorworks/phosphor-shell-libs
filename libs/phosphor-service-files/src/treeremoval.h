@@ -5,6 +5,7 @@
 
 #include "descriptor.h"
 #include "entrymove.h"
+#include "removalend.h"
 
 #include <QByteArray>
 
@@ -12,20 +13,6 @@
 #include <functional>
 
 namespace PhosphorServiceFiles {
-
-struct RemovalFault
-{
-    /// An `errno` value:
-    ///
-    /// - `ECANCELED`: `shouldStop` gave true. The rest of the entry stays.
-    /// - `EXDEV`: another file system is mounted in it. That one is not touched.
-    /// - `ESTALE`: another program moved or replaced the entry or a folder in it.
-    int error = 0;
-    /// Something of the entry is gone.
-    bool isPartial = false;
-    /// The disk reported `error` for the entry itself, and no look tells if the entry is deleted.
-    bool isUnknown = false;
-};
 
 /// Removes an entry with all that is in it. `expected` is what the caller found
 /// at the name. A folder is removed only when it is still that one. For a file,

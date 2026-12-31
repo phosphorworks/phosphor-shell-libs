@@ -4,11 +4,15 @@
 #include "treerecord.h"
 
 #include "folderplace.h"
+#include "removalend.h"
 
 #include <algorithm>
 #include <cerrno>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
+#include <utility>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -31,71 +35,119 @@ bool isHeld(const Node& folder, const Node& entry)
     return (folder.mode & S_ISVTX) != 0 && user != 0 && folder.owner != user && entry.owner != user;
 }
 
-struct RemovedFile
+struct RemovedEntry
 {
     bool isRemoved = false;
-    /// The name that a file has now, when it did not get its own one again.
+    /// No look finds it, and the disk does not show a deletion.
+    bool isLost = false;
+    /// The name that a file has now, or can have, when it did not get its own one again.
     QByteArray leftAt = {};
 };
 
-/// `mayGo` is asked when the file has its hidden name, before the last look at it.
-RemovedFile removeFile(int folder, const QByteArray& name, const Node& node, const TreeRecord& record,
-                       const std::function<bool()>& mayGo)
+/// What is left of the entry `name` when its removal failed or did not start.
+RemovedEntry lookAfter(const Descriptor& folder, const QByteArray& name, const Held& held, const NodeId& id)
 {
+    const auto end = endOf(folder, name, held, id, {});
+    return {.isRemoved = end.has_value(), .isLost = !end && end.error().isUnknown};
+}
+
+/// `mayGo` is asked when the file has its hidden name, before the last look at it.
+RemovedEntry removeFile(const Descriptor& parent, const QByteArray& name, const Node& node, const Held& held,
+                        const TreeRecord& record, const std::function<bool()>& mayGo)
+{
+    const int folder = parent.get();
     const QByteArray aside = privateName();
     if (!moveKnown(folder, name, folder, aside, node.id)) {
-        return {false, takeBack(folder, aside, name)};
+        return {.leftAt = takeBack(folder, aside, name)};
     }
     // Before the last look at the file, which must come directly before its removal.
     const bool isAllowed = mayGo();
     const auto now = freshNodeAt(folder, aside);
-    if (isAllowed && now && now->id == node.id && record.has(*now) && ::unlinkat(folder, aside.constData(), 0) == 0) {
-        return {true};
+    const bool isIt = now && now->id == node.id;
+    if (isAllowed && isIt && record.has(*now) && ::unlinkat(folder, aside.constData(), 0) == 0) {
+        return {.isRemoved = true};
     }
     const QByteArray back = putBack(folder, aside, name);
     if (back == name) {
         return {};
     }
-    // Another program can have taken it away.
-    const auto left = nodeAt(folder, back);
-    return left || left.error() != ENOENT ? RemovedFile{false, back} : RemovedFile{};
+    // The disk can have done it with an error, and another program can have deleted the file. The open
+    // entry tells nothing about another one that had the hidden name, such as a new version.
+    RemovedEntry end = isIt ? lookAfter(parent, back, held, node.id) : RemovedEntry{};
+    if (!end.isRemoved && canBeThere(folder, back)) {
+        end.leftAt = back;
+    }
+    return end;
 }
 
-bool removeFolder(int folder, const QByteArray& name, const Node& node)
+RemovedEntry removeFolder(const Descriptor& parent, const QByteArray& name, const Node& node, const Held& held)
 {
-    const auto now = freshNodeAt(folder, name);
-    // The call fails for a folder that is not empty.
-    return now && now->id == node.id && ::unlinkat(folder, name.constData(), AT_REMOVEDIR) == 0;
+    const auto now = freshNodeAt(parent.get(), name);
+    if (!now || now->id != node.id) {
+        return {};
+    }
+    if (::unlinkat(parent.get(), name.constData(), AT_REMOVEDIR) == 0) {
+        return {.isRemoved = true};
+    }
+    // A folder that is not empty is still there.
+    const bool isFull = errno == ENOTEMPTY || errno == EEXIST;
+    return isFull ? RemovedEntry{} : lookAfter(parent, name, held, node.id);
 }
 
-/// False too when a part cannot be read.
-bool isAllRecorded(const Descriptor& parent, const QByteArray& name, const TreeRecord& record)
+/// One walk through what is left.
+Rest lookOnce(const Descriptor& parent, const QByteArray& name, const TreeRecord& known,
+              const std::function<bool()>& shouldStop)
 {
     SourceWalk walk(parent, name, std::nullopt, SourceWalk::Specials::Allow);
-    for (;;) {
+    TreeRecord rest;
+    bool isRecorded = true;
+    int depth = 0;
+    while (!shouldStop()) {
         const auto item = walk.next();
         if (!item) {
-            return false;
+            // Another program took this one just now, and the walk goes on. No other fault tells
+            // what is there.
+            if (item.error().kind != CopyFault::Kind::Source || item.error().error != ENOENT) {
+                return {};
+            }
+            isRecorded = false;
+            continue;
         }
-        if (item->step == SourceWalk::Step::End) {
-            return true;
+        switch (item->step) {
+        case SourceWalk::Step::Leave:
+            --depth;
+            continue;
+        case SourceWalk::Step::End:
+            // A walk that ends in a folder did not see the rest.
+            if (depth != 0) {
+                return {};
+            }
+            rest.close();
+            return {.isRead = true,
+                    .isRecorded = isRecorded,
+                    .hasMissing = known.hasMissing(rest),
+                    .entries = std::move(rest)};
+        case SourceWalk::Step::Enter:
+            ++depth;
+            break;
+        case SourceWalk::Step::Entry:
+            break;
         }
-        if (item->step != SourceWalk::Step::Leave && !record.isUnchanged(item->node)) {
-            return false;
-        }
+        isRecorded = isRecorded && known.isUnchanged(item->node);
+        rest.add(*item, walk.pathOf(*item));
     }
+    return {};
 }
 
 } // namespace
 
-void TreeRecord::add(const SourceWalk::Item& item)
+void TreeRecord::add(const SourceWalk::Item& item, const QByteArray& path)
 {
     const Node& node = item.node;
     if (m_entries.empty()) {
         m_top = node.id;
     }
-    m_entries.push_back(
-        {node.id, node.mode, node.size, node.modified, node.changed, node.links, item.parent, item.name});
+    m_entries.push_back({node.id, node.mode, node.size, node.modified, node.changed, node.links, path});
 }
 
 void TreeRecord::close()
@@ -107,6 +159,11 @@ const TreeRecord::Entry* TreeRecord::find(const Node& node) const
 {
     const auto found = std::ranges::lower_bound(m_entries, node.id, {}, &Entry::id);
     return found != m_entries.end() && found->id == node.id ? &*found : nullptr;
+}
+
+bool TreeRecord::hasId(const NodeId& id) const
+{
+    return std::ranges::binary_search(m_entries, id, {}, &Entry::id);
 }
 
 bool TreeRecord::has(const Node& node) const
@@ -131,6 +188,73 @@ void TreeRecord::setRenamed(const Node& node)
             entry.changed = node.changed;
         }
     }
+}
+
+void TreeRecord::setPath(const QByteArray& path, const QByteArray& now)
+{
+    for (Entry& entry : m_entries) {
+        if (entry.path == path) {
+            entry.path = now;
+        }
+    }
+}
+
+bool TreeRecord::hasMissing(const TreeRecord& rest) const
+{
+    if (rest.m_top != m_top) {
+        return false;
+    }
+    struct Place
+    {
+        QByteArray path;
+        NodeId id;
+
+        [[nodiscard]] auto operator<=>(const Place&) const = default;
+    };
+    const auto placesOf = [](const TreeRecord& record) {
+        std::vector<Place> places;
+        places.reserve(record.m_entries.size());
+        for (const Entry& entry : record.m_entries) {
+            places.emplace_back(entry.path, entry.id);
+        }
+        std::ranges::sort(places);
+        return places;
+    };
+    const std::vector<Place> all = placesOf(*this);
+    const std::vector<Place> left = placesOf(rest);
+    // The recorded entries that are not at their places, and the entries that are new at theirs.
+    std::vector<Place> moved;
+    std::vector<Place> other;
+    std::ranges::set_difference(all, left, std::back_inserter(moved));
+    std::ranges::set_difference(left, all, std::back_inserter(other));
+    const auto otherAt = [&other](const QByteArray& path) {
+        const auto found = std::ranges::lower_bound(other, path, {}, &Place::path);
+        return found != other.end() && found->path == path ? found - other.begin() : std::ptrdiff_t(-1);
+    };
+    // One entry of `other` counts for one recorded entry only. First, each one is the recorded entry
+    // with its id. When two hard links can have it, it is the one whose old place is free.
+    std::ranges::partition(moved, [&](const Place& place) {
+        return otherAt(place.path) < 0;
+    });
+    std::map<NodeId, std::vector<std::ptrdiff_t>> byId;
+    for (std::size_t at = 0; at < other.size(); ++at) {
+        byId[other[at].id].push_back(std::ptrdiff_t(at));
+    }
+    std::vector<bool> isUsed(other.size());
+    std::erase_if(moved, [&](const Place& place) {
+        const auto found = byId.find(place.id);
+        if (found == byId.end() || found->second.empty()) {
+            return false;
+        }
+        isUsed[std::size_t(found->second.back())] = true;
+        found->second.pop_back();
+        return true;
+    });
+    // Then, a new entry at the place of a recorded one is its new version.
+    return std::ranges::any_of(moved, [&](const Place& place) {
+        const std::ptrdiff_t at = otherAt(place.path);
+        return at < 0 || isUsed[std::size_t(at)];
+    });
 }
 
 bool TreeRecord::Entry::isFar(qint64 now, qint64 time) const
@@ -192,9 +316,7 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
             return std::unexpected(std::move(item.error()));
         }
         const auto refuse = [&](int error) {
-            const bool isFolder = item->step == SourceWalk::Step::Enter;
-            return std::unexpected(CopyFault{CopyFault::Kind::Removal, error,
-                                             isFolder ? walk.pathOf({}).chopped(1) : walk.pathOf(item->name)});
+            return std::unexpected(CopyFault{CopyFault::Kind::Removal, error, walk.pathOf(*item)});
         };
         switch (item->step) {
         case SourceWalk::Step::Leave:
@@ -214,7 +336,7 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
         if (isHeld(folders.back(), item->node)) {
             return refuse(EPERM);
         }
-        record.add(*item);
+        record.add(*item, walk.pathOf(*item));
         if (item->step == SourceWalk::Step::Enter) {
             if (const int error = removalError(walk.folder())) {
                 return refuse(error);
@@ -222,6 +344,22 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
             folders.push_back(item->node);
         }
     }
+}
+
+Rest lookAtRest(const Descriptor& parent, const QByteArray& name, const TreeRecord& known,
+                const std::function<bool()>& shouldStop)
+{
+    Rest first = lookOnce(parent, name, known, shouldStop);
+    if (!first.hasMissing) {
+        return first;
+    }
+    // A part that got another name or another folder during the look can be missing in it.
+    const Rest second = lookOnce(parent, name, known, shouldStop);
+    if (second.isRead) {
+        return second;
+    }
+    first.isRecorded = false;
+    return first;
 }
 
 Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const OpenEntry& entry,
@@ -242,13 +380,15 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const O
         const auto now = freshNodeAt(parent.get(), name);
         return now && top && now->id == top->id && isInFolder(walk.folder(), top->id).value_or(false);
     };
+    // The parts that no look found after their removal failed.
+    std::vector<NodeId> lost;
     bool isBlind = false;
     const auto mayGo = [&] {
         isBlind = !showsChanges();
         return !isBlind && isInside();
     };
     while (!isBlind && !shouldStop()) {
-        const auto item = walk.next();
+        auto item = walk.next();
         if (item && item->step == SourceWalk::Step::End) {
             break;
         }
@@ -262,20 +402,29 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const O
             break;
         }
         const bool isTop = !walk.folder().isValid();
-        const int folder = isTop ? parent.get() : walk.folder().get();
-        RemovedFile removed;
+        const Descriptor& folder = isTop ? parent : walk.folder();
+        // The walk opened it before the look, so it is that entry.
+        const Held held{std::move(item->file), item->node};
+        RemovedEntry removed;
         if (item->step == SourceWalk::Step::Entry) {
-            removed = removeFile(folder, item->name, item->node, record, mayGo);
+            removed = removeFile(folder, item->name, item->node, held, record, mayGo);
             if (!removed.isRemoved) {
-                const auto now = freshNodeAt(folder, removed.leftAt.isEmpty() ? item->name : removed.leftAt);
+                const auto now = freshNodeAt(folder.get(), removed.leftAt.isEmpty() ? item->name : removed.leftAt);
                 if (now && record.has(*now)) {
                     known.setRenamed(*now);
                 }
             }
-        } else {
-            removed.isRemoved = isInside() && removeFolder(folder, item->name, item->node);
+        } else if (isInside()) {
+            removed = removeFolder(folder, item->name, item->node, held);
         }
         removal.hasRemoved = removal.hasRemoved || removed.isRemoved;
+        // For the entry itself, the last look tells it.
+        if (removed.isLost && !isTop) {
+            lost.push_back(item->node.id);
+        }
+        if (!removed.leftAt.isEmpty()) {
+            known.setPath(walk.pathOf(*item), walk.pathOf(removed.leftAt));
+        }
         if (isTop) {
             removal.isGone = removed.isRemoved;
             removal.leftAt = removed.leftAt;
@@ -293,9 +442,17 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const O
         removal.isElsewhere = isFree && !removal.isGone && hasAny;
         removal.isLost = !removal.isGone && !hasAny;
     }
-    if (!removal.isGone && !removal.isElsewhere && !removal.isLost && !shouldStop()) {
-        removal.isRestKnown = isAllRecorded(parent, removal.leftAt.isEmpty() ? name : removal.leftAt, known);
+    Rest rest;
+    if (!removal.isGone && !removal.isElsewhere && !removal.isLost) {
+        rest = lookAtRest(parent, removal.leftAt.isEmpty() ? name : removal.leftAt, known, shouldStop);
     }
+    removal.isRestKnown = rest.isRecorded;
+    // Nobody may take the source for the whole one while a part of it is lost. When nothing reads
+    // the rest, each lost part counts.
+    const bool hasLost = std::ranges::any_of(lost, [&rest](const NodeId& id) {
+        return !rest.entries.hasId(id);
+    });
+    removal.hasRemoved = removal.hasRemoved || rest.hasMissing || hasLost;
     return removal;
 }
 

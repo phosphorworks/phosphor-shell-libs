@@ -7,6 +7,7 @@
 #include "moveplaces.h"
 #include "nametext.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <utility>
 
@@ -32,10 +33,13 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
     };
     // The name that the source has now.
     QByteArray original = source.name;
-    // Nothing of the source is removed. But another program can have taken it away.
+    // removeRecorded() did not look at the rest.
+    bool canMiss = true;
+    // Nothing of the source is removed. But another program can have taken all or a part of it away.
     const auto keep = [&](const QString& why, bool isConfirmed = true) {
+        const Original found = canMiss ? lookForParts(source.folder, original, entry, before.tree, isEnding)
+                                       : lookForOriginal(source.folder, original, entry);
         const NewEntry made = lookAtNew(target, copy);
-        const Original found = lookForOriginal(source.folder, original, entry);
         return end(why, placesOf(made, found, before.isRead && isConfirmed), made);
     };
     if (const auto synced = syncFolder(target.folder); !synced) {
@@ -76,17 +80,15 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
         return std::unexpected(keep(blind));
     }
     const auto after = recordTree(source.folder, source.name, SourceWalk::Specials::Refuse, isEnding);
-    if (!after && after.error().kind == CopyFault::Kind::Removal) {
-        return std::unexpected(
-            keep(QLatin1String("the old one cannot be removed any more: ") + removalText(after.error().error)));
-    }
-    if (!after) {
-        return std::unexpected(keep(QStringLiteral("the old one could not be read again")));
-    }
-    if (!before.isRead || *after != before.tree) {
-        return std::unexpected(
-            keep(QStringLiteral("the old one is not as before the copy. Another program changed it, or its disk"
-                                " gave a file another number")));
+    if (!after || !before.isRead || *after != before.tree) {
+        const bool isRefused = !after && after.error().kind == CopyFault::Kind::Removal;
+        const QString why = isRefused
+            ? QLatin1String("the old one cannot be removed any more: ") + removalText(after.error().error)
+            : !after ? QStringLiteral("the old one could not be read again")
+                     : QStringLiteral(
+                           "the old one is not as before the copy. Another program changed it, or its disk"
+                           " gave a file another number");
+        return std::unexpected(keep(why));
     }
     // A cancel after this does not stop the removal, so no half of a folder stays.
     if (shouldStop()) {
@@ -116,6 +118,7 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
     if (removal.isGone) {
         return leftFile;
     }
+    canMiss = false;
     if (!removal.leftAt.isEmpty()) {
         original = removal.leftAt;
     }
@@ -142,6 +145,9 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
                                                : QStringLiteral("the old one could not be removed"));
     };
     ActionProblem problem = problemOfRest();
+    const auto having = [&source](const QByteArray& path) {
+        return QLatin1String(freshNodeAt(source.folder.get(), path) ? "has the name " : "can have the name ");
+    };
     const auto keepHidden = [&problem](const QByteArray& path) {
         if (isPrivateName(path.sliced(path.lastIndexOf('/') + 1))) {
             problem.hiddenNames.append(path);
@@ -151,17 +157,23 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
     tellHidden(problem, leftFile);
     if (!removal.leftAt.isEmpty()) {
         problem.leftAt = removal.leftAt;
-        problem.reason += QLatin1String(". The old one has the name ") + quotedName(removal.leftAt);
+        problem.reason += QLatin1String(". The old one ") + having(removal.leftAt) + quotedName(removal.leftAt);
         keepHidden(removal.leftAt);
     }
     for (const QByteArray& path : removal.leftInside) {
         keepHidden(source.name + '/' + path);
     }
     if (const qsizetype count = removal.leftInside.size(); count > 0) {
-        problem.reason += QLatin1String(". A file of the old one has the name ")
+        problem.reason += QLatin1String(". A file of the old one ")
+            + having(source.name + '/' + removal.leftInside.constFirst())
             + quotedName(source.name + '/' + removal.leftInside.constFirst());
         if (count > 1) {
-            problem.reason += QStringLiteral(", and %1 more have another name too").arg(count - 1);
+            const bool isSeen = std::ranges::all_of(removal.leftInside.sliced(1), [&source](const QByteArray& path) {
+                return freshNodeAt(source.folder.get(), source.name + '/' + path).has_value();
+            });
+            problem.reason += QStringLiteral(", and %1 more %2 another name too")
+                                  .arg(count - 1)
+                                  .arg(isSeen ? QLatin1String("have") : QLatin1String("can have"));
         }
     }
     return std::unexpected(std::move(problem));

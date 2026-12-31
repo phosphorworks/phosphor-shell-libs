@@ -141,7 +141,10 @@ int ask(const Shared<FileCalls::Hook>& shared, const char* function, const char*
         return 0;
     }
     t_isInHook = true;
+    // readdir() tells its end with an unchanged `errno`.
+    const int before = errno;
     const int error = (*hook)({function, from, to, flags, pathOf(folder)});
+    errno = before;
     t_isInHook = false;
     return error;
 }

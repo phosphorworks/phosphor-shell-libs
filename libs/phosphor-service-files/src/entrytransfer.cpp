@@ -410,18 +410,25 @@ private:
             const auto synced = syncFolder(m_plan.target.folder);
             writeError = synced || writeError != FileActionError::NoError ? writeError : errorOf(synced.error());
         }
-        // After the flush, which can take long.
+        const auto lookAtOriginal = [&] {
+            const OpenEntry opened{m_entry, m_opened};
+            return record ? lookForParts(m_source.folder, m_source.name, opened, record->tree, m_calls.isEnding)
+                          : lookForOriginal(m_source.folder, m_source.name, opened);
+        };
+        Original original = lookAtOriginal();
+        // After the flush and the look at each part of the original, which can take long.
         NewEntry made = lookAtNew(m_plan.target, named ? *named : work.hiddenEntry());
         if (isUnseen && made.isTaken() && work.isComplete()) {
             // The disk shows both names again, and the copy never had its name.
             if (work.isSourceAsRead()) {
                 return dropCopy(work, std::move(result));
             }
+            // That look can take long too.
+            original = lookAtOriginal();
             named = std::unexpected(CopyFault{});
             made = lookAtNew(m_plan.target, work.hiddenEntry());
         }
-        const Original original = lookForOriginal(m_source.folder, m_source.name, {m_entry, m_opened});
-        const bool isOldThere = original == Original::There;
+        const bool isOldThere = original == Original::There || original == Original::Partial;
         const bool hasAll = record && work.hasRead(record->tree) && writeError == FileActionError::NoError;
         const MovePlaces places = placesOf(made, original, hasAll);
         if (made.isTaken()) {

@@ -80,11 +80,7 @@ ActionProblem faultProblem(const TrashFolder& trash, const RemovalFault& fault, 
     if (!fault.isUnknown) {
         return isGone ? changedProblem(what) : removalProblem(trash, fault.error, what);
     }
-    const FileActionError error = errorOf(fault.error);
-    const bool isOfEntry = error == FileActionError::SourceMissing || error == FileActionError::FolderUnusable;
-    return {.error = isOfEntry ? FileActionError::OtherError : error,
-            .reason = what + QLatin1String(": ") + errorText(fault.error)
-                + QLatin1String(". The disk does not tell if it is deleted")};
+    return unknownEnd(fault.error, what);
 }
 
 enum class Look : quint8 {
