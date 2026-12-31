@@ -47,7 +47,13 @@ std::expected<Node, int> readNode(int folder, const char* name, int flags)
     node.modified = nanoseconds(info.stx_mtime);
     node.changed = nanoseconds(info.stx_ctime);
     node.links = info.stx_nlink;
+    node.mountsOnUse = (info.stx_attributes & STATX_ATTR_AUTOMOUNT) != 0;
     return node;
+}
+
+bool hasSameDevice(const Node& node, const Node& other)
+{
+    return node.id.deviceMajor == other.id.deviceMajor && node.id.deviceMinor == other.id.deviceMinor;
 }
 
 /// True when both names lead to one entry, because the disk ignores case. Two
@@ -109,7 +115,12 @@ bool isOnMount(const Node& node, const Node& other)
     if (node.mount != 0 && other.mount != 0) {
         return node.mount == other.mount;
     }
-    return node.id.deviceMajor == other.id.deviceMajor && node.id.deviceMinor == other.id.deviceMinor;
+    return hasSameDevice(node, other);
+}
+
+bool isOneDisk(const Node& folder, const Node& other)
+{
+    return isOnMount(folder, other) && hasSameDevice(folder, other);
 }
 
 QByteArray privateName()

@@ -33,6 +33,20 @@ inline constexpr int kMaxNumber = 10000;
 /// absolute path. It can be the home folder.
 [[nodiscard]] std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path);
 
+/// A folder of autofs, which mounts a disk when somebody uses it. When the disk is mounted, its top is another folder.
+[[nodiscard]] bool isAutomount(const Descriptor& folder);
+
+/// An open entry of a folder, and what it was then. A link is not followed.
+struct HeldIcon
+{
+    Descriptor entry;
+    Node node;
+};
+/// Opens the entry `name` of the open folder `own` when it still has this id. It mounts no disk that is mounted only on
+/// demand. The problem is `ChangedSince` when the entry is another one or when there is no id.
+[[nodiscard]] std::expected<HeldIcon, ActionProblem> openEntryIn(const Descriptor& own, const QByteArray& name,
+                                                                 const std::optional<NodeId>& id);
+
 /// An open folder and its path, which has no link in it.
 struct HeldFolder
 {

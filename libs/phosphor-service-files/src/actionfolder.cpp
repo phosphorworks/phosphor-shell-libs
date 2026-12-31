@@ -85,14 +85,13 @@ ActionProblem openProblem(const QByteArray& name, int error)
     }
 }
 
-/// A disk that is mounted only when somebody uses the folder.
+} // namespace
+
 bool isAutomount(const Descriptor& folder)
 {
     struct statfs info{};
     return ::fstatfs(folder.get(), &info) == 0 && info.f_type == AUTOFS_SUPER_MAGIC;
 }
-
-} // namespace
 
 std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path)
 {
@@ -107,8 +106,8 @@ std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path
     return folder;
 }
 
-std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, const QByteArray& name,
-                                                      const std::optional<NodeId>& id)
+std::expected<HeldIcon, ActionProblem> openEntryIn(const Descriptor& own, const QByteArray& name,
+                                                   const std::optional<NodeId>& id)
 {
     if (auto valid = checkEntryName(name); !valid) {
         return std::unexpected(std::move(valid.error()));
@@ -127,7 +126,18 @@ std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, con
         return std::unexpected(ActionProblem{.error = FileActionError::ChangedSince,
                                              .reason = QLatin1String("Nothing changed, because ") + (id ? now : noId)});
     }
-    if (S_ISLNK(node->mode)) {
+    return HeldIcon{std::move(entry), *node};
+}
+
+std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, const QByteArray& name,
+                                                      const std::optional<NodeId>& id)
+{
+    auto held = openEntryIn(own, name, id);
+    if (!held) {
+        return std::unexpected(std::move(held.error()));
+    }
+    Descriptor entry = std::move(held->entry);
+    if (S_ISLNK(held->node.mode)) {
         // From the open link and the open folder, so that both are the ones that the user saw.
         const auto text = linkText(entry);
         if (!text) {
@@ -137,7 +147,7 @@ std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, con
         if (!entry.isValid()) {
             return std::unexpected(openProblem(name, errno));
         }
-    } else if (!S_ISDIR(node->mode)) {
+    } else if (!S_ISDIR(held->node.mode)) {
         return std::unexpected(openProblem(name, ENOTDIR));
     } else if (isAutomount(entry)) {
         // The first call mounted nothing, so the row had the id of this empty folder. The next one mounts the disk.

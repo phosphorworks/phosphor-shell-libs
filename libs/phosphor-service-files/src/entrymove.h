@@ -33,6 +33,9 @@ struct Node
     qint64 changed = 0;
     /// How many hard links the file has.
     quint32 links = 1;
+    /// The kernel mounts a disk here when somebody goes into the folder, such as a second export of an NFS server. A
+    /// folder of autofs does not tell this.
+    bool mountsOnUse = false;
 };
 
 enum class Links : quint8 {
@@ -55,6 +58,9 @@ enum class Links : quint8 {
 
 /// True when both are on one mount. Two mounts of one disk are not the same.
 [[nodiscard]] bool isOnMount(const Node& node, const Node& other);
+/// True when both are on one mount and one device, so that a rename can move a file between them. A subvolume of btrfs
+/// is a disk of its own for that, also on the same mount.
+[[nodiscard]] bool isOneDisk(const Node& folder, const Node& other);
 
 /// A hidden name that no other program uses.
 [[nodiscard]] QByteArray privateName();

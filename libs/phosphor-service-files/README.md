@@ -49,6 +49,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
 | `ClipboardFiles`, `readClipboardFiles()`, `writeClipboardFiles()` | The files on a clipboard, and their formats. |
 | `FileShare` | Lets browsers in a sandbox, and programs built on them, read the files of a drag. |
+| `SameDiskFolders` | The `names` of the folder icons on the disk of the desktop, for `sameDiskFolders` of the view. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
 | `NodeId` | Which file a row shows: device, inode and time of birth. `toText()` gives the text of the role `fileId`, and `nodeIdFromText()` reads it. |
@@ -652,6 +653,35 @@ open folder. `NotFound` comes in place of `Moved` when nothing tells where the f
 away. When the folder is deleted with the copy in it, a move whose original is there gives `SourceKept` with `Unchanged`
 and no `newName`. When the original is gone too, the error is `SourceMissing`.
 
+### Folders on the same disk
+
+A view moves files into a folder on the disk of the desktop, and copies them into each other one. `SameDiskFolders`
+tells which folder icons these are:
+
+- **What it needs.** `folder` is the desktop folder, as for `FileActions`. The app calls `look(folderNames, folderIds)`
+  with the roles `fileName` and `fileId` of the folder rows, and again when these rows change. A drag does not wait for
+  that, because `names` has the answers that are there.
+- **What counts as the same disk.** `moveInto()` can reach the folder with a rename. So both folders are on one mount
+  and one device. A bind mount and a subvolume of btrfs are other disks. For a link, the folder behind it counts. A disk
+  can refuse the rename also then, such as for a folder with a quota of its own. `moveInto()` copies there.
+- **A folder with no answer is missing in `names`,** so the view copies and deletes nothing. This is so for an icon that
+  is new or that has another `fileId`, for a folder that cannot be opened, and when no answer comes within a second. A
+  late answer still counts.
+- **It mounts no disk for an icon.** A disk that is mounted only on demand is another disk while it is not mounted. A
+  link whose path goes through a folder of the automounter itself is one too, also when its disk is mounted.
+- **A change during the look.** The answer is for the entry that the user saw. When another entry has its name at the
+  end of the look, the folder is missing in `names`. A new answer from before the last `look()` or from before a change
+  of the mounts does not count, and a new look follows. Until its end, the answer of an earlier look stays, but not
+  longer than about a second. `moveInto()` can then find another disk, and it moves the files there with a copy.
+- **A disk that hangs** does not stop the interface. Each icon on it keeps a thread until the disk answers, and gets no
+  new look before that, also after a change of the mounts. The other icons get their answers from another thread. With
+  four such icons, there is no other thread, and all icons that are left have no answer.
+- **It follows the mounts.** When a disk comes or goes, the object looks again by itself. It does not see that another
+  folder came to the target of a link. The answer can then be old until the next `look()`. `moveInto()` still moves the
+  files, with a copy when it must.
+- **It looks at the folder and not at the files.** A file or a folder of the drag can be on another disk itself, such as
+  a mounted folder. `moveInto()` then copies it, or refuses a mounted one.
+
 ## Replace
 
 `FileConflictAnswer::Replace` puts the old entry in the trash, and the new one gets its name. A folder is replaced as a
@@ -1235,10 +1265,11 @@ These cases stay open:
 - **One thread for each copy, for each move and for each undo of them.** So a question or a slow disk stops only its own
   action. The thread does not wait at a question. It goes back to its event loop, and the answer starts it again.
 - **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks`, `FileOpener` and
-  `FileShare` have a thread of their own. The thread does each call into the folder, so a slow disk does not stop the
-  interface. The destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its
-  call returns. `std::exit()` ends the work of all threads, and waits 500 ms for all of them together. A thread whose
-  owner still lives sleeps then until the program has ended, because the owner can be in a call into it.
+  `FileShare` have a thread of their own. `SameDiskFolders` starts one when it looks, and one more after each icon that
+  hangs. The thread does each call into the folder, so a slow disk does not stop the interface. The destructor waits 500
+  ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns. `std::exit()` ends the
+  work of all threads, and waits 500 ms for all of them together. A thread whose owner still lives sleeps then until the
+  program has ended, because the owner can be in a call into it.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
 - **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder and the store of the approvals.

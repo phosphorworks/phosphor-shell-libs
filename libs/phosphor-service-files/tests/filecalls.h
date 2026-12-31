@@ -71,8 +71,9 @@ void setStat(Stat change);
 /// `errno` value or 0.
 void setStatError(std::function<int(const QByteArray& path, int flags)> error);
 
-/// Each disk is of this kind for fstatfs(), such as NFS_SUPER_MAGIC. 0 gives the real kind.
-void setDiskKind(long kind);
+/// Each disk is of this kind for fstatfs(), such as NFS_SUPER_MAGIC. 0 gives the real kind. With `folder`, only this
+/// folder has the kind.
+void setDiskKind(long kind, const QByteArray& folder = {});
 
 /// The disk does each renameat2(), and then it can report an error, as a disk that loses the
 /// answer of its server. Gives an `errno` value or 0. It gets only the renames that were done.
@@ -109,6 +110,8 @@ void setUser(uid_t user);
 /// Ends each fake. Call it while no thread of the library works, or use end().
 void reset();
 
+/// A thread of the library is there, also one that is new and has no name yet.
+[[nodiscard]] bool isBusy();
 /// Waits until each thread of the library has ended, also one that its owner
 /// left alone. Nothing uses the hook after that. False after a minute.
 [[nodiscard]] bool waitForThreads();

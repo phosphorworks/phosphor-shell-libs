@@ -63,6 +63,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the undo works only in that folder. `movePathsInto()` looks at the paths directly after the call, and moves only the
   files that it finds then. `FileClipboard::pasteInto()` takes the name and the id of the icon in place of a path, and
   also pastes files of other programs. `canPasteInto` and `NotIntoFolder` are gone. (phosphorworks/workspace#287)
+- phosphor-service-files: `SameDiskFolders` tells which folder icons are on the disk of the desktop, for
+  `DesktopIcons.sameDiskFolders`. It looks in threads of its own, so a disk that hangs does not stop the interface. Such
+  a folder is missing in the list, and the view then copies. (phosphorworks/workspace#287)
 - phosphor-service-files: an action goes on when the disk did a rename and reported an error, such as when it lost the
   answer of its server. When the disk then refuses each look, `reason` tells the name that the entry can have, also
   after `renameAll()`. (phosphorworks/workspace#287)

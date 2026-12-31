@@ -59,6 +59,7 @@ Shared<FileCalls::Hook> s_hook;
 Shared<FileCalls::Stat> s_stat;
 Shared<std::function<int(const QByteArray&, int)>> s_statError;
 std::atomic<long> s_diskKind = 0;
+QByteArray s_kindFolder;
 Shared<FileCalls::Hook> s_renameFault;
 QList<FileCalls::Disk> s_disks;
 /// See setForgets().
@@ -302,8 +303,9 @@ QStringList FileCalls::idsIn(const QByteArray& folder, const QByteArrayList& nam
     return ids;
 }
 
-void FileCalls::setDiskKind(long kind)
+void FileCalls::setDiskKind(long kind, const QByteArray& folder)
 {
+    s_kindFolder = folder;
     s_diskKind = kind;
 }
 
@@ -357,6 +359,7 @@ void FileCalls::reset()
     s_stat.set({});
     s_statError.set({});
     s_diskKind = 0;
+    s_kindFolder.clear();
     s_renameFault.set({});
     s_forgets.reset();
     s_disks.clear();
@@ -365,23 +368,25 @@ void FileCalls::reset()
     s_skipsSync = false;
 }
 
-bool FileCalls::waitForThreads()
+bool FileCalls::isBusy()
 {
     // A new thread has the name of the process until it sets its own.
     static const QByteArray process = threadStatus(::getpid(), "Name");
-    const auto isBusy = [] {
-        std::error_code error;
-        for (const auto& task : std::filesystem::directory_iterator("/proc/self/task", error)) {
-            const pid_t id = std::atoi(task.path().filename().c_str());
-            const QByteArray name = threadStatus(id, "Name");
-            if (id != ::getpid()
-                && (name == process || name == "file-actions" || name == "empty-trash" || name == "trash-state"
-                    || name == "file-transfer")) {
-                return true;
-            }
+    std::error_code error;
+    for (const auto& task : std::filesystem::directory_iterator("/proc/self/task", error)) {
+        const pid_t id = std::atoi(task.path().filename().c_str());
+        const QByteArray name = threadStatus(id, "Name");
+        if (id != ::getpid()
+            && (name == process || name == "file-actions" || name == "empty-trash" || name == "trash-state"
+                || name == "file-transfer" || name == "disk-look")) {
+            return true;
         }
-        return false;
-    };
+    }
+    return false;
+}
+
+bool FileCalls::waitForThreads()
+{
     for (int i = 0; i < 60000; ++i) {
         if (!isBusy()) {
             return true;
@@ -571,7 +576,8 @@ FAKE fstatfs(int file, struct statfs* info) noexcept
 {
     static auto* const call = real<int(int, struct statfs*)>("fstatfs");
     const int result = call(file, info);
-    if (const long kind = s_diskKind; result == 0 && kind != 0 && isFaked()) {
+    if (const long kind = s_diskKind;
+        result == 0 && kind != 0 && isFaked() && (s_kindFolder.isEmpty() || pathOf(file) == s_kindFolder)) {
         info->f_type = kind;
     }
     return result;
@@ -581,7 +587,8 @@ FAKE fstatfs64(int file, struct statfs64* info) noexcept
 {
     static auto* const call = real<int(int, struct statfs64*)>("fstatfs64");
     const int result = call(file, info);
-    if (const long kind = s_diskKind; result == 0 && kind != 0 && isFaked()) {
+    if (const long kind = s_diskKind;
+        result == 0 && kind != 0 && isFaked() && (s_kindFolder.isEmpty() || pathOf(file) == s_kindFolder)) {
         info->f_type = kind;
     }
     return result;
