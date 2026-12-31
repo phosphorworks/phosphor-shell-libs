@@ -155,9 +155,9 @@ struct Gate
 
     void hold(const std::function<bool(const FileCalls::Call&)>& fits)
     {
-        FileCalls::setHook([this, fits, isDone = false](const FileCalls::Call& call) mutable {
-            if (!isDone && fits(call)) {
-                isDone = true;
+        // Two threads can ask at the same time, also after the end of the gate.
+        FileCalls::setHook([this, fits, isDone = std::make_shared<std::atomic_bool>()](const FileCalls::Call& call) {
+            if (!*isDone && fits(call) && !isDone->exchange(true)) {
                 reached.release();
                 goOn.acquire();
             }
