@@ -12,6 +12,7 @@
 #include <QCoreApplication>
 
 #include <memory>
+#include <optional>
 
 #include <sys/mman.h>
 
@@ -56,6 +57,11 @@ public:
         }
         m_last = letter;
     }
+    /// The way to the open file, also when it has another name.
+    [[nodiscard]] QByteArray path() const
+    {
+        return "/proc/self/fd/" + QByteArray::number(m_file);
+    }
     [[nodiscard]] char last() const
     {
         return m_last;
@@ -72,22 +78,18 @@ namespace {
 
 const FileTestGuard* s_guard = nullptr;
 
-/// The clock of the times of a file has steps of 10 ms at most.
-void waitForTheClock()
-{
-    ::usleep(12000);
-}
-
 /// What the kernel does here, with no code of the library: after a flush, a write into
-/// a mapped page gives the file a new time.
-bool kernelTellsAWrite(const QByteArray& path)
+/// a mapped page gives the file a new time. Nothing when the test could not find that out.
+std::optional<bool> kernelTellsAWrite(const QByteArray& path)
 {
     if (!put(path, QByteArray(kSize, '0'))) {
-        return false;
+        return std::nullopt;
     }
     Writer writer(path, true);
     writer.write('A');
-    waitForTheClock();
+    if (!FileCalls::waitForALaterTime(root(), path)) {
+        return std::nullopt;
+    }
     const auto before = statOf(path);
     const int file = ::open(path.constData(), O_RDONLY | O_CLOEXEC);
     ::sync_file_range(file, 0, 0, SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
@@ -140,8 +142,12 @@ private Q_SLOTS:
     {
         QFETCH(const bool, isMapped);
         QFETCH(const bool, writesOften);
-        if (isMapped && !kernelTellsAWrite(from("probe"))) {
-            QSKIP("the disk of this folder gives no new time for a write into a mapped page");
+        if (isMapped) {
+            const std::optional<bool> tells = kernelTellsAWrite(from("probe"));
+            QVERIFY(tells.has_value());
+            if (!*tells) {
+                QSKIP("the disk of this folder gives no new time for a write into a mapped page");
+            }
         }
         int moments = 0;
         for (bool isEarly = true; isEarly; ++moments) {
@@ -153,8 +159,9 @@ private Q_SLOTS:
             Writer writer(from("a"), isMapped);
             writer.write('A'); // the page is dirty before the move
             QVERIFY(writer.isValid());
-            waitForTheClock();
+            QVERIFY(FileCalls::waitForALaterTime(root(), writer.path()));
             int count = 0;
+            bool hasClock = true;
             isEarly = false;
             QByteArray where;
             FileCalls::setHook([&, isOver = false](const Call& call) mutable {
@@ -167,7 +174,8 @@ private Q_SLOTS:
                     return error;
                 }
                 if (now == moments) {
-                    waitForTheClock();
+                    // The file can have a hidden name now.
+                    hasClock = FileCalls::waitForALaterTime(root(), writer.path());
                     isEarly = true;
                     where = call.function + ' ' + call.folder + ' ' + call.from;
                 }
@@ -176,7 +184,7 @@ private Q_SLOTS:
             });
             const FileActionResult result = m_actions->actions.wait((*m_actions)->moveHere(pathsOf({"a"})));
             FileCalls::setHook({});
-            QVERIFY(writer.isValid());
+            QVERIFY(writer.isValid() && hasClock);
             const bool isThere = content(from("a")).startsWith(writer.last());
             const QByteArray lost = "the write is lost at call " + QByteArray::number(moments) + ": " + where + "; "
                 + result.reason.toUtf8();
