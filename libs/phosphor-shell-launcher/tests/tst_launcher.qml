@@ -956,6 +956,24 @@ TestCase {
         compare(grid.selectedEntry.id, ":blush:", "selectedEntry stays pinned to copied Smileys item");
     }
 
+    // The cells take no focus, so a new list of the recent emoji cannot lose it.
+    function test_a_new_list_of_recent_emoji_leaves_the_focus() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        const recent = indices => indices.map(index => emoji.withTone(emoji.rawCatalog[index]));
+        emoji.recentItems = recent([1, 2]);
+        t.launcher.emojiProvider = emoji;
+        t.launcher.filter("emoji");
+        const field = findChild(t.launcher, "launcherSearchField");
+        verify(field.activeFocus);
+        emoji.recentItems = recent([0, 1, 2]);
+        verify(field.activeFocus);
+        const cells = findChild(t.launcher, "emojiRecentGrid").children.filter(item => item.modelData !== undefined);
+        compare(cells.length, 3);
+        mouseClick(cells[2]);
+        verify(field.activeFocus);
+    }
+
     function test_clicking_category_and_tone_keeps_field_focus() {
         const t = makeLauncher();
         const emoji = createTemporaryObject(fakeEmojiProvider, testCase);

@@ -15,6 +15,10 @@ Basic.Popup {
     property bool includeWallpaper: false
     property bool includeBar: false
     property bool saveCopy: false
+    // The control that opened the dialog, the scope that it is in, and true when it showed its focus ring.
+    property Item _opener: null
+    property Item _scope: null
+    property bool _ring: false
     modal: true
     focus: true
     padding: Design.Metrics.pageMargin
@@ -25,6 +29,13 @@ Basic.Popup {
     Component.onCompleted: if (controller.closePending)
         show("close", {})
     function show(kind, value) {
+        if (!visible) {
+            _opener = parent.Window.window?.activeFocusItem ?? null;
+            _ring = _opener?.visualFocus ?? false;
+            _scope = _opener;
+            while (_scope && !(_scope instanceof FocusScope))
+                _scope = _scope.parent;
+        }
         mode = kind;
         preset = value || {};
         includeWallpaper = false;
@@ -51,6 +62,15 @@ Basic.Popup {
             else if (root.mode === "close")
                 root.close();
         }
+    }
+    // The popup gives the focus back, but with a reason that shows no ring. When the opener is gone, its scope knows the
+    // control that got its focus.
+    onClosed: {
+        const focused = parent.Window.window?.activeFocusItem;
+        if (_scope && !_opener?.Window.window)
+            _scope.forceActiveFocus(_ring ? Qt.TabFocusReason : Qt.OtherFocusReason);
+        else if (_ring && focused?.focusReason !== undefined)
+            focused.focusReason = Qt.TabFocusReason;
     }
     background: ShellSurface {}
     Basic.Overlay.modal: Rectangle {
@@ -136,6 +156,10 @@ Basic.Popup {
                 enabled: !AppearanceLibrary.busy && ((root.mode !== "save" && (root.mode !== "import" || !root.saveCopy)) || name.text.trim().length > 0)
                 onClicked: {
                     let success = false;
+                    // These change the button that opened the dialog, and a list passes on only a focus that it has.
+                    const first = root.mode === "delete" || root.mode === "preset";
+                    if (first)
+                        root.close();
                     if (root.mode === "close")
                         success = root.controller.apply(true);
                     else if (root.mode === "delete")
@@ -149,6 +173,8 @@ Basic.Popup {
                     }
                     if (success)
                         root.close();
+                    else if (first)
+                        root.open();
                 }
             }
         }

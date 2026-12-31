@@ -10,6 +10,8 @@ Design.SettingRow {
     id: root
     property string setting: ""
     property bool checked: setting ? Boolean(Appearance.settings[setting]) : false
+    // `control` of the row is its list of children.
+    readonly property Item focusItem: toggle
     signal toggled(bool checked)
 
     Style.Switch {

@@ -103,6 +103,15 @@ FocusScope {
         options = false;
         optionsButton.forceActiveFocus(Qt.OtherFocusReason);
     }
+    // The map goes away with the second screen, and a control beside it gets the focus first.
+    function followScreens(): void {
+        if (!several && screenMap.activeFocus)
+            optionsButton.forceActiveFocus(root.Window.window.activeFocusItem.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
+        else if (!several && screenMap.focus)
+            optionsButton.focus = true;
+        screenMap.active = several;
+    }
+    onSeveralChanged: followScreens()
     onAllChanged: arrange()
     onCurrentChanged: arrange()
     Keys.onEscapePressed: event => {
@@ -110,7 +119,10 @@ FocusScope {
         if (options)
             leaveOptions();
     }
-    Component.onCompleted: arrange()
+    Component.onCompleted: {
+        arrange();
+        followScreens();
+    }
 
     Column {
         id: main
@@ -137,8 +149,9 @@ FocusScope {
                 height: parent.height
                 spacing: Design.Metrics.gap
                 Loader {
+                    id: screenMap
                     anchors.verticalCenter: parent.verticalCenter
-                    active: root.several
+                    active: false
                     visible: active
                     sourceComponent: LookScreens {
                         objectName: "screenMap"

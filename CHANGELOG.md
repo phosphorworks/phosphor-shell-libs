@@ -779,6 +779,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and power profiles, the tray, the windows and actions of an app, the hidden apps, the layouts of the window map, the
   pinned apps, the actions of a notification, and the notification rules. When the row goes away, the next one gets the
   focus.
+- phosphor-shell-picker, phosphor-shell-lock: the same correction for the lists of the Appearance pages and the power
+  menu of the lock screen. The lists are the palettes, the looks, the screens, the buttons beside the
+  widgets of the bar and the apps of the tray.
+- phosphor-shell-picker: a control that goes away or turns off gives the focus and its ring to the one beside it. This
+  is so for a look that the user deletes or applies in the dialog, for the map of the screens when one screen is left,
+  and for the last widget of a part of the bar.
+- phosphor-shell-widgets: when the row with the focus ring goes away from a `KeyedRepeater`, the next row shows the
+  ring. Before, it got the focus with no ring. A row that goes away while its window is not active, or below a dialog,
+  also gives its focus to the next one.
 - phosphor-service-upower: `UPowerHost` is `available` only after it has the first values of the display device. Before,
   a battery that is there was not present for a moment at each start of UPower. When that first reading fails, the host
   is not available and tells the error.

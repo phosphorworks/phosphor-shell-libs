@@ -186,14 +186,25 @@ Item {
                 font.weight: Design.Metrics.weightStrong
             }
             Repeater {
+                id: rows
                 model: root.actions
+                // A hidden row keeps the keyboard. The next action takes it, or the button when none is left.
+                function passFocus(from: int): void {
+                    const reason = rows.itemAt(from).children[0].visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason;
+                    const items = root.actions.map((_, i) => rows.itemAt(i));
+                    const next = items.slice(from + 1).concat(items.slice(0, from).reverse()).find(item => item.visible);
+                    (next?.children[0] ?? trigger).forceActiveFocus(reason);
+                }
                 Design.ListRow {
                     required property var modelData
+                    required property int index
                     objectName: "lockAction-" + modelData.id
                     Layout.fillWidth: true
                     visible: !root.pending && root.available(modelData)
                     text: modelData.label
                     icon: modelData.icon
+                    onVisibleChanged: if (!visible && children[0].activeFocus && root.open && !root.pending && !root.hasMessage)
+                        rows.passFocus(index)
                     onClicked: root.invoke(modelData, false)
                 }
             }

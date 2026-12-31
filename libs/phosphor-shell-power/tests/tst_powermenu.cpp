@@ -721,6 +721,28 @@ private Q_SLOTS:
         QVERIFY(focused.first()->isVisible());
     }
 
+    // An answer of logind can come while the user has the keyboard in the menu.
+    void aNewCapabilityLeavesTheFocusInTheMenu()
+    {
+        using enum FakeSessionHost::Availability;
+        m_session->setAll(Yes);
+        buildMenu();
+        const auto tiles = powerTiles(m_menu.get());
+        const auto focusedLabel = [&tiles] {
+            const auto focused = focusedTiles(tiles);
+            return focused.size() == 1 && focused.first()->isVisible() ? focused.first()->property("label").toString()
+                                                                       : QString();
+        };
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QCOMPARE(focusedLabel(), QStringLiteral("Hibernate"));
+        m_session->setCapabilities(No, Yes, Yes, No);
+        QCOMPARE(focusedLabel(), QStringLiteral("Hibernate"));
+        m_session->setCapabilities(No, No, Yes, No);
+        QCOMPARE(focusedLabel(), QStringLiteral("Lock"));
+        QCOMPARE(m_session->totalActionCount(), 0);
+    }
+
     void pointerModeWithExcludedActionsLightsFirstRemainingRowOnFirstKey()
     {
         m_session->setAll(FakeSessionHost::Availability::Yes);
