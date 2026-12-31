@@ -88,12 +88,15 @@ if(_phosphorshellbar_have_isolation)
     phosphor_append_test_environment(test_phosphor_shell_bar "QT_QPA_PLATFORM=offscreen")
     # The sound page must not connect to the sound service of the machine.
     phosphor_append_test_environment(test_phosphor_shell_bar "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none")
+    # The offscreen platform waits 5 ms before each frame. The tests of a
+    # layout ask for thousands of frames.
+    phosphor_append_test_environment(test_phosphor_shell_bar "QT_QPA_UPDATE_IDLE_TIME=0")
 else()
     # The bar loads Phosphor.Design and the placement map. They get sockets
     # where nothing listens, so the tests never follow the desktop shell or
     # the placement host of the machine.
     set_tests_properties(test_phosphor_shell_bar PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PIPEWIRE_REMOTE=phosphor-shell-bar-test-none;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-appearance.sock;PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-placement.sock"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_UPDATE_IDLE_TIME=0;PIPEWIRE_REMOTE=phosphor-shell-bar-test-none;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-appearance.sock;PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-placement.sock"
     )
 endif()
 set_tests_properties(test_phosphor_shell_bar PROPERTIES
@@ -103,8 +106,8 @@ set_tests_properties(test_phosphor_shell_bar PROPERTIES
     # isolation call, which only supplies its 120s default when no TIMEOUT
     # is set yet — last write wins.
     LABELS "phosphorshellbar"
-    # The suite has the tests of the whole bar and needs about 20 s on an idle
-    # machine, so the limit leaves room for a machine that is busy.
+    # The suite has the tests of the whole bar and needs about 40 s, so the
+    # limit leaves room for a slower machine.
     TIMEOUT 90
 )
 

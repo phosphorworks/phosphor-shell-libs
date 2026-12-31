@@ -152,6 +152,10 @@ Item {
         id: bellSpy
         signalName: "bellChanged"
     }
+    SignalSpy {
+        id: frameSpy
+        signalName: "frameSwapped"
+    }
     TestCase {
         id: tests
         name: "StatusIcons"
@@ -483,6 +487,23 @@ Item {
                 }
             ];
         }
+        // Waits until the bar has no layout left to do, or the bell moved again. A fixed time for each width
+        // would be most of the time of this program. A layout can ask for the next one in the event loop, and
+        // each one draws a frame. So the bar rests when three turns of the loop draw none.
+        function restOfTheLayout(width: int): void {
+            const window = root.Window.window;
+            const end = Date.now() + 5000;
+            frameSpy.target = window;
+            for (let quiet = 0; quiet < 3 && bellSpy.count <= 1; ++quiet) {
+                verify(Date.now() < end, "the layout ends at a width of " + width);
+                frameSpy.clear();
+                if (isPolishScheduled(window))
+                    waitForPolish(window);
+                wait(0);
+                if (frameSpy.count > 0)
+                    quiet = -1;
+            }
+        }
         function test_theBellDoesNotFlicker(data) {
             quietState(true);
             service.icons = service.icons.map(icon => Object.assign({}, icon, {
@@ -504,7 +525,7 @@ Item {
             for (let width = 1200; width >= 324; width -= 4) {
                 bellSpy.clear();
                 host.width = width;
-                wait(20);
+                restOfTheLayout(width);
                 // A new width can move the bell one time.
                 verify(bellSpy.count <= 1, bellSpy.count + " changes at a width of " + width);
                 compare(chip.bell, host._bellNow);
