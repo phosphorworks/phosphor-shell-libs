@@ -81,6 +81,8 @@ set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/DesktopIcons.qml
     qml/Phosphor/Desktop/DesktopMenu.qml
     qml/Phosphor/Desktop/DesktopPreview.qml
+    qml/Phosphor/Desktop/DragStack.qml
+    qml/Phosphor/Desktop/DropText.qml
     qml/Phosphor/Desktop/EmptyTrashDialog.qml
     qml/Phosphor/Desktop/EntryMenu.qml
     qml/Phosphor/Desktop/FactList.qml
@@ -96,6 +98,7 @@ set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/PropertiesDialog.qml
     qml/Phosphor/Desktop/SwitchRow.qml
     qml/Phosphor/Desktop/TitleName.qml
+    qml/Phosphor/Desktop/droptexts.js
     qml/Phosphor/Desktop/focus.js
     qml/Phosphor/Desktop/propertytexts.js
     qml/Phosphor/Desktop/texts.js
@@ -132,7 +135,13 @@ qt_add_qml_module(PhosphorShellDesktopQml
         QtQuick
     SOURCES
         ${_phosphor_desktop_public_headers}
+        src/desktopdroparea.cpp
+        src/desktopdroparea.h
         src/desktopplaces.cpp
+        src/dropplan.cpp
+        src/dropplan.h
+        src/icondrag.cpp
+        src/icondrag.h
         src/iconselection.cpp
         src/icontable.cpp
         src/icontable.h

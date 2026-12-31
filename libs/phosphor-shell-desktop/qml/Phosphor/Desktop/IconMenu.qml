@@ -12,7 +12,8 @@ import QtQuick
 //           id: menu
 //           anchors.fill: parent
 //           hasArchiver: root.hasArchiver
-//           onTrashRequested: root.trash(selection.names)
+//           onTrashRequested: root.trashSelected()
+//           onRemoveRequested: root.trashSelected()
 //       }
 //   }
 //

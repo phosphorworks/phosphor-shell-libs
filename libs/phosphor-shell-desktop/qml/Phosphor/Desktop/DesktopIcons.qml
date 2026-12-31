@@ -14,7 +14,7 @@ import Phosphor.Design
 // with one field at the first of them. The app gets F2 when this view cannot rename them. Escape
 // clears the selection, and the Menu key or Shift+F10 asks for the menu. Ctrl+X, Ctrl+C and Ctrl+V ask
 // for a cut, a copy and a paste. The pointer selects with a click, with Ctrl and a click, and with a
-// frame.
+// frame. It drags the icons to another place or monitor, onto a folder and onto the trash.
 //
 //   DesktopIcons {
 //       places: root.places
@@ -46,6 +46,11 @@ FocusScope {
     // The icon of such a file has the look of a cut one.
     property list<var> cutNames: []
     property list<string> cutIds: []
+    // The app copies and moves files. Without it, a drag of the icons only changes their places.
+    property bool acceptsFiles: false
+    // The folders on the disk of the desktop, by their names. Files that the user drags there move, and those for
+    // another folder are copied.
+    property list<var> sameDiskFolders: []
     // Why the folder cannot show, a value of Problem. A message then takes the place of the icons.
     property int problem: DesktopIcons.NoProblem
     // The space around the icons. A bar needs more on its side.
@@ -77,6 +82,14 @@ FocusScope {
     signal cutRequested(list<var> names, list<string> fileIds)
     signal copyRequested(list<var> names)
     signal pasteRequested
+    // The user dropped icons. The view changes the places itself, and the app does these with the files. `folder` is
+    // the name of a folder icon, and `folderId` is its role `fileId`. `column` and `row` are where the first copy goes.
+    signal copyHereRequested(list<var> names, real column, real row)
+    signal copyIntoRequested(list<var> names, var folder, string folderId)
+    signal moveIntoRequested(list<var> names, list<string> fileIds, var folder, string folderId)
+    signal trashRequested(list<var> names, list<string> fileIds)
+    // The same as trashRequested() for links to apps only, as in the menu. The apps stay installed.
+    signal removeRequested(list<var> names, list<string> fileIds)
     // `onIcons` is true for the menu of the selected icons, and false for the menu of the desktop.
     // `position` is in this item.
     signal menuRequested(point position, bool onIcons)
@@ -110,6 +123,8 @@ FocusScope {
     property string _newName
     // The name that the file got then. The icon can come later. Null when a later rename makes it unsure.
     property var _finalName
+    // The number of the present press that moves. A picture that comes late must not start a drag for a later one.
+    property int _hold: 0
     // Whether the window was active before the present event.
     property bool _windowWasActive: false
 
@@ -351,6 +366,51 @@ FocusScope {
         return board.childAt(inLayer.x, inLayer.y) === null && !(plate.visible && plate.contains(plate.mapFromItem(root, at)));
     }
 
+    // Starts the drag of the selected icons, or of this one alone. The picture needs a moment.
+    function _drag(icon: Delegate): void {
+        if (icon === null || icon === _field || (places.locked && !acceptsFiles))
+            return;
+        if (!icon.selected)
+            selection.select([icon.placeName]);
+        _focusIcons(false);
+        selection.current = icon.placeName;
+        // A copy: the selection can change before the picture is there.
+        const names = [...selection.names];
+        const ids = _fileIds(names);
+        const grabbed = names.findIndex(name => selection.isSameName(name, icon.placeName));
+        const scale = dragger.pictureScale();
+        stack.count = names.length;
+        const hold = _hold;
+        stack.grabToImage(result => {
+            if (hold === root._hold)
+                dragger.start(names, ids, grabbed, result.image, Qt.size(stack.width, stack.height));
+        }, Qt.size(Math.ceil(stack.width * scale), Math.ceil(stack.height * scale)));
+    }
+
+    function _drop(action: int, names: list<var>, ids: list<string>, grabbed: int, target: var, targetId: string, column: real, row: real): void {
+        switch (action) {
+        case DropAction.Place:
+            // The icon in the hand goes to the pointer, and the others keep their distance to it.
+            places.move([names[grabbed], ...names.filter((name, index) => index !== grabbed)], monitor, column, row);
+            break;
+        case DropAction.CopyToDesktop:
+            copyHereRequested(names, column, row);
+            break;
+        case DropAction.CopyToFolder:
+            copyIntoRequested(names, target, targetId);
+            break;
+        case DropAction.MoveToFolder:
+            moveIntoRequested(names, ids, target, targetId);
+            break;
+        case DropAction.MoveToTrash:
+            trashRequested(names, ids);
+            break;
+        case DropAction.RemoveLinks:
+            removeRequested(names, ids);
+            break;
+        }
+    }
+
     function _selectInside(area: rect): void {
         if (_model === null)
             return;
@@ -483,9 +543,12 @@ FocusScope {
                 root._selectInside(Qt.rect(frame.x, frame.y, frame.width, frame.height));
             }
             onActiveChanged: {
+                ++root._hold;
                 drawing = active && root._isEmpty(from);
                 if (drawing)
                     root._focusIcons(false);
+                else if (active && [PointerDevice.Mouse, PointerDevice.TouchPad].includes(centroid.device.type))
+                    root._drag(board.childAt(from.x - board.x, from.y - board.y) as Delegate);
                 if (!active) {
                     frame.width = 0;
                     frame.height = 0;
@@ -527,6 +590,7 @@ FocusScope {
         previews: root.previews
         selected: root.selection.revision >= 0 && root.selection.contains(placeName)
         current: root._keys && _isCurrent
+        dropTarget: drops.target !== undefined && root.selection.isSameName(drops.target, placeName)
         cut: root._cutKeys.has(root.selection.keyOf(placeName, fileId))
         renaming: root._field === self
         renameCount: root._fieldCount
@@ -690,6 +754,44 @@ FocusScope {
                 text: qsTr("Create the folder")
                 onClicked: root.folderRequested()
             }
+        }
+    }
+
+    DesktopDropArea {
+        id: drops
+
+        anchors.fill: parent
+        places: root.places
+        origin: Qt.point(board.x, board.y)
+        icons: root._model
+        cellSize: Qt.size(root.cellWidth, root.cellHeight)
+        iconSize: Qt.size(probe.implicitWidth, probe.implicitHeight)
+        acceptsFiles: root.acceptsFiles
+        sameDiskFolders: root.sameDiskFolders
+        onIconsDropped: (action, names, fileIds, grabbed, target, targetId, column, row) => root._drop(action, names, fileIds, grabbed, target, targetId, column, row)
+    }
+
+    DropText {
+        action: drops.action
+        count: drops.count
+        label: drops.label
+        targetLabel: drops.targetLabel
+        pointer: drops.pointer
+        bounds: Qt.rect(root.leftInset, root.topInset, board.width, board.height)
+    }
+
+    IconDrag {
+        id: dragger
+    }
+
+    // The picture of a drag. Only grabToImage() draws it.
+    Item {
+        opacity: 0
+
+        DragStack {
+            id: stack
+
+            objectName: "stack"
         }
     }
 

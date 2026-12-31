@@ -6,6 +6,7 @@
 #include <PhosphorShellDesktop/DesktopPlaces.h>
 #include <PhosphorShellDesktop/IconSelection.h>
 
+#include <QMouseEvent>
 #include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -152,6 +153,14 @@ public:
         QCoreApplication::processEvents();
     }
 
+    /// The pointer moves with the button down, and nothing else happens.
+    void moveOnly(QPoint to) const
+    {
+        QMouseEvent event(QEvent::MouseMove, QPointF(to), QPointF(window->mapToGlobal(to)), Qt::NoButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+    }
+
     void release(QPoint at) const
     {
         QTest::mouseRelease(window, Qt::LeftButton, {}, at);
@@ -266,6 +275,13 @@ private:
             property var clips: []
             property list<var> cutNames: []
             property list<string> cutIds: []
+            property bool acceptsFiles: false
+            property list<var> sameDisk: []
+            // Each action of a drop, with what the app gets.
+            property var drops: []
+            function record(...what) {
+                drops = drops.concat([what]);
+            }
 
             function monitorOf(view, primary) {
                 return { identity: "", name: view.monitor, columns: view.columns, rows: view.rows, primary: primary };
@@ -314,6 +330,13 @@ private:
                 onCutRequested: (names, fileIds) => root.clips = root.clips.concat([["cut", names, fileIds]])
                 onCopyRequested: names => root.clips = root.clips.concat([["copy", names]])
                 onPasteRequested: root.clips = root.clips.concat([["paste"]])
+                acceptsFiles: root.acceptsFiles
+                sameDiskFolders: root.sameDisk
+                onCopyHereRequested: (names, column, row) => root.record("copyHere", names, column, row)
+                onCopyIntoRequested: (names, folder, folderId) => root.record("copyInto", names, folder, folderId)
+                onMoveIntoRequested: (names, fileIds, folder, folderId) => root.record("moveInto", names, fileIds, folder, folderId)
+                onTrashRequested: (names, fileIds) => root.record("trash", names, fileIds)
+                onRemoveRequested: (names, fileIds) => root.record("remove", names, fileIds)
                 onOpenRequested: names => {
                     root.opened = names;
                     ++root.openCount;
