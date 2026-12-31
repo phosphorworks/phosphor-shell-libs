@@ -228,6 +228,23 @@ private Q_SLOTS:
         row("more in a folder", ended(true, 1, 1, {failure("other", "Projects", kMore)}, kInWork),
             "The original Projects has only a part of its files. Check the copy before you delete the original.");
         // A second try takes what can end well, and never an entry whose copy is complete.
+        row("the trash is in the old folder", ended(false, 1, 0, {failure("trashInReplaced")}),
+            "This would replace the trash. Projects is not copied.");
+        row("no trash", ended(true, 1, 0, {failure("noTrash")}),
+            "The trash of this disk cannot be used. Projects is not moved.", "/Projects");
+        row("a later item needs the old folder", ended(true, 1, 0, {failure("needsReplaced")}),
+            "Another item of this task needs the old Projects. Projects is not moved.");
+        row("a later item, and a moved folder",
+            ended(true, 1, 0, {failure("needsReplaced", "Projects", kMoved)}, kInWork),
+            "Another item of this task needs the old Projects. The folder Work was moved. Projects is not moved.");
+        row("a later item, and no name", ended(true, 1, 0, {failure("needsReplaced", "")}),
+            "Another item of this task needs the old one.  is not moved.");
+        row("several, a later item", ended(true, 3, 2, {failure("needsReplaced", "%1 a")}),
+            "Another item of this task needs the old %1 a. 2 of 3 items are on the desktop.");
+        row("several, the trash is in the old folder", ended(false, 3, 2, {failure("trashInReplaced")}),
+            "This would replace the trash. 2 of 3 items are on the desktop.");
+        row("several, no trash", ended(false, 3, 1, {failure("noTrash", "a"), failure("needsReplaced", "b")}),
+            "The trash of this disk cannot be used. 1 of 3 items is on the desktop.", "/a");
         row("no second try", ended(false, 1, 0, {failure("intoItself")}),
             "A folder cannot go into itself. Projects is not copied.");
         row("unknown cause", ended(false, 1, 0, {failure("new cause")}), "An error occurred. Projects is not copied.",
@@ -1098,6 +1115,111 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    /// A "Replace" that failed, and the old one did not come back.
+    void anOldFileInTheTrash_data()
+    {
+        QTest::addColumn<QVariantMap>("task");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("hasRetry");
+        const auto row = [](const char* tag, const QVariantMap& task, const char* text, bool hasRetry = false) {
+            QTest::newRow(tag) << task << QString::fromLatin1(text) << hasRetry;
+        };
+        const QVariantMap seen{{u"oldInTrash"_s, u"seen"_s}};
+        const QVariantMap maybe{{u"oldInTrash"_s, u"maybe"_s}};
+        const QVariantMap gone{{u"oldInTrash"_s, u"gone"_s}};
+        row("copy", ended(false, 1, 0, {failure("noPermission", "Projects", seen)}),
+            "You do not have permission. Projects is not copied. The old Projects is in the trash.", true);
+        row("move, no look", ended(true, 1, 0, {failure("noPermission", "Projects", maybe)}, kInWork),
+            "You do not have permission. Projects is not moved. The old Projects can be in the trash.", true);
+        row("not in the trash",
+            ended(true, 1, 0, {failure("noPermission", "Projects", {{u"oldInTrash"_s, QString()}})}),
+            "You do not have permission. Projects is not moved.", true);
+        row("stop", ended(true, 1, 0, {failure("canceled", "Projects", seen)}),
+            "Projects is not moved. The old Projects is in the trash.");
+        row("a moved folder", ended(true, 1, 0, {failure("folderUnusable", "Projects", with(seen, kMoved))}, kInWork),
+            "The folder Work was moved. Projects is not moved. The old Projects is in the trash.");
+        row("the copy has a number",
+            ended(false, 1, 1, {failure("other", "Projects", with(with(kWhole, kNumbered), seen))}),
+            "Projects 2 is on the desktop. The original was not deleted. The old Projects is in the trash.");
+        row("the original can be there", ended(true, 1, 1, {failure("other", "Projects", with(kNoLook, seen))}),
+            "Projects can be on the desktop. The original can still be there. Check both. The old Projects is in the "
+            "trash.");
+        row("names are data", ended(true, 1, 0, {failure("noPermission", "%2 %1", seen)}),
+            "You do not have permission. %2 %1 is not moved. The old %2 %1 is in the trash.", true);
+        QVariantList five;
+        for (const char* const name : {"a", "b", "c", "d", "e"}) {
+            five.append(failure("noPermission", name, *name == 'b' ? maybe : seen));
+        }
+        row("five", ended(true, 6, 1, five),
+            "You do not have permission. 1 of 6 items is on the desktop. The old a is in the trash. "
+            "The old b can be in the trash. The old c is in the trash. Check 2 more items.",
+            true);
+        row("stop of several", ended(true, 3, 1, {failure("canceled", "a", seen), failure("canceled", "b")}),
+            "The old a is in the trash.");
+        // The new one went back, but the old one did not come.
+        const QVariantList left{failure("other", "notes.txt", seen)};
+        row("undo of a copy",
+            failedUndo(u"copy"_s, QString(), {{u"done"_s, 1}, {u"count"_s, 1}, {u"failures"_s, left}}),
+            "The old notes.txt is in the trash.");
+        const QVariantList back{
+            failure("other", "notes.txt", with(maybe, {{u"isBack"_s, true}, {u"original"_s, u"gone"_s}}))};
+        row("undo of a move",
+            failedUndo(u"move"_s, QString(), {{u"done"_s, 1}, {u"count"_s, 1}, {u"failures"_s, back}}),
+            "The old notes.txt can be in the trash.");
+        const QVariantList stays{failure("noPermission", "notes.txt", seen)};
+        row("undo of a move that failed", failedUndo(u"move"_s, u"noPermission"_s, {{u"failures"_s, stays}}),
+            "You do not have permission. The move of notes.txt is not undone. The old notes.txt is in the trash.");
+        row("undo of a copy that failed", failedUndo(u"copy"_s, u"noPermission"_s, {{u"failures"_s, stays}}),
+            "You do not have permission. The copy of notes.txt is not undone. The old notes.txt is in the trash.");
+        row("gone during the copy", ended(false, 1, 0, {failure("noPermission", "Projects", gone)}),
+            "You do not have permission. Projects is not copied. The old Projects is not in the trash any more.", true);
+        // The undo looked for the old one first, so it changed nothing.
+        const auto refused = [](const QString& undo, const QVariantMap& old, const QVariantMap& more = {}) {
+            const QVariantMap task{{u"label"_s, u"Projects"_s},
+                                   {u"failures"_s, QVariantList{failure("oldMissing", "Projects", old)}}};
+            return failedUndo(undo, u"oldMissing"_s, with(task, more));
+        };
+        row("undo of a copy, the old one is gone", refused(u"copy"_s, gone),
+            "The copy of Projects is not undone. The old Projects is not in the trash any more.");
+        row("undo of a move, the old one is gone", refused(u"move"_s, gone),
+            "The move of Projects is not undone. The old Projects is not in the trash any more.");
+        row("undo of a copy, no look", refused(u"copy"_s, maybe),
+            "The copy of Projects is not undone. The old Projects can be in the trash.");
+        row("undo of a move, no look", refused(u"move"_s, maybe),
+            "The move of Projects is not undone. The old Projects can be in the trash.");
+        // The old one is there, but its trash brings nothing back.
+        const QVariantMap locked{{u"cause"_s, u"noTrash"_s}};
+        row("undo of a copy, a trash that cannot be used", refused(u"copy"_s, seen, locked),
+            "The trash of this disk cannot be used. The copy of Projects is not undone. The old Projects is in the "
+            "trash.");
+        row("undo of a move, a trash that cannot be used", refused(u"move"_s, seen, locked),
+            "The trash of this disk cannot be used. The move of Projects is not undone. The old Projects is in the "
+            "trash.");
+        const QVariantMap several{{u"count"_s, 3}, {u"done"_s, 2}};
+        row("undo of several copies", refused(u"copy"_s, gone, several),
+            "2 of 3 items are changed back. The old Projects is not in the trash any more.");
+        row("undo of several moves", refused(u"move"_s, gone, several),
+            "2 of 3 items are changed back. The old Projects is not in the trash any more.");
+        // The old one went after the look, and the new one is back.
+        const QVariantMap done{{u"count"_s, 1}, {u"done"_s, 1}, {u"cause"_s, QString()}};
+        row("undo of a copy, gone after the look", refused(u"copy"_s, gone, done),
+            "The old Projects is not in the trash any more.");
+        row("undo of a move, gone after the look",
+            failedUndo(u"move"_s, QString(),
+                       {{u"count"_s, 1},
+                        {u"done"_s, 1},
+                        {u"failures"_s,
+                         QVariantList{failure("other", "Projects",
+                                              with(gone, {{u"isBack"_s, true}, {u"original"_s, u"gone"_s}}))}}}),
+            "The old Projects is not in the trash any more.");
+    }
+
+    void anOldFileInTheTrash()
+    {
+        QFETCH(const bool, hasRetry);
+        checkEnd(hasRetry);
+    }
+
     void aLinkThatIsNotMade_data()
     {
         QTest::addColumn<QString>("cause");
@@ -1713,6 +1835,15 @@ private Q_SLOTS:
             "You do not have permission. 3 of 12 items can still be in the trash.");
         row("it is gone", 12, {item(u"notes.txt"_s, u"missing"_s, false, false)},
             "Another program changed the files. notes.txt can still be in the trash.");
+        // An undo had the item, and it stays. No cause is told, because no program and no disk was the reason.
+        const QVariantMap used = item(u"notes.txt"_s, u"usedByUndo"_s, false);
+        row("one that an undo had", 1, {used}, "notes.txt is still in the trash.");
+        row("one of several that an undo had", 12, {used}, "notes.txt is still in the trash.");
+        row("several that an undo had", 12, {used, used, used}, "3 of 12 items are still in the trash.");
+        row("an undo and another cause", 12, {used, kept(u"a"_s), kept(u"b"_s)},
+            "You do not have permission. 3 of 12 items are still in the trash.");
+        row("an undo and one that is not certain", 12, {used, unsure(u"a"_s)},
+            "2 of 12 items are still in the trash. It is not certain that you deleted a. Open the trash to check it.");
         row("no count", 0, {kept(u"a"_s), kept(u"b"_s)},
             "You do not have permission. 2 of 2 items are still in the trash.");
         row("names are data", 12, {kept(u"a"_s), unsure(u"%1 $&"_s)},
