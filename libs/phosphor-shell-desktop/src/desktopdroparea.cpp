@@ -36,6 +36,16 @@ bool isOwnDrag(const QDropEvent& event)
     return qobject_cast<const IconDragData*>(event.mimeData()) != nullptr;
 }
 
+QByteArrayList namesFrom(const QVariantList& values)
+{
+    QByteArrayList names;
+    names.reserve(values.size());
+    for (const QVariant& value : values) {
+        names.append(nameFrom(value));
+    }
+    return names;
+}
+
 /// The answer to a drag of the icons. The one to another program is always "copy".
 Qt::DropAction answerFor(DropAction::Action action)
 {
@@ -179,8 +189,13 @@ void DesktopDropArea::dropEvent(QDropEvent* event)
     const double column = (at.x() - m_iconSize.width() / 2) / m_cellSize.width();
     const double row = (at.y() - m_iconSize.height() / 2) / m_cellSize.height();
     if (!isOurs) {
-        Q_EMIT filesDropped(QVariantList(plan.paths.begin(), plan.paths.end()),
-                            plan.action == DropAction::MoveToDesktop, column, row);
+        const QVariantList paths(plan.paths.begin(), plan.paths.end());
+        if (plan.target.name.isEmpty()) {
+            Q_EMIT filesDropped(paths, plan.action == DropAction::MoveToDesktop, column, row);
+        } else {
+            Q_EMIT filesDroppedInto(paths, plan.action == DropAction::MoveToFolder, plan.target.name,
+                                    plan.target.fileId);
+        }
         return;
     }
     QVariantList names;
@@ -260,18 +275,15 @@ DesktopDropArea::FileDrag* DesktopDropArea::waitingFor(double id)
     return waits ? &*m_drag->files : nullptr;
 }
 
-void DesktopDropArea::setDragList(double id, const QVariantList& paths, const QString& label)
+void DesktopDropArea::setDragList(double id, const QVariantList& paths, const QString& label,
+                                  const QVariantList& refusedFolders)
 {
     FileDrag* const files = waitingFor(id);
     if (!files) {
         return;
     }
     files->request = 0;
-    QByteArrayList all;
-    all.reserve(paths.size());
-    for (const QVariant& path : paths) {
-        all.append(nameFrom(path));
-    }
+    QByteArrayList all = namesFrom(paths);
     if (all.isEmpty() || !std::ranges::all_of(all, [](const QByteArray& path) {
             return path.startsWith('/');
         })) {
@@ -282,8 +294,16 @@ void DesktopDropArea::setDragList(double id, const QVariantList& paths, const QS
         logRefusal(QStringLiteral("The app gave no name for the only file."));
         return;
     }
+    QByteArrayList refused = namesFrom(refusedFolders);
+    if (std::ranges::any_of(refused, [](const QByteArray& name) {
+            return name.isEmpty() || name.contains('/');
+        })) {
+        logRefusal(QStringLiteral("A refused folder is not the name of an icon."));
+        return;
+    }
     files->paths = std::move(all);
     files->label = label;
+    files->refusedFolders = std::move(refused);
 }
 
 void DesktopDropArea::refuseDragList(double id, const QString& reason)
@@ -398,11 +418,13 @@ DesktopDropArea::Plan DesktopDropArea::planFiles() const
     if (files.paths.isEmpty()) {
         return {};
     }
-    const DropAction::Action action = planFileDrop({.target = targetOf(iconAt(m_drag->pointer - m_origin)),
+    const QByteArray below = iconAt(m_drag->pointer - m_origin);
+    const DropAction::Action action = planFileDrop({.target = targetOf(below),
                                                     .acceptsFiles = m_acceptsFiles,
                                                     .allowsCopy = files.allowed.testFlag(Qt::CopyAction),
                                                     .allowsMove = files.allowed.testFlag(Qt::MoveAction),
                                                     .hasLineEnd = files.hasLineEnd,
+                                                    .isOntoItself = files.refusedFolders.contains(below),
                                                     .modifiers = m_drag->modifiers});
     if (action == DropAction::Refuse) {
         return {};
@@ -411,6 +433,9 @@ DesktopDropArea::Plan DesktopDropArea::planFiles() const
     plan.action = action;
     plan.paths = files.paths;
     plan.pathLabel = files.label;
+    if (action == DropAction::CopyToFolder || action == DropAction::MoveToFolder) {
+        plan.target = {below, dataOf(below, "fileId").toString()};
+    }
     return plan;
 }
 

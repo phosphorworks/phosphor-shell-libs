@@ -911,34 +911,12 @@ private Q_SLOTS:
         QSignalSpy finished(&actions, &Files::FileActions::finished);
         QTRY_COMPARE(files.state(), Files::FolderState::Ready);
         scene.object->setProperty("acceptsFiles", true);
-        auto source = std::make_unique<FakeLists>();
-        FakeLists* const lists = source.get();
-        scene.first->findChild<DesktopDropArea*>()->setListSource(std::move(source));
-
-        const ForeignData data;
-        const QPoint at(300, 200);
-        const Qt::KeyboardModifiers keys = isMove ? Qt::ShiftModifier : Qt::NoModifier;
-        const auto moveTo = [&] {
-            QDragMoveEvent move(EventPoint(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
-            QCoreApplication::sendEvent(scene.window, &move);
-            IconScene::settle();
-            return move.isAccepted();
-        };
-        QDragEnterEvent enter(EventPoint(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
-        QCoreApplication::sendEvent(scene.window, &enter);
-        QVERIFY(!moveTo());
-        Q_EMIT lists->finished(lists->last, Files::writeClipboardFiles({paths, false}).value(u"text/uri-list"_s));
-        const auto got = Files::readClipboardFiles({{u"text/uri-list"_s, scene.value(u"lists[0][1]"_s).toByteArray()}});
+        const QByteArray list = Files::writeClipboardFiles({paths, false}).value(u"text/uri-list"_s);
+        const auto got = Files::readClipboardFiles({{u"text/uri-list"_s, list}});
         QVERIFY(got);
         QCOMPARE(got->paths, paths);
-        QVERIFY(QMetaObject::invokeMethod(
-            scene.first, "setDragList", Q_ARG(double, scene.value(u"lists[0][0]"_s).toDouble()),
-            Q_ARG(QVariantList, QVariantList(got->paths.begin(), got->paths.end())), Q_ARG(QString, QString())));
-        QVERIFY(moveTo());
-        QDropEvent drop(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
-        QCoreApplication::sendEvent(scene.window, &drop);
-        QVERIFY(drop.isAccepted());
-        QCOMPARE(drop.dropAction(), Qt::CopyAction);
+        dropFiles(scene, list, got->paths, {300, 200}, isMove);
+        QVERIFY(!QTest::currentTestFailed());
 
         // The view only asks.
         QCOMPARE(namesIn(away), sorted(odd));
@@ -969,6 +947,75 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    /// The signal has what the app needs to find the folder, also for a link. The view itself changes nothing.
+    void filesIntoARealFolder_data()
+    {
+        QTest::addColumn<QByteArray>("icon");
+        QTest::addColumn<bool>("isMove");
+        QTest::newRow("copy into a folder") << "Projects"_ba << false;
+        QTest::newRow("move into a folder") << "Projects"_ba << true;
+        QTest::newRow("copy into the folder of a link") << "Link"_ba << false;
+        QTest::newRow("move into the folder of a link") << "Link"_ba << true;
+    }
+    void filesIntoARealFolder()
+    {
+        QFETCH(const QByteArray, icon);
+        QFETCH(const bool, isMove);
+        const DesktopHome home;
+        const QByteArray folder = QFile::encodeName(home.folder);
+        const QByteArray away = QFile::encodeName(home.path(u"HOME/away"_s));
+        const QByteArray work = QFile::encodeName(home.path(u"HOME/work"_s));
+        const QByteArray projects = folder + "/Projects";
+        const QByteArray link = folder + "/Link";
+        const QByteArray target = icon == "Link" ? work : projects;
+        for (const QByteArray& path : {away, work, projects}) {
+            QVERIFY(::mkdir(path.constData(), 0700) == 0);
+        }
+        QVERIFY(::symlink(work.constData(), link.constData()) == 0);
+        const QByteArrayList names{"a.txt", "b.txt"};
+        QByteArrayList paths;
+        for (const QByteArray& name : names) {
+            paths.append(away + '/' + name);
+            DesktopHome::write(QFile::decodeName(paths.last()), name);
+        }
+        Files::DesktopFolderModel files;
+        const IconScene scene(&files);
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 2);
+        scene.object->setProperty("acceptsFiles", true);
+        const QByteArray list = Files::writeClipboardFiles({paths, false}).value(u"text/uri-list"_s);
+        dropFiles(scene, list, paths, IconScene::centerOf(scene.icon(icon)), isMove);
+        QVERIFY(!QTest::currentTestFailed());
+
+        QCOMPARE(namesIn(away), names);
+        QCOMPARE(namesIn(target), QByteArrayList());
+        QCOMPARE(scene.value(u"drops.length"_s).toInt(), 1);
+        const QVariantList asked = scene.value(u"drops[0]"_s).toList();
+        QCOMPARE(asked.value(0).toString(), u"filesInto"_s);
+        QCOMPARE(asked.value(2).toBool(), isMove);
+        QCOMPARE(asked.value(3).toByteArray(), icon);
+        const int row = files.index(0, 0).data(files.roleNames().key("fileName")).toByteArray() == icon ? 0 : 1;
+        QCOMPARE(files.index(row, 0).data(files.roleNames().key("fileName")).toByteArray(), icon);
+        const QString id = files.index(row, 0).data(files.roleNames().key("fileId")).toString();
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(asked.value(4).toString(), id);
+
+        Files::FileActions actions;
+        actions.setFolder(QFile::decodeName(folder + '/' + asked.value(3).toByteArray()));
+        QSignalSpy finished(&actions, &Files::FileActions::finished);
+        QByteArrayList dropped;
+        const QVariantList all = asked.value(1).toList();
+        for (const QVariant& path : all) {
+            dropped.append(path.toByteArray());
+        }
+        QCOMPARE(dropped, paths);
+        isMove ? actions.moveHere(dropped) : actions.copyHere(dropped);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished[0][0].value<Files::FileActionResult>().error, Files::FileActionError::NoError);
+        QCOMPARE(namesIn(target), names);
+        QCOMPARE(namesIn(away), isMove ? QByteArrayList() : names);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
     /// One entry on another computer refuses the whole list.
     void aListWithAFileElsewhere()
     {
@@ -993,6 +1040,36 @@ private Q_SLOTS:
     }
 
 private:
+    /// Another program drags `list`, the app gives `paths` for it, and the user releases them at `at`.
+    static void dropFiles(const IconScene& scene, const QByteArray& list, const QByteArrayList& paths, QPoint at,
+                          bool isMove)
+    {
+        auto source = std::make_unique<FakeLists>();
+        FakeLists* const lists = source.get();
+        scene.first->findChild<DesktopDropArea*>()->setListSource(std::move(source));
+        const ForeignData data;
+        const Qt::KeyboardModifiers keys = isMove ? Qt::ShiftModifier : Qt::NoModifier;
+        const auto moveTo = [&] {
+            QDragMoveEvent move(EventPoint(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
+            QCoreApplication::sendEvent(scene.window, &move);
+            IconScene::settle();
+            return move.isAccepted();
+        };
+        QDragEnterEvent enter(EventPoint(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
+        QCoreApplication::sendEvent(scene.window, &enter);
+        QVERIFY(!moveTo());
+        Q_EMIT lists->finished(lists->last, list);
+        QCOMPARE(scene.value(u"lists[0][1]"_s).toByteArray(), list);
+        QVERIFY(QMetaObject::invokeMethod(scene.first, "setDragList",
+                                          Q_ARG(double, scene.value(u"lists[0][0]"_s).toDouble()),
+                                          Q_ARG(QVariantList, QVariantList(paths.begin(), paths.end())),
+                                          Q_ARG(QString, QString()), Q_ARG(QVariantList, QVariantList())));
+        QVERIFY(moveTo());
+        QDropEvent drop(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
+        QCoreApplication::sendEvent(scene.window, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(drop.dropAction(), Qt::CopyAction);
+    }
     static QByteArrayList sorted(QByteArrayList names)
     {
         std::ranges::sort(names);

@@ -76,11 +76,13 @@ struct FileDragState
     bool allowsMove = false;
     /// The last line of the list has its end. Without it, the list can be cut in the middle of a path.
     bool hasLineEnd = false;
+    /// The folder is one of the files, or it is in one of them.
+    bool isOntoItself = false;
     Qt::KeyboardModifiers modifiers;
 };
 
-/// The desktop copies the files, and Shift alone moves them where that is safe. The answer to the other
-/// program is always "copy", so there is nothing for one that allows no copy.
+/// The files are copied to the desktop or into the folder, and Shift alone moves them where that is safe. The answer to
+/// the other program is always "copy", so there is nothing for one that allows no copy.
 [[nodiscard]] DropAction::Action planFileDrop(const FileDragState& drag);
 
 } // namespace PhosphorShellDesktop
