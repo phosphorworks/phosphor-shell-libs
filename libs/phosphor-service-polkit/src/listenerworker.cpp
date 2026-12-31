@@ -67,8 +67,12 @@ void withdrawLateRegistration(GDBusConnection* bus, const PolkitQt1::Subject& su
                            "org.freedesktop.PolicyKit1.Authority", "UnregisterAuthenticationAgent",
                            g_variant_new("((sa{sv})s)", "unix-session", &details, objectPath.toUtf8().constData()),
                            nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, nullptr, nullptr, nullptr);
-    // The connection can close now, and it drops what it did not write. This waits for the bus and not for polkitd.
-    g_dbus_connection_flush_sync(bus, nullptr, nullptr);
+    // The connection can close now. The bus can then drop what it did not read, also when it was written. It reads the
+    // calls in order, so its own answer tells that it has the one above. This does not wait for polkitd.
+    if (GVariant* const answer =
+            g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                        "GetId", nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr))
+        g_variant_unref(answer);
 }
 
 } // namespace
