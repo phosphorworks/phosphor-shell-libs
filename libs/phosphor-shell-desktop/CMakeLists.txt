@@ -51,6 +51,10 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+# phosphor-wayland reads the list of a drag from another program (DragOfferReader).
+if(NOT TARGET PhosphorWayland::PhosphorWayland)
+    find_package(PhosphorWayland REQUIRED)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -138,6 +142,8 @@ qt_add_qml_module(PhosphorShellDesktopQml
         src/desktopdroparea.cpp
         src/desktopdroparea.h
         src/desktopplaces.cpp
+        src/draglistsource.cpp
+        src/draglistsource.h
         src/dropplan.cpp
         src/dropplan.h
         src/icondrag.cpp
@@ -178,6 +184,8 @@ target_link_libraries(PhosphorShellDesktopQml
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+    PRIVATE
+        PhosphorWayland::PhosphorWayland
 )
 
 # PhosphorShell has PopupWindow, the xdg_popup of a menu.
@@ -207,7 +215,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellDesktopQml
     PACKAGE PhosphorShellDesktop
     VERSION ${PHOSPHORSHELLDESKTOP_VERSION}
     QT_COMPONENTS Core Gui Qml Quick
-    PACKAGES PhosphorDesign PhosphorShell PhosphorShellWidgets PhosphorStyle
+    PACKAGES PhosphorDesign PhosphorShell PhosphorShellWidgets PhosphorStyle PhosphorWayland
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

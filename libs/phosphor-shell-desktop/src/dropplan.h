@@ -20,6 +20,8 @@ enum Action : quint8 {
     /// The icons go to another place. This shows no text.
     Place,
     CopyToDesktop,
+    /// Only for files from another program.
+    MoveToDesktop,
     MoveToFolder,
     CopyToFolder,
     MoveToTrash,
@@ -62,5 +64,23 @@ struct IconDragState
 /// Ctrl always copies. Without it, files move into a folder on the same disk, and Shift moves them to another disk too.
 /// An action is for all icons of the drag, or it is refused.
 [[nodiscard]] DropAction::Action planIconDrop(const IconDragState& drag);
+
+/// A drag of files from another program, at one moment.
+struct FileDragState
+{
+    DropTarget target = DropTarget::Desktop;
+    /// The app copies and moves files.
+    bool acceptsFiles = false;
+    /// What the other program allows.
+    bool allowsCopy = false;
+    bool allowsMove = false;
+    /// The last line of the list has its end. Without it, the list can be cut in the middle of a path.
+    bool hasLineEnd = false;
+    Qt::KeyboardModifiers modifiers;
+};
+
+/// The desktop copies the files, and Shift alone moves them where that is safe. The answer to the other
+/// program is always "copy", so there is nothing for one that allows no copy.
+[[nodiscard]] DropAction::Action planFileDrop(const FileDragState& drag);
 
 } // namespace PhosphorShellDesktop

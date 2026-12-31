@@ -38,4 +38,14 @@ DropAction::Action planIconDrop(const IconDragState& drag)
     return Refuse;
 }
 
+DropAction::Action planFileDrop(const FileDragState& drag)
+{
+    using enum DropAction::Action;
+    if (!drag.acceptsFiles || !drag.allowsCopy || drag.target != DropTarget::Desktop) {
+        return Refuse;
+    }
+    const bool wantsMove = drag.modifiers.testFlag(Qt::ShiftModifier) && !drag.modifiers.testFlag(Qt::ControlModifier);
+    return wantsMove && drag.allowsMove && drag.hasLineEnd ? MoveToDesktop : CopyToDesktop;
+}
+
 } // namespace PhosphorShellDesktop

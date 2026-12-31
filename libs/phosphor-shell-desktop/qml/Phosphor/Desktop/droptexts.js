@@ -11,6 +11,8 @@ function template(action, actions) {
     switch (action) {
     case actions.CopyToDesktop:
         return qsTr("Copy %1 to the desktop");
+    case actions.MoveToDesktop:
+        return qsTr("Move %1 to the desktop");
     case actions.MoveToFolder:
         return qsTr("Move %1 to %2");
     case actions.CopyToFolder:

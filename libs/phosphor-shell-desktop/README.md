@@ -75,6 +75,8 @@ DesktopIcons {
     acceptsFiles: true
     fileListOf: names => root.fileListOf(names)
     sameDiskFolders: root.sameDiskFolders
+    onDragListRead: (id, list) => root.readDragList(view, id, list)
+    onFilesDropped: (paths, isMove, column, row) => root.takeFiles(paths, isMove, column, row)
     onCopyHereRequested: (names, column, row) => root.copyTo(names, "DP-1", column, row)
     onCopyIntoRequested: (names, folder, folderId) => root.copyInto(names, folder, folderId)
     onMoveIntoRequested: (names, fileIds, folder, folderId) => root.moveInto(names, fileIds, folder, folderId)
@@ -172,10 +174,32 @@ The model of the files has these roles for the view:
 - **The other program decides** if it copies or moves the files, and does this itself. The desktop deletes no file after
   a drag, whatever the other program answers. An icon goes when its file goes. Beside the pointer, only the stack shows
   there, and no text.
-- **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. The desktop takes nothing from other
-  programs. A program in a sandbox can get the names of files that it cannot open, because the drag has no format of the
-  desktop portal. The list has the names from the start of the drag, so a file that gets a new name during the drag is
-  missing for the other program.
+- **Files from another program** need `acceptsFiles`. The view reads the `text/uri-list` of the drag with
+  `DragOfferReader` of phosphor-wayland, and gives its bytes to the app one time with `dragListRead(id, list)`. The app
+  answers with `setDragList(id, paths, label)`, or with `refuseDragList(id, reason)`, which writes the reason to the
+  log. The paths are exact bytes, and `label` is the name of the only file, safe to show. In phosphor-service-files,
+  `readClipboardFiles()` reads such a list and refuses it as a whole for one bad entry, and `displayText()` makes the
+  label.
+- **Without an answer of the app, the desktop refuses the drag,** with no text. After the answer, the text comes with
+  the next motion of the pointer. So a pointer that rests shows no text when a slow program gives its list. The drop
+  gives `filesDropped(paths, isMove, column, row)`. The app copies or moves the files, and gives the place of the first
+  one to `places.expect()`.
+- **The desktop copies these files, and with Shift it moves them.** It still copies when the other program allows no
+  move. It also copies when the list has no line end, because such a list can be cut in the middle of a path. The app
+  removes the originals itself, after a complete copy. `moveHere()` of phosphor-service-files does that.
+- **The view answers "copy" to the other program, also for a move,** so that this program deletes nothing. The
+  compositor decides what the other program hears. The move with Shift is safe only on a compositor that follows the
+  preferred action of the target. On one that chooses the action from the keys, the other program can hear "move" with
+  Shift. It can then delete its files before the copy or the move of the app is complete.
+- **The desktop refuses files from another program** in these cases:
+  - They are above the trash or a folder.
+  - The other program allows only a move.
+  - `DragOfferReader` does not work there.
+- **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. While the text says "Move" for files
+  of another program, the pointer can show the sign of a copy. The other program draws its own picture, and a wide one
+  covers a part of the text. A program in a sandbox can get the names of files that it cannot open, because the drag has
+  no format of the desktop portal. The list has the names from the start of the drag, so a file that gets a new name
+  during the drag is missing for the other program.
 - **A rename** starts with F2, `startRename()` or `renameSelected()`. The app gets `renameRequested()`, renames the
   file, and calls `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. When
   the source has the role `fileId`, `places.rename()` needs the id of the file too. With the text of an error, the field
