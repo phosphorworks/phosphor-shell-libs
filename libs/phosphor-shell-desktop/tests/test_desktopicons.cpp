@@ -7,6 +7,7 @@
 
 #include <QAccessible>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTest>
@@ -673,6 +674,9 @@ private Q_SLOTS:
         QTest::newRow("F2") << int(Qt::Key_F2) << 0;
         QTest::newRow("Menu") << int(Qt::Key_Menu) << 0;
         QTest::newRow("all icons") << int(Qt::Key_A) << int(Qt::ControlModifier);
+        QTest::newRow("cut") << int(Qt::Key_X) << int(Qt::ControlModifier);
+        QTest::newRow("copy") << int(Qt::Key_C) << int(Qt::ControlModifier);
+        QTest::newRow("paste") << int(Qt::Key_V) << int(Qt::ControlModifier);
         QTest::newRow("a shortcut of the app") << int(Qt::Key_D) << int(Qt::ControlModifier);
     }
     void theKeysAfterTheFieldGoes()
@@ -1773,6 +1777,208 @@ private Q_SLOTS:
         QCOMPARE(scene.value(u"allNames"_s).toList(), (QVariantList{"a"_ba, "b\xff"_ba}));
     }
 
+    // One key press asks for one action, also when the user holds the keys. The app does not get the key too.
+    void theClipboardKeys()
+    {
+        IconFilesModel files({{"a"}, {"b\xff"}, {"c"}, {"server", IconKind::LocationLink}});
+        const IconScene scene(&files);
+        scene.press("b\xff");
+        scene.press("a", Qt::LeftButton, Qt::ControlModifier);
+        scene.object->setProperty("appKeys", QVariantList());
+        scene.hold(Qt::Key_X, Qt::ControlModifier);
+        scene.hold(Qt::Key_C, Qt::ControlModifier);
+        scene.hold(Qt::Key_V, Qt::ControlModifier);
+        const QVariantList names{"b\xff"_ba, "a"_ba};
+        const QVariantList ids{files.idOf("b\xff"), files.idOf("a")};
+        const QVariantList all = clips(scene);
+        QCOMPARE(all.size(), 3);
+        QCOMPARE(all[0].toList().first().toString(), u"cut"_s);
+        QCOMPARE(all[0].toList()[1].toList(), names);
+        QCOMPARE(all[0].toList()[2].toList(), ids);
+        QCOMPARE(all[1].toList().first().toString(), u"copy"_s);
+        QCOMPARE(all[1].toList()[1].toList(), names);
+        QCOMPARE(all[2].toList().first().toString(), u"paste"_s);
+        // The view changes nothing itself.
+        QCOMPARE(scene.selected(), (QByteArrayList{"a", "b\xff"}));
+        QCOMPARE(cutIcons(scene), QByteArrayList());
+        QCOMPARE(lettersForTheApp(scene), QVariantList());
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // Shift+Delete deletes in a file manager, and it is a cut for a text. Only the keys that the menu shows count.
+    void otherKeysAreForTheApp_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("modifiers");
+        QTest::newRow("Shift+Delete") << int(Qt::Key_Delete) << int(Qt::ShiftModifier);
+        QTest::newRow("Ctrl+Insert") << int(Qt::Key_Insert) << int(Qt::ControlModifier);
+        QTest::newRow("Shift+Insert") << int(Qt::Key_Insert) << int(Qt::ShiftModifier);
+        QTest::newRow("Ctrl+Shift+C") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::newRow("Ctrl+Alt+V") << int(Qt::Key_V) << int(Qt::ControlModifier | Qt::AltModifier);
+        QTest::newRow("X") << int(Qt::Key_X) << 0;
+    }
+    void otherKeysAreForTheApp()
+    {
+        QFETCH(const int, key);
+        QFETCH(const int, modifiers);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+        QCOMPARE(clips(scene), QVariantList());
+        QCOMPARE(lettersForTheApp(scene), QVariantList{key});
+    }
+
+    // As with Return and F2. A paste needs no icon.
+    void theClipboardKeysWithNoSelection()
+    {
+        for (const Qt::Key key : {Qt::Key_X, Qt::Key_C}) {
+            IconFilesModel files(sampleFiles());
+            const IconScene scene(&files);
+            scene.press(kEmpty);
+            scene.key(key, Qt::ControlModifier);
+            QCOMPARE(clips(scene), QVariantList());
+            QCOMPARE(lettersForTheApp(scene), QVariantList());
+            scene.key(Qt::Key_Home);
+            scene.key(Qt::Key_Escape);
+            QCOMPARE(scene.selected(), QByteArrayList());
+            scene.key(key, Qt::ControlModifier);
+            QCOMPARE(clips(scene).size(), 1);
+            QCOMPARE(clips(scene)[0].toList()[1].toList(), QVariantList{"Projects"_ba});
+            QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
+        }
+        IconFilesModel files;
+        const IconScene scene(&files);
+        scene.press(kEmpty);
+        scene.key(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(clips(scene).size(), 1);
+    }
+
+    // The menu has no "Cut" and no "Copy" for these. The app does not get the key, because it must not do it either.
+    void whatHasNoCutAndNoCopy_data()
+    {
+        QTest::addColumn<QByteArrayList>("names");
+        QTest::newRow("the trash") << QByteArrayList{"Trash"};
+        QTest::newRow("an app") << QByteArrayList{"browser.desktop"};
+        QTest::newRow("a file and the trash") << QByteArrayList{"Notes.txt", "Trash"};
+        QTest::newRow("a file and an app") << QByteArrayList{"Notes.txt", "browser.desktop"};
+    }
+    void whatHasNoCutAndNoCopy()
+    {
+        QFETCH(const QByteArrayList, names);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.press(kEmpty);
+        scene.selection->select(QVariantList(names.begin(), names.end()));
+        scene.key(Qt::Key_X, Qt::ControlModifier);
+        scene.key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(scene.selection->count(), names.size());
+        QCOMPARE(clips(scene), QVariantList());
+        QCOMPARE(lettersForTheApp(scene), QVariantList());
+    }
+
+    // The keys work on the text of the field then.
+    void theClipboardKeysDuringARename()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        QVERIFY(scene.field());
+        // Never the clipboard of the user.
+        QCOMPARE(QGuiApplication::platformName(), u"offscreen"_s);
+        // The field selects the name without its extension.
+        scene.key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(scene.field()->property("text").toString(), u"Notes.txt"_s);
+        scene.key(Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(scene.field()->property("text").toString(), u".txt"_s);
+        scene.key(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(scene.field()->property("text").toString(), u"Notes.txt"_s);
+        scene.key(Qt::Key_A, Qt::ControlModifier);
+        // The field takes no text while the app renames.
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"renameCount"_s).toInt(), 1);
+        for (const Qt::Key key : {Qt::Key_C, Qt::Key_X, Qt::Key_V}) {
+            scene.key(key, Qt::ControlModifier);
+        }
+        QVERIFY(scene.field());
+        QCOMPARE(clips(scene), QVariantList());
+        QCOMPARE(lettersForTheApp(scene), QVariantList());
+    }
+
+    // The view does not know if a paste is possible. It asks, and the app decides.
+    void aPasteWhenNoIconsShow()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.press("Notes.txt");
+        scene.object->setProperty("problem", 1);
+        IconScene::settle();
+        for (const Qt::Key key : {Qt::Key_X, Qt::Key_C, Qt::Key_V}) {
+            scene.key(key, Qt::ControlModifier);
+        }
+        QCOMPARE(clips(scene).size(), 1);
+        QCOMPARE(clips(scene)[0].toList().first().toString(), u"paste"_s);
+        QCOMPARE(lettersForTheApp(scene), QVariantList());
+    }
+
+    void theClipboardKeysTakeTheIconsOfAllMonitors()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.object->setProperty("secondWidth", 500);
+        IconScene::settle();
+        QVERIFY(scene.places->move({"Notes.txt"_ba}, u"DP-2"_s, 0, 0));
+        IconScene::settle();
+        scene.press("Notes.txt");
+        scene.press("Projects", Qt::LeftButton, Qt::ControlModifier);
+        scene.key(Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(clips(scene).size(), 1);
+        QCOMPARE(clips(scene)[0].toList()[1].toList(), (QVariantList{"Notes.txt"_ba, "Projects"_ba}));
+        setCut(scene, {"Notes.txt", "Projects"}, idsOf(files, {"Notes.txt", "Projects"}));
+        QCOMPARE(cutIcons(scene), (QByteArrayList{"Notes.txt", "Projects"}));
+    }
+
+    // The look is for the file that the user cut, and not for another one with its name.
+    void theLookOfACutFile()
+    {
+        IconFilesModel files({{"a"}, {"b\xff"}, {"b\xfe"}, {"c"}, {.fileName = "link of c", .id = u"file 4"_s}});
+        const IconScene scene(&files);
+        QCOMPARE(files.idOf("c"), files.idOf("link of c"));
+        setCut(scene, {"a", "b\xff", "c"}, idsOf(files, {"a", "b\xff", "c"}));
+        QCOMPARE(cutIcons(scene), (QByteArrayList{"a", "b\xff", "c"}));
+        // Two names of one file.
+        setCut(scene, {"a", "b\xff", "c", "link of c"}, idsOf(files, {"a", "b\xff", "c", "link of c"}));
+        QCOMPARE(cutIcons(scene), (QByteArrayList{"a", "b\xff", "c", "link of c"}));
+        setCut(scene, {"a", "b\xff", "c"}, idsOf(files, {"a", "b\xff", "c"}));
+        files.replace("a");
+        IconScene::settle();
+        QCOMPARE(cutIcons(scene), (QByteArrayList{"b\xff", "c"}));
+        // The clipboard still has the old name, so a paste would not find the file.
+        files.rename("c", "d");
+        IconScene::settle();
+        QCOMPARE(cutIcons(scene), QByteArrayList{"b\xff"});
+        setCut(scene, {}, {});
+        QCOMPARE(cutIcons(scene), QByteArrayList());
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    void theLookOfACutFileWithNoIds()
+    {
+        IconFilesModel files({{"a"}, {"b"}, {"c"}});
+        files.hasIds = false;
+        const IconScene scene(&files);
+        setCut(scene, {"b"}, {QString()});
+        QCOMPARE(cutIcons(scene), QByteArrayList{"b"});
+        setCut(scene, {"a", "b"}, {QString(), QString()});
+        QCOMPARE(cutIcons(scene), (QByteArrayList{"a", "b"}));
+        // Two lists that do not belong together show nothing.
+        setCut(scene, {"a", "b"}, {QString()});
+        QCOMPARE(cutIcons(scene), QByteArrayList());
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
     void aFileThatGoesDuringItsRename()
     {
         IconFilesModel files(sampleFiles());
@@ -2121,6 +2327,20 @@ private Q_SLOTS:
         QVERIFY(changes.count() <= 1 + 20 * 2);
         // The selection and the keys read no file.
         QCOMPARE(files.reads, 0);
+        // Each icon finds itself in the cut files. The time is only for the reader, a slow machine must pass.
+        scene.key(Qt::Key_A, Qt::ControlModifier);
+        QElapsedTimer time;
+        time.start();
+        scene.key(Qt::Key_X, Qt::ControlModifier);
+        const QVariantList cut = clips(scene)[0].toList();
+        QCOMPARE(cut[1].toList().size(), count);
+        scene.object->setProperty("cutIds", cut[2].toStringList());
+        scene.object->setProperty("cutNames", cut[1]);
+        IconScene::settle();
+        QCOMPARE(cutIcons(scene).size(), count);
+        std::fprintf(stderr, "a cut of %d icons took %lld ms\n", count, static_cast<long long>(time.elapsed()));
+        setCut(scene, {}, {});
+        files.reads = 0;
         files.remove("file 7.txt");
         IconScene::settle();
         QCOMPARE(IconScene::icons(scene.first).size(), count);
@@ -2166,7 +2386,48 @@ private:
                 done.append(count);
             }
         }
+        if (!clips(scene).isEmpty()) {
+            done.append(u"clips"_s);
+        }
         return done.join(u' ');
+    }
+
+    /// What the views asked for the clipboard. Each one is "cut", "copy" or "paste", and then the names and the ids.
+    static QVariantList clips(const IconScene& scene)
+    {
+        return scene.value(u"clips"_s).toList();
+    }
+
+    /// The keys that came to the app, without those that only change others.
+    static QVariantList lettersForTheApp(const IconScene& scene)
+    {
+        QVariantList keys = scene.value(u"appKeys"_s).toList();
+        keys.removeIf([](const QVariant& key) {
+            return key.toInt() == Qt::Key_Control || key.toInt() == Qt::Key_Shift || key.toInt() == Qt::Key_Alt;
+        });
+        return keys;
+    }
+
+    /// The icons with the look of a cut file.
+    static QByteArrayList cutIcons(const IconScene& scene)
+    {
+        QByteArrayList names;
+        for (QQuickItem* const view : {scene.first, scene.second}) {
+            const QList<QQuickItem*> icons = IconScene::icons(view);
+            for (const QQuickItem* const icon : icons) {
+                if (icon->property("cut").toBool()) {
+                    names.append(IconScene::nameOf(icon));
+                }
+            }
+        }
+        return sorted(names);
+    }
+
+    static void setCut(const IconScene& scene, const QByteArrayList& names, const QStringList& ids)
+    {
+        scene.object->setProperty("cutIds", ids);
+        scene.object->setProperty("cutNames", QVariantList(names.begin(), names.end()));
+        IconScene::settle();
     }
 
     /// The approved example: three icons of five, and the new names.

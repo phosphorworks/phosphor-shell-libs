@@ -103,6 +103,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   takes the id of the renamed file, and the selection then has the new name only when the folder shows this file. The
   field ends when another file has the name of its icon, or when the user selects other icons on another monitor.
   (phosphorworks/workspace#287)
+- phosphor-shell-desktop: Ctrl+X, Ctrl+C and Ctrl+V on the desktop icons ask the app for a cut, a copy and a paste, one
+  time for each key press. The icons in `cutNames` and `cutIds` have the look of a cut file.
+  `IconSelection` has `keyOf()` and `keysOf()`, which find a file among many by its name and id.
+  (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopMenu` is the menu of the empty desktop, with New, View and Sort by. It shows the
   values that the app gives and asks for each action with a signal. `PopupMenu` shows any list of entries at a
   position. Each menu and submenu is a popup window, so it can show in front of the windows.

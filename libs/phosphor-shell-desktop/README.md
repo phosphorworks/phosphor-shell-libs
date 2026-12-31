@@ -67,6 +67,11 @@ DesktopIcons {
     onOpenRequested: names => root.open(names)
     onRenameRequested: (name, newName) => root.rename(name, newName)
     onRenameAllRequested: (names, fileIds, newName) => root.renameAll(names, fileIds, newName)
+    cutNames: root.cutNames
+    cutIds: root.cutIds
+    onCutRequested: (names, fileIds) => root.cut(names, fileIds)
+    onCopyRequested: names => root.copy(names)
+    onPasteRequested: root.paste()
     onMenuRequested: (position, onIcons) => onIcons ? iconMenu.openFor(selection, position) : menu.open(position)
 
     DesktopMenu {
@@ -118,6 +123,14 @@ The model of the files has these roles for the view:
 - **The icons are one Tab stop.** The arrow keys, Home and End move the current icon by its place. Shift selects more,
   and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames, and Escape clears.
   The Menu key and Shift+F10 ask for the menu. The ring shows only after a key.
+- **Ctrl+X, Ctrl+C and Ctrl+V** ask with `cutRequested()`, `copyRequested()` and `pasteRequested()`, one time for each
+  key press. As in the menu, there is no cut and no copy of the trash or of a link to an app, also with other icons. The
+  app must have no `Shortcut` for these keys, because a shortcut comes first. The view does not know if a paste is
+  possible. The app checks the same conditions as for `canPaste` and `isHomeFolder`. Other keys for
+  the clipboard, such as Shift+Insert, go to the app.
+- **The cut files** have their look while the app gives them in `cutNames` and `cutIds`. The two lists have the same
+  order. An icon needs both the name and the id, so another file with the name does not look cut. A renamed file does
+  not look cut while the lists have its old name. In phosphor-service-files, `FileClipboard` has these lists.
 - **A rename** starts with F2, `startRename()` or `renameSelected()`. The app gets `renameRequested()`, renames the
   file, and calls `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. When
   the source has the role `fileId`, `places.rename()` needs the id of the file too. With the text of an error, the field
@@ -192,8 +205,8 @@ icons at that moment, and shows the menu for them. Each signal asks the app for 
   starts `openRequested()` and `appActionRequested()` only through a function that checks the approval again.
 - **Several icons** have only the entries that apply to all of them. "Move to the trash" also takes the link of an app,
   and the app stays. For links to apps only, the entry is "Remove from desktop" (`removeRequested()`).
-- **The keys that the menu shows**, for example Delete or Ctrl+C, are only a hint. The view does Return and F2. The app
-  does the others.
+- **The keys that the menu shows**, for example Delete or Ctrl+C, are only a hint. The view does Return and F2, and
+  it asks for a cut, a copy or a paste with its own signals. The app does the others.
 
 ## The dialogs
 

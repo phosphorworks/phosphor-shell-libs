@@ -12,8 +12,9 @@ import Phosphor.Design
 // The icons are one Tab stop. The arrow keys move the current icon, Shift with an arrow key selects
 // more, and Space selects or clears the current icon. Return opens, and F2 renames the selected icons
 // with one field at the first of them. The app gets F2 when this view cannot rename them. Escape
-// clears the selection, and the Menu key or Shift+F10 asks for the menu. The pointer selects with a
-// click, with Ctrl and a click, and with a frame.
+// clears the selection, and the Menu key or Shift+F10 asks for the menu. Ctrl+X, Ctrl+C and Ctrl+V ask
+// for a cut, a copy and a paste. The pointer selects with a click, with Ctrl and a click, and with a
+// frame.
 //
 //   DesktopIcons {
 //       places: root.places
@@ -41,6 +42,10 @@ FocusScope {
     property int iconSize: DesktopIcon.Medium
     property bool previews: true
     property bool iconsShown: true
+    // The files that the user cut, until the paste: their names, and the role `fileId` of each in the same order.
+    // The icon of such a file has the look of a cut one.
+    property list<var> cutNames: []
+    property list<string> cutIds: []
     // Why the folder cannot show, a value of Problem. A message then takes the place of the icons.
     property int problem: DesktopIcons.NoProblem
     // The space around the icons. A bar needs more on its side.
@@ -68,12 +73,18 @@ FocusScope {
     // The first name is the one of the icon with the field, and finishRename() gets it. `fileIds` has the role
     // `fileId` of each file, or an empty text when the source has none.
     signal renameAllRequested(list<var> names, list<string> fileIds, string newName)
+    // Ctrl+X, Ctrl+C and Ctrl+V. The names and the ids are as above. Nothing is cut or copied before the app does it.
+    signal cutRequested(list<var> names, list<string> fileIds)
+    signal copyRequested(list<var> names)
+    signal pasteRequested
     // `onIcons` is true for the menu of the selected icons, and false for the menu of the desktop.
     // `position` is in this item.
     signal menuRequested(point position, bool onIcons)
     signal folderRequested
 
     readonly property MonitorIconsModel _model: iconsShown && problem === DesktopIcons.NoProblem ? places.iconsOn(monitor) : null
+    // Each icon looks for itself here. A look in the lists would take too long with many cut files.
+    readonly property var _cutKeys: new Set(selection.keysOf(cutNames, cutIds))
     // The ring shows.
     property bool _keys: false
     // Where the current icon is or was, in cells. Another icon near it is the next current one.
@@ -292,10 +303,31 @@ FocusScope {
             selection.select([name]);
     }
 
-    // Return and F2 use the current icon when the user selected none.
+    // Return, F2, Ctrl+X and Ctrl+C use the current icon when the user selected none.
     function _pickCurrent(): void {
         if (selection.count === 0 && _keys && _currentRow() >= 0)
             selection.select([selection.current]);
+    }
+
+    // The selected icons for a cut or a copy. As in the menu, the trash and the link of an app have none.
+    function _pickFiles(): list<var> {
+        _pickCurrent();
+        const kinds = selection.values("kind");
+        return kinds.includes(IconKind.Trash) || kinds.includes(IconKind.AppLink) ? [] : selection.names;
+    }
+
+    function _askClipboard(key: int): void {
+        if (key === Qt.Key_V) {
+            pasteRequested();
+            return;
+        }
+        const names = _pickFiles();
+        if (names.length === 0)
+            return;
+        if (key === Qt.Key_X)
+            cutRequested(names, _fileIds(names));
+        else
+            copyRequested(names);
     }
 
     function _open(): void {
@@ -495,6 +527,7 @@ FocusScope {
         previews: root.previews
         selected: root.selection.revision >= 0 && root.selection.contains(placeName)
         current: root._keys && _isCurrent
+        cut: root._cutKeys.has(root.selection.keyOf(placeName, fileId))
         renaming: root._field === self
         renameCount: root._fieldCount
         renameError: renaming ? root._renameError : ""
@@ -575,9 +608,11 @@ FocusScope {
                 event.accepted = event.key === Qt.Key_F2;
                 return;
             }
+            // Other keys for the clipboard, such as Shift+Delete, can mean something else for files.
+            const isClipboard = event.modifiers === Qt.ControlModifier && [Qt.Key_X, Qt.Key_C, Qt.Key_V].includes(event.key);
             // A held key does not open a file or a menu again and again. A held Escape ends a rename, and
             // the selection stays.
-            if (event.isAutoRepeat && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_F2, Qt.Key_F10, Qt.Key_Menu, Qt.Key_Escape].includes(event.key)) {
+            if (event.isAutoRepeat && (isClipboard || [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_F2, Qt.Key_F10, Qt.Key_Menu, Qt.Key_Escape].includes(event.key))) {
                 event.accepted = true;
                 return;
             }
@@ -602,6 +637,8 @@ FocusScope {
             } else if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier) {
                 if (root._model !== null)
                     root.selection.selectAll();
+            } else if (isClipboard) {
+                root._askClipboard(event.key);
             } else if (event.key === Qt.Key_F2) {
                 root._pickCurrent();
                 if (!root.renameSelected())

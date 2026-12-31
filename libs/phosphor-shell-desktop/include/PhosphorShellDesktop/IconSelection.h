@@ -13,6 +13,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -86,6 +87,11 @@ public:
     Q_INVOKABLE void standIn(const QVariant& name);
     /// True when both are the same name, as bytes or text.
     Q_INVOKABLE [[nodiscard]] bool isSameName(const QVariant& first, const QVariant& second) const;
+    /// One text for a name and an id, to find a file among many. Two files have the same text only when both the
+    /// bytes of the name and the id are the same.
+    Q_INVOKABLE [[nodiscard]] QString keyOf(const QVariant& name, const QString& id) const;
+    /// The same for each pair of the two lists. Nothing when the lists are not of the same length.
+    Q_INVOKABLE [[nodiscard]] QStringList keysOf(const QVariantList& names, const QStringList& ids) const;
     /// The data of each selected icon in a role of the source, such as `kind`,
     /// in the order of `names`.
     Q_INVOKABLE [[nodiscard]] QVariantList values(const QString& role) const;

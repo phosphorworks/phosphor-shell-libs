@@ -149,6 +149,25 @@ bool IconSelection::isSameName(const QVariant& first, const QVariant& second) co
     return nameFrom(first) == nameFrom(second);
 }
 
+QString IconSelection::keyOf(const QVariant& name, const QString& id) const
+{
+    // Latin 1 keeps each byte. A file name has no "/", so the id cannot look like a part of the name.
+    return QString::fromLatin1(nameFrom(name)) + u'/' + id;
+}
+
+QStringList IconSelection::keysOf(const QVariantList& names, const QStringList& ids) const
+{
+    QStringList keys;
+    if (names.size() != ids.size()) {
+        return keys;
+    }
+    keys.reserve(names.size());
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        keys.append(keyOf(names[i], ids[i]));
+    }
+    return keys;
+}
+
 int IconSelection::revision() const
 {
     return m_revision;
