@@ -272,10 +272,7 @@ private:
 
     Done copyFile(const SourceWalk::Item& item, const QByteArray& name, bool isTop)
     {
-        // Through the descriptor. So it is the file that the walk found, and never
-        // a pipe that took its name.
-        const QByteArray path = "/proc/self/fd/" + QByteArray::number(item.file.get());
-        const Descriptor source(::openat(AT_FDCWD, path.constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
+        const Descriptor source = openFound(item.file);
         if (!source.isValid()) {
             return fail(Kind::Source, errno);
         }

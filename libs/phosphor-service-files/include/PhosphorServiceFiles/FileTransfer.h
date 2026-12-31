@@ -12,7 +12,7 @@
 
 namespace PhosphorServiceFiles {
 
-// What a copy or a move of `FileActions` tells while it runs, as plain data.
+// What a copy, a move or a `pack()` of `FileActions` tells while it runs, as plain data.
 
 /// One of the two files of a question about a name.
 struct PHOSPHORSERVICEFILES_EXPORT FileFacts
@@ -86,7 +86,7 @@ public:
     [[nodiscard]] bool operator==(const FileConflict&) const = default;
 };
 
-/// How far a copy or a move is.
+/// How far a copy, a move or a `pack()` is.
 struct PHOSPHORSERVICEFILES_EXPORT FileTransferProgress
 {
     Q_GADGET

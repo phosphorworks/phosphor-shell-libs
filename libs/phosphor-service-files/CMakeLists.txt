@@ -41,6 +41,7 @@ include(GenerateExportHeader)
 # Core / Qml: the model and its registration. PhosphorFsLoader is PRIVATE:
 # WatchedFileSet follows the path of the folder.
 find_package(Qt6 ${PHOSPHORSERVICEFILES_QT_MIN} REQUIRED COMPONENTS Core DBus Qml)
+find_package(LibArchive 3.6 REQUIRED)
 
 if(NOT TARGET PhosphorFsLoader::PhosphorFsLoader)
     find_package(PhosphorFsLoader CONFIG REQUIRED)
@@ -160,6 +161,8 @@ set(phosphorservicefiles_SRCS
     src/nodeid.cpp
     src/opentarget.cpp
     src/opentarget.h
+    src/packtask.cpp
+    src/packtask.h
     src/removalend.cpp
     src/removalend.h
     src/removals.cpp
@@ -213,6 +216,8 @@ set(phosphorservicefiles_SRCS
     src/undotask.h
     src/workerthreads.cpp
     src/workerthreads.h
+    src/zipwriter.cpp
+    src/zipwriter.h
 )
 
 if(NOT COMMAND phosphor_install_targets)
@@ -275,6 +280,8 @@ target_link_libraries(PhosphorServiceFiles
         PhosphorDesktopLaunch
         PhosphorNameOrder
         PhosphorFsLoader::PhosphorFsLoader
+        # Writes the archives of FileActions::pack().
+        LibArchive::LibArchive
 )
 
 set_target_properties(PhosphorServiceFiles PROPERTIES

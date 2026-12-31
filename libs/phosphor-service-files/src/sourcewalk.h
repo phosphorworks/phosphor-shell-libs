@@ -102,4 +102,8 @@ private:
     std::vector<Level> m_levels;
 };
 
+/// Opens a file that a walk found, to read it. It is that file also when a pipe has its name now. When
+/// the result is not valid, `errno` tells why.
+[[nodiscard]] Descriptor openFound(const Descriptor& file);
+
 } // namespace PhosphorServiceFiles

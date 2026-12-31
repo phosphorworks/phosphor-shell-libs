@@ -121,7 +121,7 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
                 .reason = QLatin1String("another program changed ") + entry + QLatin1String(" at that moment")};
     case Kind::Replaced:
         return {.error = FileActionError::ChangedSince,
-                .reason = QLatin1String("another program put its own entry in the place of the copy, with the name ")
+                .reason = QLatin1String("another program put its own entry in the place of the new one, with the name ")
                     + quotedName(fault.path)};
     case Kind::TargetMoved:
         return {.error = FileActionError::FolderUnusable,
@@ -142,6 +142,10 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
         return {.error = FileActionError::InvalidName,
                 .reason = QLatin1String("the disk refuses the name of ") + entry,
                 .nameError = FileNameError::RefusedByDisk};
+    case Kind::NameNotPackable:
+        return {.error = FileActionError::NameNotPackable,
+                .reason = QLatin1String("no archive can hold the name of ") + entry,
+                .refusedName = fault.path.sliced(fault.path.lastIndexOf('/') + 1)};
     case Kind::InsideReplaced:
         return {.error = FileActionError::InsideReplaced,
                 .reason = QStringLiteral("it is in the folder that it would replace. Nothing changed")};
@@ -199,6 +203,14 @@ ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, cons
     ActionProblem problem = problemOf(target, fault, isInside ? quotedName(fault.path) : QStringLiteral("it"));
     problem.reason = quotedName(name) + QLatin1String(isMove ? " is not moved, because " : " is not copied, because ")
         + problem.reason;
+    return problem;
+}
+
+ActionProblem packProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& archive)
+{
+    ActionProblem problem =
+        problemOf(target, fault, fault.path.isEmpty() ? quotedName(archive) : quotedName(fault.path));
+    problem.reason = quotedName(archive) + QLatin1String(" is not made, because ") + problem.reason;
     return problem;
 }
 

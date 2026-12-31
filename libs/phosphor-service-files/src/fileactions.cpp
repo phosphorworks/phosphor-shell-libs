@@ -259,6 +259,16 @@ quint64 FileActions::movePathsInto(const QByteArrayList& paths, const QByteArray
     return startTransfer(std::move(request));
 }
 
+quint64 FileActions::pack(const QByteArrayList& fileNames, const QStringList& fileIds, const QString& baseName)
+{
+    TransferRequest request;
+    request.action = FileAction::Pack;
+    request.entries = fileNames;
+    request.ids = knownIds(fileNames, fileIds);
+    request.name = baseName;
+    return startTransfer(std::move(request));
+}
+
 void FileActions::answer(quint64 question, FileConflictAnswer answer, bool forAll)
 {
     m_queue->transfers.answer(question, answer, forAll);

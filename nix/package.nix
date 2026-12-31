@@ -34,6 +34,7 @@
   polkit,
   pam,
   ddcutil,
+  libarchive,
   python3,
   glib,
   gobject-introspection,
@@ -166,6 +167,8 @@ stdenv.mkDerivation {
     polkit
     pam
     ddcutil
+    # phosphor-service-files writes archives with it.
+    libarchive
   ];
 
   # The CMake packages of the shell libraries find those of phosphor-libs and

@@ -610,7 +610,7 @@ FAKE openat(int folder, const char* name, int flags, ...)
     static auto* const call = real<int(int, const char*, int, mode_t)>("openat");
     mode_t mode = 0;
     const bool makes = (flags & O_CREAT) != 0;
-    if (makes) {
+    if (makes || (flags & O_TMPFILE) == O_TMPFILE) {
         va_list arguments;
         va_start(arguments, flags);
         mode = va_arg(arguments, mode_t);

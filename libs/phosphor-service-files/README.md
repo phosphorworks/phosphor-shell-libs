@@ -20,6 +20,7 @@ starts a program only when the shell calls it. It has no UI and no text for the 
   actions.
 - Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, replace the
   old file on request, tell the progress, stop, and undo.
+- Pack entries into a new zip archive.
 - Cut, copy and paste files, also between this library and other file managers.
 - Count the entries of the trash, and empty it.
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
@@ -44,7 +45,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. |
 | `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. `canReplace` tells if "Replace" is possible. |
-| `FileTransferProgress` | How far a copy or a move is: bytes, entries and the name of the present one. |
+| `FileTransferProgress` | How far a copy, a move or a `pack()` is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
 | `ClipboardFiles`, `readClipboardFiles()`, `writeClipboardFiles()` | The files on a clipboard, and their formats. |
@@ -130,6 +131,7 @@ FileActions {
 // actions.copyHere(["/home/maya/Documents/Notes.txt"]), for a paste or a drop
 // actions.copyTo([fileName], "/home/maya/Documents")
 // actions.duplicate([fileName])
+// actions.pack([fileName, otherFileName], [fileId, otherFileId], "Archive.zip")
 // actions.moveHere(paths) and actions.moveTo([fileName], [fileId], "/home/maya/Documents")
 // actions.copyInto([fileName], folderName, folderId), for a drop onto a folder icon
 // The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
@@ -311,8 +313,8 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   inode number. There, only `rename()`, `renameAll()` and their undo can know that. Another action fails, and its entry
   can have its new place or a hidden name. A disk can also stop between the two names, or refuse the look. The action
   fails then, and what has a hidden name gets its old name again. When a hidden name stays, the result tells it.
-- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy or
-  move have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
+- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()`, each copy, each move and
+  each `pack()` have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
   actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
   moves nothing.
 
@@ -458,6 +460,45 @@ These cases stay open:
 - A target folder can have a default access list. It then counts for the copy, as for each new file.
 - Two files with the same name in one source folder, but for the case, cannot go to a disk that ignores case. The
   folder then gives `InvalidName`.
+
+## New archives
+
+`pack()` puts entries of the folder into one new zip archive in the same folder. The entries stay as they are.
+
+- **The name.** The call gives the whole name, such as "Projects.zip". A name that is taken gets the next free number:
+  "Projects 2.zip". It asks nothing and never replaces a file. `fileNames` has the name that the archive got.
+- **All or nothing.** The archive has a hidden name until it is complete, written to the disk and closed. Only then it
+  gets its name. After a stop, a fault or a full disk, no archive stays. When a hidden part cannot go away,
+  `hiddenNames` tells it. A crash of the program can leave the hidden part (`.phosphor-`), and never an incomplete
+  archive with its name. A disk can report an error for the rename and then refuse the look at the name. The complete
+  archive can be there then. `newName` of the failure has that name, and the call has no undo step. When another program
+  puts its own file in the place of the hidden part, that file can get the name (`ChangedSince`).
+- **The failure.** `failures` has one failure. Its `fileName` is the entry of the call, or the name of the archive when
+  the fault is about the archive itself. `reason` has the path of the file in the entry. When the name of the call is
+  wrong (`InvalidName`) or the folder cannot be used, the call does not begin, and `failures` is empty. `error` and
+  `nameError` of the result tell the fault then.
+- **A file that changes.** When a file gets shorter, longer or a new time while it is read, the call ends with
+  `ChangedSince`. The times of a disk have steps, so a second change in one step stays unseen when the size is the same.
+  So does a write into a mapped file that has no new time yet. A file that comes into a folder after the read of its
+  list is not in the archive.
+- **Names.** The archive has the exact bytes of each name, and tells that they are UTF-8. `NameNotPackable` refuses a
+  name that is not UTF-8 and a name with a backslash, which some programs take for a slash. It also refuses a path of
+  more than 65534 bytes. `refusedName` has the name. The files are counted first, so the call finds this before it
+  writes.
+- **What goes in.** Folders, files and links, with the time and the rights, and with the right to execute. A link goes
+  in as a link. `setuid`, `setgid`, extended attributes and access lists do not go in, and holes become zeros. The
+  archive has no owner: the fields for it that other programs expect have the number 0. But a link keeps its target,
+  and an absolute one can have the name of the user in it, such as `/home/maya/notes`.
+- **What is refused.** A pipe, a socket or a device (`SpecialFile`), a mount in the entry (`OtherMount`), and a folder
+  that leads back to the desktop folder (`IntoItself`). The hidden part of a copy that runs is left out.
+- **Who can read the archive.** The rights are those of a new file. The group and the others get less when they cannot
+  read one of the packed entries in its place, also when a folder above it is closed for them. The rights of a file
+  count as they are at its read. When the default access list of the folder names users or groups, they and the group of
+  the archive cannot read it. While the archive grows, only the user can read it. It stays so on a disk that has no
+  files without a name (`O_TMPFILE`), such as NFS, because nothing tells the rights of a new file there.
+- **Large files.** The archive uses zip64 for a file of more than 4 GiB and for more than 65535 entries.
+- **Undo.** The archive goes to the trash. When another program changed it, it stays, with `ChangedSince`.
+- **Progress and stop.** They are as for a copy. A file with a hole counts with its full size.
 
 ## Moves
 
@@ -1262,8 +1303,9 @@ These cases stay open:
 
 ## Design notes
 
-- **One thread for each copy, for each move and for each undo of them.** So a question or a slow disk stops only its own
-  action. The thread does not wait at a question. It goes back to its event loop, and the answer starts it again.
+- **One thread for each copy, for each move, for each `pack()` and for each undo of them.** So a question or a slow disk
+  stops only its own action. The thread does not wait at a question. It goes back to its event loop, and the answer
+  starts it again.
 - **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks`, `FileOpener` and
   `FileShare` have a thread of their own. `SameDiskFolders` starts one when it looks, and one more after each icon that
   hangs. The thread does each call into the folder, so a slow disk does not stop the interface. The destructor waits 500
@@ -1287,6 +1329,8 @@ These cases stay open:
 - **Own code for the trash.** `QFile::moveToTrash()` takes the name as text, so it cannot find a file whose name is not
   UTF-8. It renames with no `RENAME_NOREPLACE`, and for a file it removes the old name by its path at the end. So it can
   replace or delete a file that another program put there. It also knows no identity for an undo.
+- **libarchive in the process.** A program such as `bsdtar` would give no error for one file, no progress and no way to
+  see that a file changed. The library writes the bytes itself, so it knows each error of the disk.
 - **One gate for the trash.** Each path of a trash goes through `src/trashgate.h`. While the variable
   `PHOSPHOR_SERVICE_FILES_TEST_ROOT` is set, a path outside of that folder ends the program. An empty value forbids each
   path. The tests set it, so that no test can reach the trash of a user.
@@ -1307,6 +1351,7 @@ These cases stay open:
 - [`phosphor-desktop-launch`](../phosphor-desktop-launch/README.md), compiled into this library: the reader of `Exec`
   and the start of an app.
 - `PhosphorFsLoader` (private link), for `WatchedFileSet`.
+- libarchive ≥ 3.6 (private link), for the archives of `pack()`.
 - Qt6 ≥ 6.11 (Core, DBus, Qml).
 - The MIME database of `shared-mime-info`, at run time and for the tests. Without it, Qt has only a smaller database of
   its own, or none. Then more files have no known type.
