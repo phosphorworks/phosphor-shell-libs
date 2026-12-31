@@ -3,8 +3,6 @@
 
 #include "treeremoval.h"
 
-#include "folderplace.h"
-
 #include <QString>
 
 #include <cerrno>
@@ -12,9 +10,7 @@
 #include <vector>
 
 #include <fcntl.h>
-#include <linux/magic.h>
 #include <sys/stat.h>
-#include <sys/vfs.h>
 #include <unistd.h>
 
 namespace PhosphorServiceFiles {
@@ -71,52 +67,6 @@ std::expected<WalkFolder, int> enter(const Descriptor& parent, const QByteArray&
     return WalkFolder{std::move(folder), node->id};
 }
 
-/// The entry itself, open so that a look can tell what an error left of it.
-struct Held
-{
-    Descriptor entry;
-    std::expected<Node, int> before = std::unexpected(EBADF);
-};
-
-/// NFS does not delete a file that is open. It gives it another name until the end.
-bool canHold(const Descriptor& folder)
-{
-    struct statfs info{};
-    return ::fstatfs(folder.get(), &info) == 0 && info.f_type != NFS_SUPER_MAGIC;
-}
-
-bool isNameFree(const Descriptor& folder, const QByteArray& name)
-{
-    const auto now = freshNodeAt(folder.get(), name);
-    return !now && now.error() == ENOENT;
-}
-
-/// The removal of the entry itself gave this error. Nothing when the entry is deleted all the same.
-/// `expected` is its id when it is not held.
-std::expected<void, RemovalFault> endOf(const Descriptor& parent, const QByteArray& name, const Held& held,
-                                        const NodeId& expected, RemovalFault fault)
-{
-    const auto now = freshNodeAt(parent.get(), name);
-    if (now && now->id == (held.before ? held.before->id : expected)) {
-        fault.error = fault.error == ENOENT ? ESTALE : fault.error;
-        return std::unexpected(fault);
-    }
-    const bool hasLeft = now || now.error() == ENOENT;
-    if (held.before) {
-        // With more than one link, the one of another place can be the one that went.
-        const bool isOnly = S_ISDIR(held.before->mode) || held.before->links == 1;
-        if ((hasLeft || isOnly) && isDeleted(held.entry, *held.before)) {
-            return {};
-        }
-        if (hasLeft && hasPlace(held.entry, held.before->id)) {
-            fault.error = ESTALE;
-            return std::unexpected(fault);
-        }
-    }
-    fault.isUnknown = true;
-    return std::unexpected(fault);
-}
-
 } // namespace
 
 std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QByteArray& name, const Node& expected,
@@ -127,13 +77,9 @@ std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QBy
         return std::unexpected(RemovalFault{error, isPartial});
     };
     if (!S_ISDIR(expected.mode)) {
-        Held held;
-        if (canHold(parent)) {
-            held.entry = Descriptor(::openat(parent.get(), name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
-            if (!held.entry.isValid() && errno == ENOENT) {
-                return fault(ESTALE);
-            }
-            held.before = held.entry.isValid() ? nodeOf(held.entry.get()) : std::unexpected(errno);
+        const Held held = holdEntry(parent, name);
+        if (!held.before && held.before.error() == ENOENT) {
+            return fault(ESTALE);
         }
         if (::unlinkat(parent.get(), name.constData(), 0) == 0) {
             return {};
@@ -176,7 +122,7 @@ std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QBy
                 continue;
             }
             if (const int error = errno; error != EISDIR) {
-                if (!isNameFree(current.folder, item)) {
+                if (canBeThere(current.folder.get(), item)) {
                     return fault(error);
                 }
                 isPartial = true;
@@ -221,7 +167,7 @@ std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QBy
         } else if (const int error = errno; levels.empty()) {
             return endOf(above, level.name, {std::move(current.folder), before}, expected.id, {error, isPartial});
         } else if (error != ENOENT) {
-            if (!isNameFree(above, level.name)) {
+            if (canBeThere(above.get(), level.name)) {
                 return fault(error);
             }
             looks = 0; // the folder was there

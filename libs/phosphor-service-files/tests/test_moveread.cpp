@@ -320,6 +320,9 @@ private Q_SLOTS:
             QVERIFY(make(kind, from("a"), "text 1") && makeOld({from("a/x"), from("a")}));
             if (isUndo) {
                 ENDS(wait((*m_actions)->moveHere(pathsOf({"a"}))), NoError);
+                // Else the number of the test files, and so that of the calls, is not the same in each
+                // turn. A link cannot tell the time, so another file does it.
+                QVERIFY(put(from("now")) && FileCalls::waitForALaterTime(from(), from("now")));
             }
             int count = 0;
             bool isDeleted = false;

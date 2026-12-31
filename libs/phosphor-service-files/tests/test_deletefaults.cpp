@@ -257,6 +257,23 @@ private Q_SLOTS:
         QCOMPARE(names(files()), List());
     }
 
+    /// Another program takes the file directly before the library opens it. That is no fault of the disk.
+    void fileThatGoesBeforeItIsOpen()
+    {
+        QVERIFY(putEntry(false));
+        bool isGone = false;
+        const FileActionResult result = empty(false, [&](const Call& call) {
+            if (!isGone && call.function == "openat" && call.folder == files() && call.from.startsWith(".phosphor-")) {
+                isGone = removeNow(call);
+            }
+            return 0;
+        });
+        QVERIFY(isGone);
+        QVERIFY2(!result.reason.contains(QLatin1String("does not tell")), qPrintable(result.reason));
+        QVERIFY2(!result.reason.contains(QLatin1String("Bad file descriptor")), qPrintable(result.reason));
+        QCOMPARE(names(files()), List());
+    }
+
     /// The disk deletes nothing, and another program deletes the other hard link. No look finds the
     /// place of the file, so one link less is no proof.
     void otherLinkGoesAndNobodyCanSee()

@@ -72,6 +72,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `emptyTrash()` counts an entry as deleted when the disk deletes it and reports an error, and its
   info file goes. When no look can tell if the entry is deleted, `reason` says that, and the info file stays.
   (phosphorworks/workspace#287)
+- phosphor-service-files: when the disk deletes a part of the source of a move and reports an error, and the rest stays,
+  `outcome` is `OriginalPartial`, and not `BothStay`. The same is true when another program takes a part
+  away. The undo of a new folder or a new link works after such an error, and so does an action whose hidden test file
+  goes with one. (phosphorworks/workspace#287)
 - phosphor-service-files: when `emptyTrash()` cannot delete an entry or is canceled, and another entry has the name by
   then, the entry gets a number, such as "trip 2". Its info file gets that name too. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileConflictAnswer::Replace` puts the old file in the trash, and the new one gets its name.

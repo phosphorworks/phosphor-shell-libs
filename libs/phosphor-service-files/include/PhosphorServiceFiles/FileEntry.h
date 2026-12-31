@@ -170,13 +170,16 @@ enum class FileOutcome : quint8 {
     /// The action left the original as it was, and there is no new one. A copy can be there
     /// with a hidden name only (`FileActionFailure::hiddenNames`).
     Unchanged,
-    /// The new one is there, and the action took nothing of the original away. An entry that
-    /// another program put at the name of the original counts too, such as after a save. When
-    /// the disk does not show the new one after its copy, the value is the same.
+    /// The new one is there, and the library found no missing part of the original. Only a move and
+    /// its undo look for one. An entry that another program put at the name of the original counts
+    /// too, such as after a save. When the disk does not show the new one after its copy, the
+    /// value is the same.
     BothStay,
-    /// Only a part of the original is there. `FileActionFailure::isNewComplete` tells if
-    /// the new one is there and has that part too. When it is false, another program can
-    /// have deleted the new one, so a text must not say that the new one is there.
+    /// Only a part of the original is there, or the disk does not show a part of it after its
+    /// removal failed. Another program can have taken the other part away.
+    /// `FileActionFailure::isNewComplete` tells if the new one is there and has all that is left
+    /// too. When it is false, another program can have deleted the new one, so a text must not
+    /// say that the new one is there.
     OriginalPartial,
     /// The original is gone, or its disk does not tell that it is there. So nobody must trust
     /// in it. `FileActionFailure::newName` is the name of the new one, and `isNewComplete` tells

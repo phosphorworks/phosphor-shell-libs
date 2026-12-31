@@ -467,6 +467,10 @@ These cases stay open:
 - **The source.** Each file goes only when it is still the one that was copied: the same inode, size and times. Each
   folder goes only when it is empty. What another program changed or added stays. The result is then `SourceKept`. A
   stop or a fault never leaves a file in neither place.
+- **An error of a removal.** A disk can remove a part of the source and still report an error. When nothing finds the
+  part in the source after that, `outcome` is `OriginalPartial`. The same is true when another program takes a part away
+  during the copy or the removal. A part with a new version or another name in the source is there. When the disk also
+  refuses the look at the name of a file, `hiddenNames` has the hidden name that the file can have.
 - **What is where.** After a failure, `FileActionFailure::outcome` tells it: nothing changed, both are there, only a
   part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
@@ -565,6 +569,9 @@ These cases stay open:
   two looks, or it comes to it between the last two looks at a file.
 - The kernel sets the time of a write at its start. A write with the same size that begins before the end of the wait
   and ends after the read is not seen.
+- Another program can take a part of the source away. When the disk then cannot read all of the rest, or the source as a
+  whole gets another place, `outcome` is still `BothStay`. The same is true for a part that comes after the start of the
+  move, is in the copy and goes again. After a "Replace", the undo then puts the new entry with that part in the trash.
 - A folder that moves out of the source at the moment when a file in it goes loses this file. The new one has it.
 - An undo that takes the source back during the removal ends with no failure, because its rename works. The files that
   went before are only in the new one. The move tells it with `OriginalPartial`.

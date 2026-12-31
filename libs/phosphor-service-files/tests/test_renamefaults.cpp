@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -204,6 +205,60 @@ private Q_SLOTS:
             }
             isEnd = count < number;
         }
+    }
+
+    void sourceThatGoesAfterAnUnseenName_data()
+    {
+        QTest::addColumn<bool>("isMove");
+        QTest::newRow("copy") << false;
+        QTest::newRow("other disk") << true;
+    }
+
+    /// The rename to the new name fails, and so do the first looks after it. Then the disk shows the
+    /// copy with its hidden name, and another program deletes the source during the look at it. The
+    /// hidden copy is the only one, and the result must say so.
+    void sourceThatGoesAfterAnUnseenName()
+    {
+        QFETCH(bool, isMove);
+        int only = 0;
+        for (int refused = 1; refused <= 10; ++refused) {
+            cleanup();
+            init();
+            QVERIFY(put(from("a"), "text"));
+            if (isMove) {
+                FileCalls::setDisks({{from(), 77, false}});
+            }
+            bool hasFailed = false;
+            int looks = 0;
+            FileCalls::setHook([&](const Call& call) {
+                const bool isInside = call.folder == desktop() && isHidden(call.from) && !isHidden(call.to);
+                if (call.function == "renameat2" && isInside) {
+                    hasFailed = true;
+                    return EIO;
+                }
+                if (hasFailed && call.function == "statx" && call.folder == desktop() && !call.from.isEmpty()) {
+                    return ++looks <= refused ? EIO : 0;
+                }
+                if (looks > refused && call.function == "openat" && call.folder == from() && call.from == "a") {
+                    clear(from("a"));
+                }
+                return 0;
+            });
+            const FileActionResult result = wait(start(isMove ? "other disk" : "copy"));
+            FileCalls::setHook({});
+            QVERIFY(hasFailed);
+            const List now = names(desktop());
+            if (exists(from("a")) || !std::ranges::any_of(now, isHidden)) {
+                continue;
+            }
+            ++only;
+            const QByteArray what = QByteArray::number(refused) + " looks: " + result.reason.toUtf8();
+            QCOMPARE(result.failures.size(), 1);
+            QVERIFY2(result.failures[0].outcome == FileOutcome::OriginalGone, what.constData());
+            QVERIFY2(result.failures[0].hasHiddenCopy, what.constData());
+            QCOMPARE(result.failures[0].hiddenNames, now);
+        }
+        QVERIFY(only > 0);
     }
 
     void newOneThatNobodyCanSee_data()

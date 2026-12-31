@@ -232,7 +232,7 @@ public:
                 return now == m_read;
             }
             if (item->step != SourceWalk::Step::Leave) {
-                now.add(*item);
+                now.add(*item, walk.pathOf(*item));
             }
         }
     }
@@ -329,9 +329,8 @@ private:
                 lookAfterRead(item->file, item->node);
                 done = leaveFolder(item->file);
             } else {
-                m_read.add(*item);
-                m_path =
-                    item->step == SourceWalk::Step::Entry ? m_walk.pathOf(item->name) : m_walk.pathOf({}).chopped(1);
+                m_path = m_walk.pathOf(*item);
+                m_read.add(*item, m_path);
                 m_progress.onEntry(item->name);
                 done = copyOne(*item);
             }

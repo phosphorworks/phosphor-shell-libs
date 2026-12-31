@@ -115,7 +115,7 @@ public:
     /// else, and when the library does not know if the copy next to its original is complete.
     bool hasHiddenCopy = false;
     /// Only for a move and its undo: the original, or a file in it, got a hidden name for its
-    /// removal and still has it. `hiddenNames` has it. This counts also with `OriginalGone`.
+    /// removal and can still have it. `hiddenNames` has it. This counts also with `OriginalGone`.
     bool isOriginalHidden = false;
     /// Only for a "Replace" and its undo: the path in the trash of the old entry, which did not
     /// come back. It is set only after a look in the trash. Empty when the entry has its

@@ -130,7 +130,11 @@ bool removeOwnFile(int folder, const QByteArray& name, int file)
     if (!now) {
         return now.error() == ENOENT;
     }
-    return own && now->id == own->id && ::unlinkat(folder, name.constData(), 0) == 0;
+    if (!own || now->id != own->id) {
+        return false;
+    }
+    // A disk can do it and report an error.
+    return ::unlinkat(folder, name.constData(), 0) == 0 || !canBeThere(folder, name);
 }
 
 std::expected<void, int> moveNoReplace(int folder, const QByteArray& from, const QByteArray& to)

@@ -65,14 +65,16 @@ class MoveDiskTest : public QObject
         return m_actions->actions.wait((*m_actions)->undo());
     }
 
-    /// The copy is complete, the source is there, and the result says so.
-    void bothExist(const FileActionResult& result)
+    /// The copy is complete, the source is there, and the result says so. It also says when another
+    /// program took a part of the source away.
+    void bothExist(const FileActionResult& result, bool isWhole = true)
     {
         ENDS(result, SourceKept);
         QCOMPARE(result.fileNames, List{"top"});
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].fileName, from("top"));
-        QVERIFY2(result.reason.contains(QLatin1String("both exist")), qPrintable(result.reason));
+        QCOMPARE(result.failures[0].outcome, isWhole ? FileOutcome::BothStay : FileOutcome::OriginalPartial);
+        QCOMPARE(result.reason.contains(QLatin1String("both exist")), isWhole);
         QCOMPARE(names(desktop()), List{"top"});
         QVERIFY(isTop(at("top")));
         QVERIFY(!(*m_actions)->canUndo());
@@ -262,7 +264,7 @@ private Q_SLOTS:
             }
             return 0;
         });
-        bothExist(move({"top"}));
+        bothExist(move({"top"}), change != "remove");
         if (QTest::currentTestFailed()) {
             return;
         }
