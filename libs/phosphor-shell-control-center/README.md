@@ -49,6 +49,8 @@ The host does the layout. `controlGroup` puts a tile in the grid of two columns 
 A tile whose service or adapter is missing is dim, and its tooltip says that it is not available. Its page says what is missing. The host sets `batteryAvailable`, and a
 computer with no battery has no battery row.
 
+The button at the bottom right asks for the settings with `settingsRequested()`. The host opens its settings app.
+
 No built-in tile supplies a detail view (`detailTitle` and `detailContent`). The network, Bluetooth and audio tiles
 name a panel of the bar in `detailPanelId`, and `ControlCenter` shows that panel as a page.
 

@@ -237,7 +237,7 @@ TestCase {
         waitForRendering(cc);
         const scroller = findChild(cc, "control-center-scroller");
         const battery = FocusChecks.itemsUnder(findChild(cc, "quickSettingsBattery"), node => node.visualFocus !== undefined)[0];
-        for (const button of [battery, findChild(cc, "quickSettingsAppearance")]) {
+        for (const button of [battery, findChild(cc, "quickSettingsSettings")]) {
             button.forceActiveFocus(Qt.TabFocusReason);
             const ring = ringOf(button);
             verify(ring.visible, "Tab shows the ring of " + button);

@@ -51,6 +51,8 @@ FocusScope {
     /// A card asked for a full view that lives outside this surface (a bar
     /// panel). Carries the bar-widget id, for the host to open.
     signal panelRequested(string panelId)
+    /// The user wants the settings. The host opens its settings app.
+    signal settingsRequested
     signal closeRequested
     signal focusToggled
     signal awakeToggled
@@ -547,9 +549,14 @@ FocusScope {
                 spacing: Design.Metrics.gap
             }
             RowLayout {
+                objectName: "quickSettingsBottomRow"
                 Layout.fillWidth: true
+                // With no battery, only the button at the right stays. The row keeps its height and its width.
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
+                Layout.minimumHeight: batteryRow.implicitHeight
                 spacing: Design.Metrics.space4
                 Design.ListRow {
+                    id: batteryRow
                     objectName: "quickSettingsBattery"
                     Layout.fillWidth: true
                     visible: root.batteryAvailable
@@ -564,22 +571,12 @@ FocusScope {
                         button.Accessible.description = Qt.binding(() => [root.batterySummary, root.batteryCharging ? i18n("Charging") : "", root.batteryTime].filter(part => part !== "").join(", "));
                     }
                 }
-                // With no battery the row has only the settings, so they get a
-                // name.
-                Design.ListRow {
-                    objectName: "quickSettingsAppearanceRow"
-                    Layout.fillWidth: true
-                    visible: !root.batteryAvailable
-                    icon: "tune"
-                    text: i18n("Appearance")
-                    onClicked: root.panelRequested("appearance")
-                }
                 Design.IconButton {
-                    objectName: "quickSettingsAppearance"
-                    visible: root.batteryAvailable
+                    objectName: "quickSettingsSettings"
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                     iconName: "tune"
-                    text: i18n("Appearance")
-                    onClicked: root.panelRequested("appearance")
+                    text: i18n("Settings")
+                    onClicked: root.settingsRequested()
                 }
             }
             Refusal {
