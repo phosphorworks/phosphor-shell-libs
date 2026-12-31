@@ -882,6 +882,10 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
 - **A part.** When an entry stays and files of it are gone, its failure has `isPartial`, also when an earlier call
   removed them. So does an entry that another program took during its removal. An undo that brings back a part gives
   `PartlyRemoved`. Only the process that emptied the trash knows this.
+- **A part that the disk does not find.** A disk can delete a file and tell that it was not there. The file counts as
+  gone when a look found it before and a look finds nothing after. When the look before fails, nothing tells it, and
+  `isPartial` can be false although a file is gone. On NFS, a file that another program moved away at that moment counts
+  as gone too.
 - **A trash that moves away.** Before each entry, empty opens the trash again from its path. When another folder is
   there, it stops in that trash with `ChangedSince`. Each entry that it did not come to is in `failures`.
 - **What the failures of empty tell.** `isInTrash` is true when a look after the failure found the entry in the trash,

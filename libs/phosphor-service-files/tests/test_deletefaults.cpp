@@ -72,6 +72,37 @@ bool putEntry(bool isFolder)
         && put(files() + "/a/in/3") && put(info() + "/a.trashinfo", "[Trash Info]\nPath=/old/a\n");
 }
 
+/// The removal of something in the entry.
+bool isPart(const Call& call)
+{
+    return call.function == "unlinkat" && call.folder.startsWith(QByteArray(files() + '/'));
+}
+
+/// The library first tries each name as a file, and removes a folder with a second call. `asked` has
+/// the names that it tried.
+bool isRemovedAsFolder(const Call& call, List& asked)
+{
+    if (!isPart(call)) {
+        return false;
+    }
+    if (asked.contains(call.from)) {
+        return true;
+    }
+    asked.append(call.from);
+    return false;
+}
+
+/// The folder "a" in the trash, with these files.
+bool putParts(const List& parts)
+{
+    bool isPut =
+        putFolder(files() + "/a") && putFolder(info()) && put(info() + "/a.trashinfo", "[Trash Info]\nPath=/old/a\n");
+    for (const QByteArray& part : parts) {
+        isPut = isPut && put(files() + "/a/" + part);
+    }
+    return isPut;
+}
+
 } // namespace
 
 class DeleteFaultsTest : public QObject
@@ -106,6 +137,17 @@ class DeleteFaultsTest : public QObject
                     << isDirect << isFolder;
             }
         }
+    }
+
+    /// "a" stays in the trash with its info file. `isPartial` tells that a part of it is gone.
+    static void checkFailure(const FileActionResult& result, bool isPartial)
+    {
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].isPartial, isPartial);
+        QCOMPARE(result.failures[0].reason.contains(QLatin1String("Files of it are gone")), isPartial);
+        QVERIFY(result.failures[0].isInTrash);
+        QCOMPARE(names(files()), List{"a"});
+        QCOMPARE(names(info()), List{"a.trashinfo"});
     }
 
 private Q_SLOTS:
@@ -645,33 +687,137 @@ private Q_SLOTS:
         QCOMPARE(names(files()) + names(info()), List());
     }
 
-    void partIsTold_data()
+    static void ways()
     {
         QTest::addColumn<bool>("isDirect");
-        QTest::newRow("hidden name") << false;
-        QTest::newRow("full disk") << true;
+        QTest::addColumn<int>("error");
+        QTest::addColumn<bool>("isNfs");
+        for (const bool isDirect : {false, true}) {
+            for (const int error : {EIO, ENOENT}) {
+                for (const bool isNfs : {false, true}) {
+                    QTest::addRow("%s, %s, %s", isDirect ? "full disk" : "hidden name", std::strerror(error),
+                                  isNfs ? "NFS" : "local")
+                        << isDirect << error << isNfs;
+                }
+            }
+        }
+    }
+
+    void partIsTold_data()
+    {
+        ways();
     }
 
     /// The first file goes with an error, and the second cannot go. So a part is gone.
     void partIsTold()
     {
         QFETCH(bool, isDirect);
-        QVERIFY(putFolder(files() + "/a") && putFolder(info()) && put(files() + "/a/1") && put(files() + "/a/2")
-                && put(info() + "/a.trashinfo", "[Trash Info]\nPath=/old/a\n"));
+        QFETCH(int, error);
+        QFETCH(bool, isNfs);
+        QVERIFY(putParts({"1", "2"}));
+        FileCalls::setDiskKind(isNfs ? NFS_SUPER_MAGIC : 0);
         int count = 0;
         const FileActionResult result = empty(isDirect, [&](const Call& call) {
-            if (call.function != "unlinkat" || !call.folder.startsWith(QByteArray(files() + '/'))) {
-                return 0;
-            }
-            return ++count == 1 && removeNow(call) ? EIO : EPERM;
+            return !isPart(call) ? 0 : ++count == 1 && removeNow(call) ? error : EPERM;
         });
         QCOMPARE(result.error, FileActionError::NoPermission);
-        QCOMPARE(result.failures.size(), 1);
-        QVERIFY(result.failures[0].isPartial);
-        QVERIFY(result.failures[0].isInTrash);
-        QCOMPARE(names(files()), List{"a"});
         QCOMPARE(names(files() + "/a").size(), 1);
-        QCOMPARE(names(info()), List{"a.trashinfo"});
+        checkFailure(result, true);
+    }
+
+    void emptyFolderIsAPart_data()
+    {
+        ways();
+    }
+
+    /// The same for the folders in the entry.
+    void emptyFolderIsAPart()
+    {
+        QFETCH(bool, isDirect);
+        QFETCH(int, error);
+        QFETCH(bool, isNfs);
+        QVERIFY(putParts({}) && putFolder(files() + "/a/1") && putFolder(files() + "/a/2"));
+        FileCalls::setDiskKind(isNfs ? NFS_SUPER_MAGIC : 0);
+        bool hasRemoved = false;
+        const FileActionResult result = empty(isDirect, [&, asked = List()](const Call& call) mutable {
+            if (!isRemovedAsFolder(call, asked)) {
+                return 0;
+            }
+            if (hasRemoved) {
+                return EPERM;
+            }
+            hasRemoved = removeNow(call);
+            return error;
+        });
+        QVERIFY(hasRemoved);
+        QCOMPARE(result.error, FileActionError::NoPermission);
+        QCOMPARE(names(files() + "/a").size(), 1);
+        checkFailure(result, true);
+    }
+
+    /// The disk removes each folder and always tells that it was not there. That is no endless work.
+    void manyFoldersThatWereNotThere()
+    {
+        QVERIFY(putParts({}));
+        for (int i = 0; i < 150; ++i) {
+            QVERIFY(putFolder(files() + "/a/" + QByteArray::number(i)));
+        }
+        const FileActionResult result = empty(false, [asked = List()](const Call& call) mutable {
+            return isRemovedAsFolder(call, asked) && removeNow(call) ? ENOENT : 0;
+        });
+        QVERIFY2(result.error == FileActionError::NoError, qPrintable(result.reason));
+        QCOMPARE(names(files()), List());
+    }
+
+    void nothingIsAPart_data()
+    {
+        QTest::addColumn<QByteArray>("how");
+        QTest::addColumn<bool>("isNfs");
+        for (const char* const how : {"never there", "still there", "no look"}) {
+            QTest::addRow("%s", how) << QByteArray(how) << false;
+            QTest::addRow("%s, NFS", how) << QByteArray(how) << true;
+        }
+        // NFS does not tell where a file went.
+        QTest::newRow("moved") << QByteArray("moved") << false;
+    }
+
+    /// The disk does not find a name of its list, and no look tells that a file was there and is
+    /// deleted. Then the result does not say it.
+    void nothingIsAPart()
+    {
+        QFETCH(QByteArray, how);
+        QFETCH(bool, isNfs);
+        QVERIFY(putParts({"1", "2"}) && putFolder(root() + "/moved"));
+        FileCalls::setDiskKind(isNfs ? NFS_SUPER_MAGIC : 0);
+        QByteArray ghost; // the one that comes first in the list
+        bool hasTried = false;
+        const FileActionResult result = empty(false, [&](const Call& call) {
+            if (call.from != "1" && call.from != "2") {
+                return 0;
+            }
+            if (ghost.isEmpty()) {
+                ghost = call.from;
+            }
+            if (call.from != ghost) {
+                return isPart(call) ? EPERM : 0;
+            }
+            if (isPart(call)) {
+                hasTried = true;
+                const QByteArray moved = root() + "/moved/ghost";
+                return how != "moved"
+                        || ::rename(QByteArray(call.folder + '/' + ghost).constData(), moved.constData()) == 0
+                    ? ENOENT
+                    : EBUSY;
+            }
+            if (how == "no look") {
+                return hasTried ? ENOENT : EIO;
+            }
+            return how == "never there" ? ENOENT : 0;
+        });
+        QVERIFY(hasTried);
+        QCOMPARE(result.error, FileActionError::NoPermission);
+        checkFailure(result, false);
+        QCOMPARE(exists(root() + "/moved/ghost"), how == "moved");
     }
 };
 
