@@ -117,4 +117,10 @@ void end();
 /// the work goes on only after the library has told the worker to stop.
 void waitUntilMainWaits(const std::atomic<bool>& isEnding);
 
+/// Returns when the thread with this name has nothing to do. The event loop of the
+/// caller does not run.
+void waitUntilThreadWaits(const QByteArray& name);
+/// A thread with this name is there.
+[[nodiscard]] bool hasThread(const QByteArray& name);
+
 } // namespace FileCalls

@@ -507,6 +507,35 @@ private Q_SLOTS:
 
     // ── Hidden names ───────────────────────────────────────────────────────
 
+    /// The new one got its name with a second hard link, and its hidden name could not go. Then
+    /// another program takes the new one away. Only the result tells the hidden name.
+    void hiddenNameOfANewOneThatIsGoneIsTold()
+    {
+        QVERIFY(put(from("a"), "text"));
+        FileCalls::setHook([](const Call& call) {
+            if (call.folder != desktop()) {
+                if (call.folder == from() && content(at("a")) == "text") {
+                    clear(at("a"));
+                }
+                return 0;
+            }
+            const bool isStuck = call.function == "unlinkat" && isHidden(call.from) && exists(at("a"));
+            return call.function == "renameat2" ? EINVAL : isStuck ? EIO : 0;
+        });
+        const FileActionResult result = move({"a"});
+        FileCalls::setHook({});
+        const List hidden = hiddenNames(desktop());
+        ENDS(result, SourceKept);
+        QCOMPARE(result.fileNames, List());
+        QCOMPARE(names(desktop()), hidden);
+        QCOMPARE(hidden.size(), 1);
+        QCOMPARE(result.hiddenNames, hidden);
+        QVERIFY2(result.reason.contains(QLatin1String("An entry with the hidden name \"")
+                                        + QString::fromLatin1(hidden[0]) + QLatin1String("\" stays")),
+                 qPrintable(result.reason));
+        QCOMPARE(content(from("a")), QByteArray("text"));
+    }
+
     void fileThatKeepsItsHiddenNameIsTold_data()
     {
         QTest::addColumn<QByteArray>("name");
@@ -569,12 +598,25 @@ private Q_SLOTS:
         QCOMPARE(result.failures[0].hiddenNames, List{hidden});
     }
 
+    void testFileThatStaysIsTold_data()
+    {
+        QTest::addColumn<bool>("hasTwoDisks");
+        QTest::newRow("before a copy") << true;
+        QTest::newRow("before a replacement") << false;
+    }
+
     void testFileThatStaysIsTold()
     {
-        QVERIFY(putTop());
+        QFETCH(const bool, hasTwoDisks);
+        begin(hasTwoDisks);
+        QVERIFY(putTop() && (hasTwoDisks || put(at("top"), "old")));
         ReplacedTestFile other;
-        other.watch(0, 0);
-        const FileActionResult result = move({"top"});
+        other.watch(hasTwoDisks ? 0 : 1, 0);
+        const quint64 id = (*m_actions)->moveHere(pathsOf({"top"}));
+        if (!hasTwoDisks) {
+            (*m_actions)->answer(m_actions->conflict(id).question, FileConflictAnswer::Replace);
+        }
+        const FileActionResult result = m_actions->actions.wait(id);
         QVERIFY(other.isThere());
         QCOMPARE(result.failures.size(), 1);
         QVERIFY2(result.failures[0].reason.contains(QString::fromLatin1(other.name)), qPrintable(result.reason));
@@ -702,7 +744,9 @@ private Q_SLOTS:
         for (const QByteArray& name : all) {
             QVERIFY(put(from(name), name));
         }
+        QVERIFY(put(at("a"), "old"));
         quint64 id = isCopy ? (*m_actions)->copyHere(pathsOf(all)) : (*m_actions)->moveHere(pathsOf(all));
+        (*m_actions)->answer(m_actions->conflict(id).question, FileConflictAnswer::Replace);
         ENDS(m_actions->actions.wait(id), NoError);
         Gate gate;
         gate.hold([](const Call& call) {
@@ -721,7 +765,8 @@ private Q_SLOTS:
         ENDS(undone, NoError);
         QCOMPARE(undone.fileNames, (List{"a", "b", "c"}));
         QCOMPARE(names(from()), all);
-        QCOMPARE(names(desktop()), List());
+        QCOMPARE(names(desktop()), List{"a"});
+        QCOMPARE(content(at("a")), QByteArray("old"));
         QVERIFY(!(*m_actions)->canUndo());
     }
 

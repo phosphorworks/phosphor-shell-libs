@@ -36,7 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   copies entries into another folder, and `duplicate()` copies in place. A name that is taken gives `conflict()` with
   the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries, and
   `cancel()` removes the incomplete entry. A complete copy stays when its original is gone. A copy gets its name only
-  when it is complete, and it never replaces a file. An undo moves the copies to the trash.
+  when it is complete, and it never writes over a file. An undo moves the copies to the trash.
   (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions::moveHere()` and `moveTo()` move files and folders. On one disk, this is a
   rename. To another disk, the source is removed only when its copy is complete, checked and written to the disk. A
@@ -69,6 +69,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: each failure of `emptyTrash()` tells with `isInTrash` if the entry was seen in the trash, and
   with `isUnsure` if the library possibly put it there by mistake. When a trash moves away during the work, each entry
   that is left has a failure. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileConflictAnswer::Replace` puts the old file in the trash, and the new one gets its name.
+  `FileConflict::canReplace` is false when the old file has no trash or when the disk has no safe rename. When one of
+  the two files changed since the question, the question comes again. `FileActionFailure::replacedAt` tells where the
+  old file is when it did not come back, and `replacedState` tells what the look in the trash showed. An undo brings the
+  replaced files from the trash. When a replaced file is not there any more, the undo changes nothing for it, and the
+  new one stays. An `emptyTrash()` never deletes the file that an undo brings back at that moment.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
   `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not

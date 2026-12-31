@@ -4,6 +4,7 @@
 #pragma once
 
 #include "entrycopy.h"
+#include "trashmove.h"
 
 #include <QByteArray>
 
@@ -26,6 +27,8 @@ struct TransferredEntry
     CopiedEntry entry;
     /// Empty for a copy.
     std::optional<MovedFrom> from;
+    /// The entry that had the name before. It is in the trash.
+    std::optional<TrashedEntry> replaced;
 };
 
 /// What one call copied or moved into a folder, in the order of the work.

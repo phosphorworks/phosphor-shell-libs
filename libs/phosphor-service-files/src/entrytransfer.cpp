@@ -7,6 +7,7 @@
 #include "folderplace.h"
 #include "moveplaces.h"
 #include "nametext.h"
+#include "sourceflush.h"
 #include "sourceremoval.h"
 #include "treerecord.h"
 
@@ -32,9 +33,10 @@ constexpr int kLongestRecordMs = 5000;
 class EntryTransfer
 {
 public:
-    EntryTransfer(const TransferPlan& plan, const TransferCalls& calls)
+    EntryTransfer(const TransferPlan& plan, TrashMove& trash, const TransferCalls& calls)
         : m_plan(plan)
         , m_source(plan.source)
+        , m_trash(trash)
         , m_calls(calls)
     {
     }
@@ -69,6 +71,44 @@ private:
         return result;
     }
 
+    /// The new entry did not get the name of the old one.
+    [[nodiscard]] TransferFailure notReplaced(ReplaceFailure& replace)
+    {
+        TransferFailure result =
+            replace.problem ? TransferFailure{std::move(*replace.problem)} : failure(replace.fault);
+        if (replace.problem) {
+            m_oldText = QLatin1String(". ") + result.problem.reason;
+        }
+        if (replace.notBack) {
+            m_oldText = QLatin1String(". ") + replace.notBack->reason;
+            result.problem.reason += m_oldText;
+            result.problem.replacedAt = std::move(replace.notBack->replacedAt);
+            result.problem.replacedState = replace.notBack->replacedState;
+        }
+        m_isOldBack = !replace.problem && !replace.notBack;
+        // `replacedAt` tells it for the old entry.
+        result.problem.canBeInTrash = false;
+        result.asksAgain = replace.asksAgain;
+        return result;
+    }
+
+    /// Gives the entry its name in place of the old one.
+    template<typename GiveName>
+    [[nodiscard]] std::expected<Replaced, ReplaceFailure> replaceOld(GiveName giveName)
+    {
+        return replaceEntry(m_plan.target, *m_plan.old, m_trash,
+                            {.giveName = std::move(giveName), .shouldStop = m_calls.progress.meter.shouldStop});
+    }
+
+    [[nodiscard]] static Transferred finish(CopiedEntry entry, Replaced replaced)
+    {
+        Transferred done{std::move(entry)};
+        done.isOldGone = !replaced.trashed;
+        done.isFinal = done.isOldGone;
+        done.replaced = std::move(replaced.trashed);
+        return done;
+    }
+
     // ── One disk ───────────────────────────────────────────────────────────
 
     /// Gives the entry its new place. When another entry had the name of the
@@ -88,14 +128,19 @@ private:
             m_node = now.value_or(m_plan.incoming);
             return {};
         }
+        // It can be the source of another program, or a file that one saved here just
+        // after the rename. Nothing tells which.
+        if (moveKnown(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name, now->id)) {
+            m_wrongText =
+                QLatin1String(". The other one is in the old folder now, with the name ") + quotedName(m_source.name);
+            return std::unexpected(CopyFault{Kind::Changed, 0, m_source.name});
+        }
         // Another program can have taken it away.
-        if (!moveKnown(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name, now->id)) {
-            const auto left = freshNodeAt(m_plan.target.folder.get(), name);
-            if (left || left.error() != ENOENT) {
-                m_wrongText = QLatin1String(left ? ". The other one is in the new folder, with the name "
-                                                 : ". The other one can be in the new folder, with the name ")
-                    + quotedName(name);
-            }
+        const auto left = freshNodeAt(m_plan.target.folder.get(), name);
+        if (left || left.error() != ENOENT) {
+            m_wrongText = QLatin1String(left ? ". The other one is in the new folder, with the name "
+                                             : ". The other one can be in the new folder, with the name ")
+                + quotedName(name);
         }
         return std::unexpected(CopyFault{Kind::Changed, 0, m_source.name});
     }
@@ -148,6 +193,9 @@ private:
                 return Transferred{{name, m_node}};
             }
             fault = moved.error();
+            if (m_plan.old && isRenameFault(fault, EEXIST) && m_unseenName.isEmpty()) {
+                return replaceByRename();
+            }
         }
         if (isRenameFault(fault, EXDEV)) {
             return std::nullopt;
@@ -170,6 +218,31 @@ private:
             result.problem.targetFolder = placeOf(m_plan.target);
         }
         return std::unexpected(std::move(result));
+    }
+
+    std::optional<Outcome> replaceByRename()
+    {
+        // Before the old entry moves. One that goes and comes back has another time
+        // of its last change, and then nobody can tell that it is the same.
+        if (const auto possible = checkRenameBetween(m_source.folder, m_plan.target.folder); !possible) {
+            if (possible.error().error == EXDEV) {
+                return std::nullopt;
+            }
+            return notMoved(failure(Kind::Rename, possible.error()));
+        }
+        auto replaced = replaceOld([this] {
+            return moveTo(m_plan.old->name);
+        });
+        if (replaced) {
+            return finish({m_plan.old->name, m_node}, std::move(*replaced));
+        }
+        TransferFailure result = notReplaced(replaced.error());
+        if (m_isOldBack && !m_unseenName.isEmpty()) {
+            // The old entry has the name, so the new one did not get it.
+            m_unseenName.clear();
+            m_wrongText.clear();
+        }
+        return notMoved(std::move(result));
     }
 
     // ── Copy ───────────────────────────────────────────────────────────────
@@ -230,13 +303,30 @@ private:
                                         m_calls.progress.meter.shouldStop, m_calls.isEnding);
             if (!removed) {
                 copied->isNewThere = !removed.error().newName.isEmpty();
-                copied->problems.push_back(std::move(removed.error()));
-                copied->isFinal = true;
+                addKept(*copied, std::move(removed.error()));
             } else if (!removed->isEmpty()) {
                 copied->entry.left.append(*std::move(removed));
             }
         }
         return copied;
+    }
+
+    /// The source, or a part of it, stays after its copy got the name.
+    static void addKept(Transferred& copied, ActionProblem kept)
+    {
+        // Nothing of the source went, so this is the same as a complete copy.
+        copied.isCopy = kept.outcome == FileOutcome::BothStay && copied.replaced;
+        copied.isFinal = !copied.isCopy;
+        if (copied.isFinal && copied.replaced) {
+            tellInTrash(kept, replacedText(), *copied.replaced);
+        }
+        copied.problems.push_back(std::move(kept));
+    }
+
+    /// The copy goes to its disk before another entry goes.
+    [[nodiscard]] bool isDurable() const
+    {
+        return m_plan.isMove || m_plan.old;
     }
 
     /// `record` is the source of a move, and learns if the copy read just that.
@@ -250,45 +340,72 @@ private:
             m_entry = Descriptor(); // another program replaced it just now
         }
         EntryCopy work(m_source, m_plan.newName, m_plan.target, m_calls.progress,
-                       m_plan.isMove ? Durability::Synced : Durability::Cached);
+                       isDurable() ? Durability::Synced : Durability::Cached);
         if (const auto made = work.make(); !made) {
             const CopyFault& fault = made.error();
             const bool isWrite = fault.kind == Kind::Target;
-            return endCopy(work, fault, record, isWrite ? errorOf(fault.error) : FileActionError::NoError);
+            return endCopy(work, failure(fault), record, isWrite ? errorOf(fault.error) : FileActionError::NoError);
         }
         if (record) {
             record->isRead = work.hasRead(record->tree);
             // Another entry can have had the name just for the copy.
             if (!record->isRead && !isGiven(work.readId())) {
-                return endCopy(work, CopyFault{Kind::Changed, 0, m_source.name}, record);
+                return endCopy(work, failure(CopyFault{Kind::Changed, 0, m_source.name}), record);
             }
         }
+        if (m_plan.old) {
+            return replaceByCopy(work, record);
+        }
         auto named = work.takeName(m_plan.firstNumber, m_plan.lastNumber);
-        return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, named.error(), record);
+        return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, failure(named.error()), record);
     }
 
-    /// After a fault. A complete copy goes away only when the source is still there.
+    Outcome replaceByCopy(EntryCopy& work, const SourceRecord* record)
+    {
+        // The name would come with a second hard link, and the removal of the old name could
+        // then remove the file of another program.
+        if (!work.hasSafeRename()) {
+            return endCopy(work, failure({Kind::CannotPromise, 0, m_source.name}), record);
+        }
+        CopiedEntry entry;
+        auto replaced = replaceOld([&]() -> std::expected<void, CopyFault> {
+            auto named = work.takeExactName(m_plan.old->name);
+            if (!named) {
+                return std::unexpected(std::move(named.error()));
+            }
+            entry = std::move(*named);
+            return {};
+        });
+        return replaced ? Outcome(finish(std::move(entry), std::move(*replaced)))
+                        : endCopy(work, notReplaced(replaced.error()), record);
+    }
+
+    /// After a fault. A complete copy goes away only when the source is still there. That is
+    /// so too when it did not replace the old entry, and before a question comes again.
     /// `writeError` is the error of the disk when it did not take the last bytes of the copy.
-    Outcome endCopy(EntryCopy& work, const CopyFault& fault, const SourceRecord* record,
+    Outcome endCopy(EntryCopy& work, TransferFailure result, const SourceRecord* record,
                     FileActionError writeError = FileActionError::NoError)
     {
-        std::expected<CopiedEntry, CopyFault> named = std::unexpected(fault);
-        if (!work.unseenEntry()) {
+        // When the old entry has its name again, the copy does not have it.
+        const auto unseen = m_isOldBack ? std::nullopt : work.unseenEntry();
+        std::expected<CopiedEntry, CopyFault> named = std::unexpected(CopyFault{});
+        if (!unseen) {
             if (!work.isComplete() || work.isSourceAsRead()) {
-                return dropCopy(work, failure(fault));
+                return dropCopy(work, std::move(result));
             }
             // Each free number is better than a hidden name.
             named = work.takeName(m_plan.firstNumber, kMaxNumber);
         }
-        const bool isUnseen = !named && work.unseenEntry();
+        const bool isUnseen = !named && unseen;
         if (isUnseen) {
-            named = *work.unseenEntry();
+            named = *unseen;
         }
         if (!named && !work.isComplete()) {
-            return dropCopy(work, failure(named.error())); // another program replaced it
+            // Another program replaced it. The old entry can have a new place already.
+            return dropCopy(work, m_plan.old ? std::move(result) : failure(named.error()));
         }
-        TransferFailure result = failure(fault);
-        if (m_plan.isMove) {
+        result.asksAgain = false;
+        if (isDurable()) {
             // The copy can be the only one, so its name goes to the disk too.
             const auto synced = syncFolder(m_plan.target.folder);
             writeError = synced || writeError != FileActionError::NoError ? writeError : errorOf(synced.error());
@@ -298,9 +415,9 @@ private:
         if (isUnseen && made.isTaken() && work.isComplete()) {
             // The disk shows both names again, and the copy never had its name.
             if (work.isSourceAsRead()) {
-                return dropCopy(work, failure(fault));
+                return dropCopy(work, std::move(result));
             }
-            named = std::unexpected(fault);
+            named = std::unexpected(CopyFault{});
             made = lookAtNew(m_plan.target, work.hiddenEntry());
         }
         const Original original = lookForOriginal(m_source.folder, m_source.name, {m_entry, m_opened});
@@ -324,7 +441,7 @@ private:
                                     : isUnseen && isOldThere
                                     ? " is copied, but the disk reported an error for the new name"
                                     : " is copied, but the old one is gone, changed or cannot be read")
-                + places.text;
+                + places.text + m_oldText;
             if (writeError != FileActionError::NoError) {
                 result.problem.reason += QLatin1String(". The disk did not confirm the new one");
             }
@@ -358,8 +475,8 @@ private:
         } else if (m_plan.isMove) {
             result.problem.error = FileActionError::SourceKept;
         }
-        result.problem.reason =
-            quotedName(m_source.name) + QLatin1String(" is copied, but the copy is not there") + places.text;
+        result.problem.reason = quotedName(m_source.name) + QLatin1String(" is copied, but the copy is not there")
+            + places.text + m_oldText;
         result.problem.targetFolder = placeOf(m_plan.target);
         for (const QByteArray& name : left) {
             tellHidden(result.problem, name);
@@ -385,6 +502,7 @@ private:
             result.problem.outcome = FileOutcome::OriginalGone;
             result.problem.canOriginalBeThere = original == Original::Unknown;
             result.problem.reason += QLatin1String(". The old one is gone or cannot be read, and there is no new one");
+            result.asksAgain = false;
             // The caller stops at a cancel.
             if (result.problem.error != FileActionError::Canceled) {
                 result.problem.error = FileActionError::SourceMissing;
@@ -396,6 +514,7 @@ private:
 
     const TransferPlan& m_plan;
     const CopySource& m_source;
+    TrashMove& m_trash;
     const TransferCalls& m_calls;
 
     /// The source from before the copy.
@@ -406,6 +525,10 @@ private:
     QString m_wrongText;
     /// The name that the entry can have, when the disk refuses the look there.
     QByteArray m_unseenName;
+    /// Why the old entry did not get its name again, and where it is.
+    QString m_oldText;
+    /// The old entry went and came back to its name.
+    bool m_isOldBack = false;
 };
 
 } // namespace
@@ -420,9 +543,10 @@ QStringList leftNotes(const CopiedEntry& entry)
     return notes;
 }
 
-std::expected<Transferred, TransferFailure> transferEntry(const TransferPlan& plan, const TransferCalls& calls)
+std::expected<Transferred, TransferFailure> transferEntry(const TransferPlan& plan, TrashMove& trash,
+                                                          const TransferCalls& calls)
 {
-    return EntryTransfer(plan, calls).run();
+    return EntryTransfer(plan, trash, calls).run();
 }
 
 } // namespace PhosphorServiceFiles

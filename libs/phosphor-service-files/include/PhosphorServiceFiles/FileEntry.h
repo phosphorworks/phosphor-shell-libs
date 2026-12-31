@@ -122,7 +122,11 @@ enum class FileActionError : quint8 {
     /// The place of the entry has no trash that the user can use. The entry
     /// stays where it is.
     NoTrash,
-    /// The entry to bring back is not in the trash any more.
+    /// The entry to bring back is not in the trash any more, or `emptyTrash()` takes it away just
+    /// now, or gave it a hidden name there. Or there is no trash that the user can use at its place,
+    /// such as when the disk is not mounted. `reason` tells which one. The undo of a "Replace" then
+    /// changes nothing, also when no look in the trash is possible. When `replacedState` is
+    /// `InTrash`, the entry is there, but that trash cannot be used.
     NotInTrash,
     /// `FileActions::cancel()` stopped the action.
     Canceled,
@@ -140,6 +144,16 @@ enum class FileActionError : quint8 {
     OtherMount,
     /// The disk cannot hold a file of this size, or the file has no end.
     TooLarge,
+    /// The entry is in the folder that it would replace, or is that folder.
+    InsideReplaced,
+    /// A trash of the user is in the folder to replace, or is that folder.
+    TrashInReplaced,
+    /// A later entry of the same call is in the folder to replace, or is that folder. `reason`
+    /// has its name.
+    NeedsReplaced,
+    /// Only for `EmptyTrash`: an undo used this file at that moment. So the entry stays in the
+    /// trash. Each hard link of a file is the same file here.
+    UsedByUndo,
     /// The new entry of a move to another disk got its name, but its source could not go
     /// as it should. `FileActionFailure::outcome` tells what is where.
     SourceKept,
@@ -176,6 +190,21 @@ enum class FileOutcome : quint8 {
 };
 Q_ENUM_NS(FileOutcome)
 
+/// Where the old entry of a "Replace" is when it did not come back to its name.
+enum class ReplacedState : quint8 {
+    /// It has its name, or an undo can bring it back, or the action replaced nothing. So nobody
+    /// has to tell anything.
+    NotTold,
+    /// A look after the failure found it in the trash.
+    InTrash,
+    /// No look told where it is, such as after a read error, without the disk of the trash, or while
+    /// an `emptyTrash()` works on it or after that gave it a hidden name. It can be in the trash.
+    CanBeInTrash,
+    /// A look into the trash showed that it is not there any more.
+    NotInTrash,
+};
+Q_ENUM_NS(ReplacedState)
+
 /// Where the target folder of an action was when the action failed. For the undo of a move,
 /// it is the folder that the entry goes back to.
 enum class TargetFolder : quint8 {
@@ -201,6 +230,9 @@ enum class FileConflictAnswer : quint32 {
     Skip = 1,
     /// The new one gets the next free number.
     KeepBoth,
+    /// The old one goes to the trash, as a whole. When that is not possible, nothing
+    /// changes. See `FileConflict::canReplace`.
+    Replace,
 };
 Q_ENUM_NS(FileConflictAnswer)
 

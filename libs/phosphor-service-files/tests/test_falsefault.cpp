@@ -660,7 +660,8 @@ private Q_SLOTS:
                                       : FileActionError::OtherError);
         QCOMPARE(isThere, how != "file");
         QCOMPARE(tells(result, "stays in the trash as "), isSeen);
-        QCOMPARE(tells(result, "can be in the trash as "), how == "no look");
+        // With a file in place of the trash, nobody knows where the trash is.
+        QCOMPARE(tells(result, "can be in the trash as "), how == "no look" || how == "file");
     }
 
     void entryThatGoesDuringTheLook_data()

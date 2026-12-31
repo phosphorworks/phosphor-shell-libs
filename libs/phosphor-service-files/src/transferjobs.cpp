@@ -92,6 +92,7 @@ void TransferJobs::answer(quint64 question, FileConflictAnswer answer, bool forA
     switch (answer) {
     case FileConflictAnswer::Skip:
     case FileConflictAnswer::KeepBoth:
+    case FileConflictAnswer::Replace:
         break;
     default:
         return; // QML can pass each number, and the question stays

@@ -90,6 +90,10 @@ using TrashResult = std::expected<TrashFolder, TrashFault>;
 /// True when the folder and the trash of the home are on one disk.
 [[nodiscard]] bool isOnHomeDisk(const TrashEnvironment& environment, const Node& folder);
 
+/// False when no entry of the folder can go to a trash: there is none, and none can be
+/// made. It makes nothing.
+[[nodiscard]] bool canTakeEntries(const Descriptor& folder, const TrashEnvironment& environment);
+
 /// Each place that can have a trash of the user: the home, then two for each
 /// disk that is mounted now. The file systems of the kernel have none. A
 /// network disk has none too, because each look would hang while its server is

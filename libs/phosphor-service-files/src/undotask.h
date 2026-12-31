@@ -7,6 +7,7 @@
 #include "descriptor.h"
 #include "entrymove.h"
 #include "entrytransfer.h"
+#include "removals.h"
 #include "transferstep.h"
 #include "transfertask.h"
 #include "trashfolder.h"
@@ -16,6 +17,7 @@
 #include <QStringList>
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -26,9 +28,11 @@ namespace PhosphorServiceFiles {
 /// - A copy goes to the trash.
 /// - A move is the same move in the other direction, to the old name, with no
 ///   question and no number. It takes later changes of the entry with it.
+/// - Then the entry that was replaced comes back from the trash. When it is not there
+///   any more, the first part does not begin, and the new entry stays.
 ///
-/// When that fails, the entry stays. After a cancel, the entries that did not go
-/// back are a step again.
+/// When the first part fails, the entry stays, and the replaced one stays in
+/// the trash. After a cancel, the entries that did not go back are a step again.
 class UndoTask : public TransferTask
 {
     Q_OBJECT
@@ -46,6 +50,8 @@ private:
         std::optional<Load> load = {};
         /// `load` is that of a rename.
         bool isRename = false;
+        /// Keeps the old entry of a "Replace" in the trash, from the start of the call to its end.
+        std::unique_ptr<UndoMark> mark = {};
     };
 
     /// Counts for the progress only. The old folder can be missing until a later
@@ -59,6 +65,9 @@ private:
     [[nodiscard]] FileActionFailure failureFor(const TransferredEntry& entry, ActionProblem problem) const;
     /// The entry is back as it was, although the move reported a problem.
     [[nodiscard]] bool isAllBack(const TransferredEntry& entry, const ActionProblem& problem) const;
+    /// The old entry of a "Replace" is in a trash that can bring it back, and no `emptyTrash()` works
+    /// on it. Else this tells the failure.
+    [[nodiscard]] bool canComeBack(Entry& entry);
     void undo(Entry& entry);
     /// The entries that did not have their turn, or whose turn was canceled.
     [[nodiscard]] UndoStep rest();

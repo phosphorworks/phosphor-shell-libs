@@ -288,7 +288,7 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "old") && put(from("a"), "new"));
         const quint64 id = copyHere({"a"});
         const quint64 asked = question().question;
-        for (const int number : {-1, 0, 3, 100, 257, 258, 65537}) {
+        for (const int number : {-1, 0, 4, 100, 257, 258, 259, 65537}) {
             (*m_actions)->answer(asked, static_cast<FileConflictAnswer>(number), true);
         }
         SUCCEEDS((*m_actions)->makeFolder(QStringLiteral("folder")));

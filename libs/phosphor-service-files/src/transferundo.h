@@ -25,6 +25,14 @@ struct BroughtBack
     bool isBack = false;
     /// It can be back in part, when the trash was emptied at the same time.
     std::optional<FileActionFailure> failure;
+    /// Its path in the trash, when it is there or can be there. `FileActionFailure::isInTrash`
+    /// tells if a look found it.
+    QByteArray trashPath = {};
+    /// It is not in the trash any more, or an `emptyTrash()` gave it a hidden name there.
+    bool isOldGone = false;
+    /// What the last look in the trash showed. `NotTold` also when something came back, and nobody
+    /// knows if it is this entry.
+    ReplacedState state = ReplacedState::NotTold;
 };
 /// Brings an entry back from the trash (`restoreEntry()`).
 [[nodiscard]] BroughtBack bringBack(const Descriptor& folder, const TrashedEntry& entry);

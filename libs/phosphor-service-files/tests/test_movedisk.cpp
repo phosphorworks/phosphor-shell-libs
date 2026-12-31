@@ -1023,6 +1023,28 @@ private Q_SLOTS:
         QCOMPARE(last.entriesDone, quint64(5));
         QCOMPARE((*m_actions)->undoAction(), FileAction::NewFolder);
     }
+
+    void undoOfAReplacementBringsTheOldBack()
+    {
+        QVERIFY(putTop() && put(at("top"), "old"));
+        quint64 id = (*m_actions)->moveHere(pathsOf({"top"}));
+        (*m_actions)->answer(m_actions->conflict(id).question, FileConflictAnswer::Replace);
+        ENDS(m_actions->actions.wait(id), NoError);
+        QCOMPARE(content(trashed("top")), QByteArray("old"));
+        QCOMPARE(names(from()), List());
+        ENDS(undo(), NoError);
+        QVERIFY(isTop(from("top")));
+        QCOMPARE(content(at("top")), QByteArray("old"));
+
+        // The first part of the undo fails.
+        id = (*m_actions)->moveHere(pathsOf({"top"}));
+        (*m_actions)->answer(m_actions->conflict(id).question, FileConflictAnswer::Replace);
+        ENDS(m_actions->actions.wait(id), NoError);
+        QVERIFY(put(from("top"), "precious"));
+        ENDS(undo(), Exists);
+        QVERIFY(isTop(at("top")));
+        QCOMPARE(content(trashed("top")), QByteArray("old"));
+    }
 };
 
 int main(int argc, char** argv)

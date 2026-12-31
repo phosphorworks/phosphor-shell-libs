@@ -18,8 +18,8 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Give file names in a form that is safe to show, and check a new name.
 - Make a folder, an empty text file or a link, rename one entry or several, move entries to the trash, and undo these
   actions.
-- Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, tell the
-  progress, stop, and undo.
+- Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, replace the
+  old file on request, tell the progress, stop, and undo.
 - Cut, copy and paste files, also between this library and other file managers.
 - Count the entries of the trash, and empty it.
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
@@ -43,7 +43,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. |
-| `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. |
+| `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. `canReplace` tells if "Replace" is possible. |
 | `FileTransferProgress` | How far a copy or a move is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
@@ -115,13 +115,13 @@ FileActions {
 // actions.listTrash(), then ask with `count`, then actions.emptyTrash(id of the list)
 ```
 
-A copy and a move, with their question and their progress:
+A copy and a move, with their questions and their progress:
 
 ```qml
 FileActions {
     id: actions
     folder: files.folder
-    onConflict: conflict => dialog.ask(conflict)
+    onConflict: conflict => dialog.ask(conflict) // with "Replace" only when conflict.canReplace is true
     onTransferProgress: progress => tasks.show(progress)
 }
 
@@ -130,6 +130,7 @@ FileActions {
 // actions.duplicate([fileName])
 // actions.moveHere(paths) and actions.moveTo([fileName], [fileId], "/home/maya/Documents")
 // The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
+// The click on "Replace": actions.answer(conflict.question, Files.Replace, forAll)
 // The close button of the task: actions.cancel(id)
 ```
 
@@ -299,9 +300,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **An undo that leaves an entry in the trash.** When the undo of a move to the trash fails, the library looks at the
   entry again. `isInTrash` is true when it is there. It is false in each other case: the look failed, an
   `emptyTrash()` of this process deletes the entry at that moment, or the entry is not at its place in the trash.
-  `NotInTrash` tells that last case. But after an error of the disk at the way back, the error is that of the disk, and
-  `reason` tells that the trash does not have the entry any more. The trash itself can be away too, such as that of a
-  disk that is not mounted.
+  `NotInTrash` tells the last two cases. But after an error of the disk at the way back, the error is that of the disk,
+  and `reason` tells that the entry is not at its name in the trash. The trash itself can be away too, such as that of
+  a disk that is not mounted.
 - **A fault that was none.** A disk can do a rename and report an error. The library looks at both names after
   each rename that failed, and the action goes on when the entry has its new name. Some disks give each name its own
   inode number. There, only `rename()`, `renameAll()` and their undo can know that. Another action fails, and its entry
@@ -449,8 +450,8 @@ These cases stay open:
   copy. On a disk that numbers each name, a file of the same size also looks like the copy before that.
 - The copy does not see a file that comes into a source folder after its list was read. It also does not see a change
   that keeps the size and the time of a file.
-- The copy is not forced to the disk. After a power cut, or when a disk goes away without an unmount, a new file can be
-  incomplete. The source is still there.
+- Only the copy of a "Replace" is forced to the disk. After a power cut, or when a disk goes away without an unmount,
+  another new file can be incomplete. The source is still there.
 - A target folder can have a default access list. It then counts for the copy, as for each new file.
 - Two files with the same name in one source folder, but for the case, cannot go to a disk that ignores case. The
   folder then gives `InvalidName`.
@@ -593,6 +594,115 @@ These cases stay open:
 - An empty folder that another program puts at the hidden name of the copy can go away.
 - An end of the process can leave a hidden, incomplete entry, or both the source and the copy.
 
+## Replace
+
+`FileConflictAnswer::Replace` puts the old entry in the trash, and the new one gets its name. A folder is replaced as a
+whole, and it is never merged. The library deletes nothing of the old entry.
+
+- **When it is possible.** `FileConflict::canReplace` is false when the old entry has no trash, or when the disk has no
+  safe rename. The dialog then offers only `Skip` and `KeepBoth`. The look makes no trash. An answer `Replace` fails
+  there with `NoTrash` or `NotSupported`, and nothing changed.
+- **A trash that fails later.** The trash can fail at the moment of the click, such as on a full disk. The entry then
+  has a failure, and the old one stays at its name.
+- **The answer is for two entries.** It counts only for the old and the new entry that the question showed: the same
+  file, size and time of each one. When another program changed or replaced one of them since then, nothing goes, and
+  `conflict()` comes again with the new data. That is so after an answer for all files too. The later files then ask
+  again. A call with ids does not ask again for another new file. It gives `ChangedSince`. A change that leaves the
+  size and the time as they are gives no question, and neither does a change deeper in a folder. The old entry then
+  goes to the trash with that change.
+- **An old entry that goes at that moment.** When another program deletes the old entry just before it goes to the
+  trash, the disk does not tell where it is. The new entry then stays at its place, with the error `ChangedSince`.
+- **Order.** For a copy, the new entry is complete before the old one moves. When the new one then cannot get the name,
+  the old one goes back to it. When another program took the name, the old one stays in the trash.
+- **A name that nobody can see.** A disk can report an error when the new entry gets the name, and then refuse the look
+  at it. The way back of the old entry shows the end then. When it gets its name back, the new one did not get it. When
+  the name is taken, `newName` has it, and `replacedAt` has the place of the old one.
+- **Where the old entry is.** `FileActionFailure::replacedAt` has the path of the old entry in the trash when it did not
+  get its name back and no undo can bring it back. The library looks in the trash before it tells the path.
+  `replacedState` tells what the look showed:
+  - `InTrash`: the entry is at the path.
+  - `CanBeInTrash`: no look told where the entry is, such as after a read error, or `emptyTrash()` works on it at that
+    moment. That is so too when the trash is not at its place, such as when its disk is not mounted, or when another
+    program removed the whole folder of the trash. There is no path when `emptyTrash()` could not give the entry its
+    name back. Its result told the hidden name.
+  - `NotInTrash`: the library opened the trash, and the entry is not there any more, or another file has its name. There
+    is no path.
+  - `NotTold`: the entry has its name, or the next undo can bring it back. The value is the same when another program
+    put its file at the name just before the move. Only `reason` tells the place of that file.
+- **A complete copy stays.** The library removes a copy that did not get the name only when it read the source again
+  and found no change. When the source is gone or changed, the copy gets a name with a number. That does not depend on
+  the place of the old entry.
+- **What is refused.** In each of these cases, nothing changed:
+  - The source is in the folder to replace, or is that folder (`InsideReplaced`). That counts through a link or a bind
+    mount too.
+  - A later entry of the same call is in the folder to replace, or is that folder (`NeedsReplaced`). `reason` has its
+    name.
+  - A trash of the user is in the folder to replace, or is that folder (`TrashInReplaced`).
+  - Another disk is mounted in the folder to replace (`OtherMount`), or a part of the folder cannot be read. That counts
+    only when a bind mount or a btrfs subvolume can lead to the source or to a trash, because the library then looks at
+    the whole folder first. A cancel stops that look.
+  - The disk has no safe rename (`NotSupported`). A second hard link is no way out, because the old name then goes
+    with a call that can remove the file of another program.
+- **Itself.** A file never replaces itself.
+- **Undo.** First the library looks for the old entry in the trash. When it is not there any more, the undo changes
+  nothing for this entry, and the new one stays. The failure has `NotInTrash` and `Unchanged`. That is so too when the
+  look fails, when the entry has only a hidden name, and when an `emptyTrash()` of this process works on it. It is so
+  too when the trash cannot be used, such as a link in its place or a trash with no right to write. `replacedState` is
+  `InTrash` then when the old entry was seen there. The step of the undo is gone then, and the next `undo()` takes the
+  action before it.
+- **The two parts of the undo.** The new entry goes back, or a copy goes to the trash. Then the old one comes from the
+  trash. When the first part fails, the old one stays in the trash. When only the second part fails, `outcome` is
+  `OriginalGone`, because the new entry went back. That is so too when the old one came back only in part (`isPartial`),
+  after an `emptyTrash()` that failed.
+- **`emptyTrash()` during the undo.** Another `emptyTrash()` of this process never deletes the old entry while its undo
+  runs. It deletes all other entries first, and then it waits for the end of the undo. When the entry is in the trash
+  after that, it stays there, with the error `UsedByUndo` in the result of `emptyTrash()`. `cancel()` ends the wait. An
+  undo never waits for `emptyTrash()`. The library knows this only while the program runs.
+- **A save during the undo.** A program can save the old file directly after it came back. The undo is done then, and
+  the saved file stays.
+- **An undo with no target folder.** When the folder is not at its path any more, nothing goes back. The result has a
+  failure for each replaced entry, with its `replacedAt`.
+- **No undo.** When the trash was emptied before the new entry had the name, the Replace has no undo, and `reason`
+  tells it. A move with `SourceKept` and `BothStay` has the undo of a copy.
+- **After a failure.** `newName` is empty when the new entry got no name, and has a number when a complete copy stays.
+  When the undo of a move brought back only the new entry, it is the name of that entry in its old folder.
+- **A target folder that moves.** When the user moves or deletes the target folder while the question waits, the answer
+  changes nothing. Each entry has a failure with `FolderUnusable`, and `targetFolder` tells what happened. When the
+  folder moves after the old entry went to the trash, the old entry goes back into the moved folder.
+
+These cases stay open:
+
+- The old entry goes and the new one comes in two steps. When the process stops between them, no entry has the
+  name, and no message tells it. The old entry is then complete in the trash, with its info file. After a copy, the new
+  entry is complete with a hidden name (`.phosphor-` and a number). After a move on one disk, it is still at its old
+  place. An end between the two parts of an undo has the same effect.
+- After a power cut, the disk decides what is there. Before the old entry goes, the library forces the content of a new
+  copy to the disk. It does not force the list of the trash or the info file. So the old entry can be without its
+  origin.
+- When the user or another program empties the trash between the two steps, the old entry is deleted with the rest.
+  The result has no error then, because the new entry is there.
+- On a disk that ignores the case of names, the old entry can have the same name with other capital letters. After a
+  Replace and its undo, it has the spelling of the new one.
+- When another program empties the trash between the look of an undo and the way back of the old entry, the new one is
+  gone from the name, and no old one comes. The result is `NotInTrash` with `OriginalGone`.
+- When another program puts its own file at the place of the old entry in the trash at that moment, that file comes to
+  the name and stays there. The result is `ChangedSince`.
+- The library knows the disk of the old entry only by its device number. When another disk is mounted at the same path
+  with the same number, and its trash does not have the entry, `replacedState` is `NotInTrash`.
+- A folder can have a device number of its own, such as a btrfs subvolume and maybe a folder on some overlay disks. After
+  the Replace of such a folder and an `emptyTrash()`, the undo cannot see that the old entry is gone. `replacedState` is
+  then `CanBeInTrash` and not `NotInTrash`. The undo changes nothing, and no file is lost.
+- An `emptyTrash()` with an older list can give the old entry a hidden name and fail to give its name back. When the
+  disk also refuses the look at the hidden name, the library does not know which entry has it. `replacedState` can then
+  be `NotInTrash`, although the old entry is in the trash with the hidden name.
+- The undos of one object run one after the other. An `emptyTrash()` can delete the old entry of an undo that waits for
+  its turn. That undo then changes nothing, and its failure has `NotInTrash`.
+- All hard links of a file are one file for `emptyTrash()` and an undo. While an undo uses one of them, another one in
+  the trash stays there too, with `UsedByUndo`. The next `emptyTrash()` can delete it.
+- A program that has a file of the old entry open can write into it later. That text is then in the file in the trash.
+- A file that another program saves directly after the rename of a move looks as another source. It goes to the old
+  folder, and `reason` tells its name.
+
 ## Clipboard
 
 `FileClipboard` has the rules of cut, copy and paste. It does not touch the clipboard itself:
@@ -629,7 +739,8 @@ FileClipboard {
   failed, the skipped ones, and the ones after a stop. Four kinds are not among them. A file that is gone, or can be
   gone after a fault of the disk. A file with a complete copy that is still there (`SourceKept`, or `hasHiddenCopy`), so
   that a second paste makes no second copy. A folder of which a part is gone (`OriginalPartial`). A file with
-  `ChangedSince`, because another file can be at its name. The user can cut it again.
+  `ChangedSince`, because another file can be at its name. That is so too when only the old file of a "Replace" changed
+  at that moment. The user can cut it again.
 - **A cut of the own folder.** `cut()` takes the `fileId` of each file, and `pasteInto()` moves only that file. A file
   that got a new name with `rename()` or `renameAll()`, or went away with `moveToTrash()`, is not cut any more. Another
   folder of `actions` ends the cut. After the paste, `offered()` gives the files that stayed, or an empty content. So
@@ -684,8 +795,9 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
 - **Read-only folders.** The kernel does not move a folder without the write right into another folder. It gives
   `NoPermission`, and the action does not change its rights.
 - **Undo.** Each entry gets its old name back, and then its info file goes. When the name is taken, the entry stays in
-  the trash (`Exists`). When it is not in the trash any more, the undo gives `NotInTrash`. A program can save the file
-  directly after it came back. The undo is done then, and the saved file stays.
+  the trash (`Exists`). When it is not in the trash any more, or `emptyTrash()` takes it away at that moment, the undo
+  gives `NotInTrash`. A program can save the file directly after it came back. The undo is done then, and the saved file
+  stays.
 - **Empty in two steps.** `listTrash()` reads the trash of the home and that of the user on each other disk that is
   mounted now. Its result has the `count` for the question to the user. `emptyTrash(id)` deletes only the entries of
   that list. What came later stays. It has no undo, and it does not ask.
@@ -715,7 +827,8 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
   there, it stops in that trash with `ChangedSince`. Each entry that it did not come to is in `failures`.
 - **What the failures of empty tell.** `isInTrash` is true when a look after the failure found the entry in the trash,
   at its name or at its hidden name. When it is false, the entry can be gone or can still be there. `isUnsure` is true
-  for an entry that is not sure to be trash.
+  for an entry that is not sure to be trash. `UsedByUndo` tells that an undo of a "Replace" used this file at that
+  moment. The entry stays, and the next call can delete it.
 - **Full disk.** The private name needs a small new info file. When there is no space, a file goes directly, and then
   the folders try again. A folder goes directly only when nothing else gives space. An undo of this process does not
   take an entry that goes directly.

@@ -150,6 +150,8 @@ set(phosphorservicefiles_SRCS
     src/removals.h
     src/renaming.cpp
     src/renaming.h
+    src/replacement.cpp
+    src/replacement.h
     src/runningcopies.cpp
     src/runningcopies.h
     src/sourceflush.cpp

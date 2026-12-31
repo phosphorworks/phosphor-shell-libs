@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 namespace {
@@ -394,6 +395,31 @@ void FileCalls::waitUntilMainWaits(const std::atomic<bool>& isEnding)
     }
 }
 
+void FileCalls::waitUntilThreadWaits(const QByteArray& name)
+{
+    for (int looks = 0; looks < 10;) {
+        bool isWaiting = false;
+        std::error_code error;
+        for (const auto& task : std::filesystem::directory_iterator("/proc/self/task", error)) {
+            const pid_t id = std::atoi(task.path().filename().c_str());
+            isWaiting = isWaiting || (threadStatus(id, "Name") == name && threadStatus(id, "State").startsWith('S'));
+        }
+        looks = isWaiting ? looks + 1 : 0;
+        ::usleep(1000);
+    }
+}
+
+bool FileCalls::hasThread(const QByteArray& name)
+{
+    std::error_code error;
+    for (const auto& task : std::filesystem::directory_iterator("/proc/self/task", error)) {
+        if (threadStatus(std::atoi(task.path().filename().c_str()), "Name") == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 #define FAKE extern "C" __attribute__((visibility("default"))) int
 #define FAKE_USER extern "C" __attribute__((visibility("default"))) uid_t
 
@@ -639,18 +665,23 @@ FAKE ioctl(int file, unsigned long request, ...) noexcept
     return call(file, request, argument);
 }
 
-/// Only a second descriptor of a file asks the hook.
+/// Only a second descriptor of a file asks the hook. The thread sanitizer calls fcntl() while it
+/// writes a report, and the lock of a static variable would then wait for that report. So each other
+/// command goes to the system at once. The sanitizer also calls close(), and the tests need that fake.
+/// So a test can still hang there. With `TSAN_OPTIONS=symbolize=0`, the sanitizer makes no such call.
+/// The argument is an `unsigned long`, which is right only on a 64-bit system.
 FAKE fcntl(int file, int command, ...)
 {
-    static auto* const call = real<int(int, int, unsigned long)>("fcntl");
     va_list arguments;
     va_start(arguments, command);
     const auto argument = va_arg(arguments, unsigned long);
     va_end(arguments);
-    if (command == F_DUPFD_CLOEXEC) {
-        if (const int error = askFile("fcntl", file)) {
-            return fail(error);
-        }
+    if (command != F_DUPFD_CLOEXEC) {
+        return int(::syscall(SYS_fcntl, file, command, argument));
+    }
+    static auto* const call = real<int(int, int, unsigned long)>("fcntl");
+    if (const int error = askFile("fcntl", file)) {
+        return fail(error);
     }
     return call(file, command, argument);
 }

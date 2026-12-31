@@ -41,6 +41,18 @@ bool bindAt(const QByteArray& from, const QByteArray& to)
     return putFolder(to) && ::mount(from.constData(), to.constData(), nullptr, MS_BIND, nullptr) == 0;
 }
 
+/// Answers the next question with "Replace", and gives the result.
+FileActionResult replaceWith(Actions& actions, const QByteArray& path, const QByteArray& later = {})
+{
+    const auto answer = QObject::connect(&*actions, &FileActions::conflict, &*actions, [&](const FileConflict& asked) {
+        actions->answer(asked.question, FileConflictAnswer::Replace);
+    });
+    FileActionResult result =
+        actions.wait(actions->moveHere(later.isEmpty() ? QByteArrayList{path} : QByteArrayList{path, later}));
+    QObject::disconnect(answer);
+    return result;
+}
+
 int moveBetweenDisks()
 {
     const QByteArray disk = root() + "/stage";
@@ -80,6 +92,22 @@ int moveBetweenDisks()
           == FileActionError::IntoItself);
     CHECK(names(disk + "/dir") == (QByteArrayList{"in", "l"}));
 
+    // A bind mount leads into the folder to replace, and no way up shows that.
+    const QByteArray inner = root() + "/inner";
+    CHECK(putFolder(disk + "/dir/in/dir") && put(disk + "/dir/in/dir/y", "y") && bindAt(disk + "/dir/in", inner));
+    CHECK(replaceWith(actions, inner + "/dir").error == FileActionError::InsideReplaced);
+    CHECK(content(disk + "/dir/in/dir/y") == "y" && content(disk + "/dir/in/x") == "text");
+    // The folder to replace itself, through a bind mount: it is the source.
+    const QByteArray itself = root() + "/itself/dir";
+    CHECK(bindAt(disk + "/dir", itself));
+    CHECK(replaceWith(actions, itself).error == FileActionError::OtherMount);
+    CHECK(names(disk + "/dir") == (QByteArrayList{"in", "l"}) && content(disk + "/dir/in/x") == "text");
+    // A later entry of the same call needs the old folder.
+    CHECK(putFolder(root() + "/new/dir") && put(root() + "/new/dir/n", "n"));
+    CHECK(replaceWith(actions, root() + "/new/dir", inner + "/x").error == FileActionError::NeedsReplaced);
+    CHECK(content(disk + "/x") == "text" && exists(disk + "/dir/in/dir/y") && !exists(disk + "/dir/n"));
+    CHECK(::rename(QByteArray(disk + "/x").constData(), QByteArray(disk + "/dir/in/x").constData()) == 0);
+
     // The top of a disk is no entry that can go, and neither is a folder with a
     // disk in it.
     CHECK(mountAt(root() + "/usb") && put(root() + "/usb/x", "x"));
@@ -109,6 +137,17 @@ int moveBetweenDisks()
     CHECK(actions.wait(actions->moveTo({"both"}, idsOf(actions, {"both"}), small)).error == FileActionError::DiskFull);
     CHECK(names(small).isEmpty() && names(disk + "/both") == (QByteArrayList{"1", "in"}));
     CHECK(content(disk + "/both/1") == "1" && isLarge(disk + "/both/in/large"));
+    // A Replace there keeps the old one too.
+    CHECK(put(small + "/large", "old") && listMounts());
+    actions->setFolder(QFile::decodeName(small));
+    CHECK(replaceWith(actions, disk + "/large").error == FileActionError::DiskFull);
+    // The empty trash of the disk can be there too.
+    const QByteArray trash = ".Trash-" + QByteArray::number(::getuid());
+    CHECK(names(small + '/' + trash + "/files").isEmpty() && names(small + '/' + trash + "/info").isEmpty());
+    for (const QByteArray& name : names(small)) {
+        CHECK(name == "large" || name == trash);
+    }
+    CHECK(content(small + "/large") == "old" && isLarge(disk + "/large"));
     return 0;
 }
 

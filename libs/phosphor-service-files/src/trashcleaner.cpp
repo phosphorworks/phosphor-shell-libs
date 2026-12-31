@@ -358,7 +358,9 @@ FileActionResult TrashCleaner::empty(const CleanRequest& request)
     // Why nothing more goes in a trash. Each entry that is left in it has this failure.
     std::vector<std::optional<ActionProblem>> lost(list.trashes.size());
 
-    /// False when the entry waits for space, and nothing is told about it yet.
+    std::vector<Item> withUndo;
+    /// False when the entry waits for space, and nothing is told about it yet. An entry that an
+    /// undo has goes to `withUndo`.
     const auto remove = [&](const Item& item, Way way) {
         const TrashList::Trash& listed = list.trashes[item.trash];
         std::optional<ActionProblem>& loss = lost[item.trash];
@@ -374,8 +376,12 @@ FileActionResult TrashCleaner::empty(const CleanRequest& request)
                     loss = ActionProblem{.error = errorOf(trash.error().error), .reason = trash.error().reason};
                 }
             } else if (Removed removed = (this->*way)(*trash, *item.entry, request); !removed) {
-                if (removed.error().needsSpace) {
+                if (removed.error().later == Later::NeedsSpace) {
                     return false;
+                }
+                if (removed.error().later == Later::HasUndo) {
+                    withUndo.push_back(item);
+                    return true;
                 }
                 ActionProblem& problem = removed.error().problem;
                 isStopped = problem.error == FileActionError::Canceled;
@@ -439,6 +445,19 @@ FileActionResult TrashCleaner::empty(const CleanRequest& request)
             remove(left[i], &TrashCleaner::removeDirectly);
         }
     }
+    if (!withUndo.empty()) {
+        Q_EMIT progress(request.id, done, total); // the wait can be long
+    }
+    // Last, so that no other entry waits for an undo.
+    for (const Item& item : withUndo) {
+        const bool isOver = Removals::shared().waitForUndo(item.entry->id, [&] {
+            return !goesOn();
+        });
+        if (!isOver || !goesOn()) {
+            break;
+        }
+        remove(item, &TrashCleaner::lookAfterUndo);
+    }
 
     Q_EMIT progress(request.id, done, total);
     if (done < total) {
@@ -455,6 +474,14 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     const auto refuse = [](ActionProblem problem) {
         return std::unexpected(Refusal{std::move(problem)});
     };
+    // Until the end, because the entry can come back to its name after a failure or a stop. No undo
+    // gets it during that time.
+    if (!Removals::shared().hide(entry.id)) {
+        return std::unexpected(Refusal{.problem = {}, .later = Later::HasUndo});
+    }
+    const auto show = qScopeGuard([&entry] {
+        Removals::shared().show(entry.id);
+    });
     const auto before = look(trash, entry, entry.name);
     if (!before) {
         return refuse(removalProblem(trash, before.error(), what));
@@ -480,7 +507,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
             const int error = copied.error().error;
             ActionProblem problem = error == ENOENT ? changedProblem(what) : removalProblem(trash, error, what);
             tellLeft(problem, copied.error().left);
-            return std::unexpected(Refusal{std::move(problem), isNoSpace(error)});
+            return std::unexpected(Refusal{std::move(problem), isNoSpace(error) ? Later::NeedsSpace : Later::No});
         }
         asideInfo = std::move(*copied);
     }
@@ -495,6 +522,11 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
             tellLeft(problem, infoName(aside));
         }
     };
+    // Another entry can have come to the name before the move, and then that one is hidden now.
+    const auto keepHidden = [&] {
+        const auto hidden = freshNodeAt(trash.files.get(), aside);
+        Removals::shared().keepHidden(hidden ? hidden->id : entry.id);
+    };
     std::optional<Hiding> hiding(std::in_place, entry.name);
     if (const auto taken = takeName(trash, entry.name, aside); !taken) {
         // A disk can do it and report an error, or stop between the two names.
@@ -506,10 +538,12 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
             if (taken.error() == ENOENT && !old && old.error() == ENOENT) {
                 return {};
             }
-            return std::unexpected(Refusal{std::move(problem), isNoSpace(taken.error())});
+            return std::unexpected(
+                Refusal{std::move(problem), isNoSpace(taken.error()) ? Later::NeedsSpace : Later::No});
         }
         const bool isMoved = there && (old ? old->id != there->id : old.error() == ENOENT);
         if (!isMoved) {
+            keepHidden();
             tellPrivateName(problem, trash, aside);
             tellInfo(problem);
             return refuse(std::move(problem));
@@ -535,6 +569,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
         if (isGone || moveSeen(trash.files.get(), aside, trash.files.get(), entry.name)) {
             dropCopy(&*refusal);
         } else {
+            keepHidden();
             tellPrivateName(*refusal, trash, aside);
             tellInfo(*refusal);
         }
@@ -557,6 +592,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     if (removed) {
         dropCopy(nullptr);
         std::ignore = Removals::shared().takePartial(entry.id);
+        Removals::shared().forgetHidden(entry.id);
         return {};
     }
     const auto left = nodeAt(trash.files.get(), aside);
@@ -572,6 +608,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     tellPart(problem, removed.error(), entry.id);
     tellLeft(problem, leftInfo);
     if (!giveNameBack(trash, aside, std::move(asideInfo), entry, problem)) {
+        keepHidden();
         tellPrivateName(problem, trash, aside);
     }
     return refuse(std::move(problem));
@@ -582,7 +619,9 @@ TrashCleaner::Removed TrashCleaner::removeDirectly(const TrashFolder& trash, con
 {
     const QString what = removalText(trash, entry.name);
     // Before the look, so that no undo takes the entry after it.
-    Removals::shared().begin(entry.id);
+    if (!Removals::shared().begin(entry.id)) {
+        return std::unexpected(Refusal{.problem = {}, .later = Later::HasUndo});
+    }
     const auto end = qScopeGuard([&entry] {
         Removals::shared().end(entry.id);
     });
@@ -606,6 +645,7 @@ TrashCleaner::Removed TrashCleaner::removeDirectly(const TrashFolder& trash, con
             removeInfo(trash.info, entry.name, *entry.info);
         }
         std::ignore = Removals::shared().takePartial(entry.id);
+        Removals::shared().forgetHidden(entry.id);
         return {};
     }
     const auto left = nodeAt(trash.files.get(), entry.name);
@@ -613,6 +653,31 @@ TrashCleaner::Removed TrashCleaner::removeDirectly(const TrashFolder& trash, con
     ActionProblem problem = isGone ? changedProblem(what) : removalProblem(trash, removed.error().error, what);
     tellPart(problem, removed.error(), entry.id);
     return std::unexpected(Refusal{std::move(problem)});
+}
+
+TrashCleaner::Removed TrashCleaner::lookAfterUndo(const TrashFolder& trash, const TrashList::Entry& entry,
+                                                  const CleanRequest&) const
+{
+    const QString what = removalText(trash, entry.name);
+    const auto now = look(trash, entry, entry.name);
+    if (!now) {
+        return std::unexpected(Refusal{removalProblem(trash, now.error(), what)});
+    }
+    switch (*now) {
+    case Look::Gone:
+        return {}; // it is back at its old place
+    case Look::Changed:
+        // After the undo, the user can move the same file to the trash again.
+        if (const auto node = freshNodeAt(trash.files.get(), entry.name); !node || node->id != entry.id) {
+            return std::unexpected(Refusal{changedProblem(what)});
+        }
+        break;
+    case Look::Same:
+        break;
+    }
+    return std::unexpected(Refusal{
+        ActionProblem{.error = FileActionError::UsedByUndo,
+                      .reason = what + QLatin1String(". It stays, because an undo worked on it at that moment")}});
 }
 
 } // namespace PhosphorServiceFiles

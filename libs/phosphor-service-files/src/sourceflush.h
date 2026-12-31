@@ -9,7 +9,7 @@
 
 namespace PhosphorServiceFiles {
 
-/// Writes the content of an open source to its disk, before the copy of a move reads it.
+/// Writes the content of an open source to its disk, before the copy of a move or of a "Replace" reads it.
 ///
 /// A program that has a file mapped can write into a page that was not written to the
 /// disk yet, and the file then gets no new time. After the flush, the next such write

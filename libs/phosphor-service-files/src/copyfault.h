@@ -44,6 +44,18 @@ struct CopyFault
         Removal,
         /// The rename of a move failed. `error` is its `errno` value.
         Rename,
+        /// The entry is in the one that it would replace.
+        InsideReplaced,
+        /// The call also needs the entry that this one would replace. `path` is the
+        /// name of what it needs.
+        NeedsReplaced,
+        /// A trash of the user is in the folder that the entry would replace.
+        TrashInReplaced,
+        /// The entry to replace cannot be read, or another program changed it during the look.
+        /// `error` is the `errno` value, or 0.
+        ReplacedUnknown,
+        /// The entry to replace has no trash.
+        NoTrash,
         /// The target disk has no call that never replaces a file.
         CannotPromise,
         Canceled,

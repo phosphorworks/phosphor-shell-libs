@@ -7,12 +7,16 @@
 #include "copyfault.h"
 #include "nametext.h"
 #include "transferundo.h"
+#include "trashmove.h"
 
 #include <QFile>
 
 #include <algorithm>
 #include <cerrno>
 #include <utility>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace PhosphorServiceFiles {
 
@@ -32,12 +36,29 @@ void UndoTask::run()
     if (isEnding()) {
         return;
     }
+    // All marks first. The rest can take long on a slow disk, and an `emptyTrash()` can run then.
+    for (TransferredEntry& done : m_transfers.entries) {
+        Entry entry{std::move(done)};
+        if (entry.done.replaced) {
+            entry.mark = std::make_unique<UndoMark>(entry.done.replaced->id);
+        }
+        m_entries.push_back(std::move(entry));
+    }
     auto folder = openTargetFolder(m_transfers.folder);
     if (!folder) {
         const ActionProblem& problem = folder.error();
         m_result.error = problem.error;
         m_result.reason = problem.reason;
         m_result.folderState = problem.folderState;
+        // No undo step stays, so this is the last word about the old entries.
+        for (const Entry& entry : m_entries) {
+            if (entry.done.replaced) {
+                ActionProblem kept{.error = problem.error, .reason = problem.reason};
+                tellInTrash(kept, replacedText(), *entry.done.replaced);
+                m_result.failures.append(failureOf(entry.done.entry.name, std::move(kept)));
+            }
+        }
+        m_entries.clear();
         Q_EMIT ended(m_result, {});
         return;
     }
@@ -46,15 +67,14 @@ void UndoTask::run()
     // Each old folder is open only during the count and the turn of its entry. The
     // program can have only some open files, and an undo can have many entries.
     bool isKnown = true;
-    for (TransferredEntry& done : m_transfers.entries) {
-        Entry entry{std::move(done)};
+    for (Entry& entry : m_entries) {
         if (!shouldStop()) {
             countFirst(entry);
         }
         isKnown = isKnown && entry.load && entry.load->isKnown;
-        m_entries.push_back(std::move(entry));
     }
-    // The last entry first, because it can be the old folder of an earlier one.
+    // The last entry first, because it can have replaced an earlier one, or it can be
+    // the old folder of an earlier one.
     std::ranges::reverse(m_entries);
     m_progress.isTotalKnown = isKnown;
     tellProgress();
@@ -173,7 +193,8 @@ std::expected<Transferred, ActionProblem> UndoTask::moveBack(Entry& entry)
             },
         .stillClocks = m_stillClocks,
     };
-    auto done = transferEntry(plan, calls);
+    TrashMove trash(*to, m_trash); // a move back replaces nothing
+    auto done = transferEntry(plan, trash, calls);
     if (!done) {
         return std::unexpected(std::move(done.error().problem));
     }
@@ -211,9 +232,41 @@ FileActionFailure UndoTask::failureFor(const TransferredEntry& entry, ActionProb
     return failure;
 }
 
+bool UndoTask::canComeBack(Entry& entry)
+{
+    const TrashedEntry& replaced = *entry.done.replaced;
+    if (!entry.mark->isSet()) {
+        entry.mark = std::make_unique<UndoMark>(replaced.id); // the removal can have ended
+    }
+    // Without the mark, an `emptyTrash()` works on it.
+    const InTrash found = entry.mark->isSet() ? findInTrash(replaced) : InTrash::Unknown;
+    ActionProblem problem{.error = FileActionError::NotInTrash,
+                          .reason = QLatin1String("The undo changes nothing for ") + quotedName(entry.done.entry.name)};
+    if (found == InTrash::There) {
+        // The look also finds it in a trash that brings nothing back, such as a link.
+        const auto trash = openTrash(replaced.place, WhenMissing::Fail);
+        const bool isLocked = trash && ::faccessat(trash->files.get(), ".", W_OK | X_OK, AT_EACCESS) != 0;
+        const int error = errno;
+        if (trash && !isLocked) {
+            return true;
+        }
+        problem.reason += QLatin1String(". ")
+            + (isLocked ? quotedName(replaced.place.path()) + QLatin1String(" cannot be a trash: ") + errorText(error)
+                        : trash.error().reason);
+    }
+    tellInTrash(problem, replacedText(), replaced, found);
+    m_result.failures.append(failureFor(entry.done, std::move(problem)));
+    return false;
+}
+
 void UndoTask::undo(Entry& entry)
 {
     const QByteArray name = entry.done.entry.name;
+    const std::optional<TrashedEntry>& replaced = entry.done.replaced;
+    // The new entry goes only when the old one can come back. Else the name would be empty.
+    if (replaced && !canComeBack(entry)) {
+        return;
+    }
     auto problems = takeBack(entry);
     std::erase_if(problems, [&](const ActionProblem& problem) {
         if (!isAllBack(entry.done, problem)) {
@@ -222,6 +275,10 @@ void UndoTask::undo(Entry& entry)
         m_notes.append(problem.reason);
         return true;
     });
+    // After a cancel, the next undo can bring it back.
+    if (replaced && !problems.empty() && problems.back().error != FileActionError::Canceled) {
+        tellInTrash(problems.back(), replacedText(), *replaced);
+    }
     for (ActionProblem& problem : problems) {
         if (m_result.failures.isEmpty()) {
             m_result.nameError = problem.nameError;
@@ -230,9 +287,33 @@ void UndoTask::undo(Entry& entry)
         m_result.hiddenNames += problem.hiddenNames;
         m_result.failures.append(failureFor(entry.done, std::move(problem)));
     }
-    if (problems.empty()) {
-        m_result.fileNames.append(name);
+    if (!problems.empty()) {
+        return;
     }
+    m_result.fileNames.append(name);
+    if (!replaced) {
+        return;
+    }
+    BroughtBack back = bringBack(m_folder, *replaced);
+    if (!back.failure) {
+        return;
+    }
+    if (entry.done.from) {
+        back.failure->newName = entry.done.from->name;
+        back.failure->oldFolder = entry.done.from->folder;
+        back.failure->oldName = entry.done.from->name;
+    }
+    // The new entry went back as a whole.
+    back.failure->outcome = FileOutcome::OriginalGone;
+    back.failure->isNewComplete = entry.done.from.has_value();
+    // The result also has the new entry, so the place of the old one has its own values.
+    back.failure->replacedAt = std::move(back.trashPath);
+    back.failure->replacedState = back.state;
+    back.failure->isInTrash = false;
+    if (back.isOldGone) {
+        back.failure->error = FileActionError::NotInTrash;
+    }
+    m_result.failures.append(std::move(*back.failure));
 }
 
 UndoStep UndoTask::rest()

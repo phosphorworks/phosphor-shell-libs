@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -309,7 +310,10 @@ TrashResult openHomeTrash(const TrashEnvironment& environment, WhenMissing missi
     return openTrash({environment.dataHome, kHomeTrash, {}}, missing);
 }
 
-TrashResult openDiskTrash(const TrashEnvironment& environment, const Node& folder, WhenMissing missing)
+namespace {
+
+/// The top of the disk that holds a folder.
+std::expected<QByteArray, TrashFault> topOf(const TrashEnvironment& environment, const Node& folder)
 {
     const std::vector<Disk> disks = readDisks(environment).value_or(std::vector<Disk>());
     const auto disk = std::ranges::find(disks, folder.mount, &Disk::mount);
@@ -322,8 +326,48 @@ TrashResult openDiskTrash(const TrashEnvironment& environment, const Node& folde
     if (!node || node->mount != folder.mount) {
         return refusal(disk->top, QStringLiteral("its path leads to another disk"));
     }
+    return disk->top;
+}
+
+bool canTakeEntries(const TrashPlace& place)
+{
+    const auto trash = openTrash(place, WhenMissing::Fail);
+    if (trash || trash.error().error != ENOENT) {
+        return trash.has_value();
+    }
+    // Nobody makes the shared folder of a disk.
+    if (!place.top.isEmpty() && !openParent(place)) {
+        return false;
+    }
+    const auto nearest = nearestFolder(place.path());
+    return nearest && ::faccessat(nearest->folder.get(), ".", W_OK | X_OK, AT_EACCESS) == 0;
+}
+
+} // namespace
+
+bool canTakeEntries(const Descriptor& folder, const TrashEnvironment& environment)
+{
+    const auto node = nodeOf(folder.get());
+    if (!node) {
+        return true; // the work tells it
+    }
+    if (isOnHomeDisk(environment, *node)) {
+        return canTakeEntries({environment.dataHome, kHomeTrash, {}});
+    }
+    const auto top = topOf(environment, *node);
+    return top && std::ranges::any_of(placesOf(*top), [](const TrashPlace& place) {
+               return canTakeEntries(place);
+           });
+}
+
+TrashResult openDiskTrash(const TrashEnvironment& environment, const Node& folder, WhenMissing missing)
+{
+    const auto top = topOf(environment, folder);
+    if (!top) {
+        return std::unexpected(top.error());
+    }
     TrashResult trash;
-    for (const TrashPlace& place : placesOf(disk->top)) {
+    for (const TrashPlace& place : placesOf(*top)) {
         trash = openTrash(place, missing);
         if (trash) {
             break;

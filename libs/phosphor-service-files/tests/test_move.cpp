@@ -132,7 +132,8 @@ private Q_SLOTS:
         QCOMPARE(content(from("a.txt")), QByteArray("new"));
     }
 
-    /// A plain rename of one hard link onto the other does nothing.
+    /// A plain rename of one hard link onto the other does nothing, and "Replace"
+    /// would put the file into the trash.
     void secondHardLinkGetsANumber()
     {
         QVERIFY(put(at("a"), "text") && ::link(at("a").constData(), from("a").constData()) == 0);

@@ -481,6 +481,7 @@ ActionRunner::Outcome ActionRunner::moveToTrash(const ActionRequest& request, co
         // A write after the check of an app link makes it another file.
         auto moved = trash.move(name, *node, request.onlyLinksTo ? Compare::Content : Compare::Identity);
         if (!moved) {
+            forgetReplaced(moved.error());
             fail(std::move(moved.error()));
             continue;
         }

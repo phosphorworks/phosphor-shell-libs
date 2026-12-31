@@ -41,6 +41,12 @@ std::expected<Descriptor, int> openHolder(const QByteArray& path)
     return folder;
 }
 
+bool isSame(const Node& one, const Node& other)
+{
+    return one.id == other.id && (one.mode & S_IFMT) == (other.mode & S_IFMT) && one.size == other.size
+        && one.modified == other.modified;
+}
+
 } // namespace
 
 TransferWorker::TransferWorker(TransferRequest request, TransferStop stop)
@@ -185,6 +191,7 @@ void TransferWorker::goOn()
         }
         setDone(before, entry.load);
         ++m_next;
+        m_decision.seen.reset();
         if (!m_decision.isForAll) {
             m_decision.answer.reset();
         }
@@ -256,6 +263,8 @@ TransferWorker::Outcome TransferWorker::next(Entry& entry)
         break;
     case FileConflictAnswer::KeepBoth:
         return transfer(entry, found, 2);
+    case FileConflictAnswer::Replace:
+        return replace(entry, found);
     }
     return Outcome::Done;
 }
@@ -270,7 +279,72 @@ std::optional<CopyFault> TransferWorker::findFault(const Found& found) const
     return std::nullopt;
 }
 
-TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& found, int firstNumber)
+TransferWorker::Outcome TransferWorker::replace(Entry& entry, const Found& found)
+{
+    // The answer was for the two entries that the user saw.
+    const auto& seen = m_decision.seen;
+    if (seen && !(isSame(seen->old, *found.existing) && isSame(seen->incoming, found.incoming))) {
+        return askAgain(entry);
+    }
+    if (const auto fault = findNeed(entry, found)) {
+        return refuse(entry, *fault);
+    }
+    const auto hasTrash = holdsTrash(m_target, entry.name, *found.existing, m_request.trash, [this] {
+        return shouldStop();
+    });
+    if (!hasTrash || *hasTrash) {
+        return refuse(entry, hasTrash ? CopyFault{CopyFault::Kind::TrashInReplaced, 0, entry.name} : hasTrash.error());
+    }
+    // Before the copy, which can take long.
+    if (auto possible = checkReplace(entry); !possible) {
+        fail(entry, std::move(possible.error()));
+        return Outcome::Done;
+    }
+    const OldEntry old{entry.name, *found.existing};
+    return transfer(entry, found, 1, &old);
+}
+
+std::optional<CopyFault> TransferWorker::findNeed(const Entry& entry, const Found& found) const
+{
+    const Node& old = *found.existing;
+    const auto isIn = [&](const Descriptor& folder, const Node& node) {
+        const OpenFolder inner{&folder, node};
+        return isInEntry(m_target, entry.name, old, {&inner, 1}, [this] {
+            return shouldStop();
+        });
+    };
+    const auto isInside = isIn(found.folder, found.holder);
+    if (!isInside || *isInside) {
+        return isInside ? CopyFault{CopyFault::Kind::InsideReplaced, 0, entry.name} : isInside.error();
+    }
+    QByteArray checked;
+    for (std::size_t i = m_next + 1; i < m_entries.size(); ++i) {
+        const Entry& later = m_entries[i];
+        const std::expected<Descriptor, int> folder =
+            later.problem ? std::unexpected(ENOENT) : openHolder(later.folder);
+        const auto holder = folder ? nodeOf(folder->get()) : std::unexpected(folder.error());
+        const auto node = holder ? nodeAt(folder->get(), later.name) : std::unexpected(holder.error());
+        if (!node) {
+            continue; // it fails, or it has failed
+        }
+        // Another hard link of an old file is an entry of its own.
+        const bool isOld = node->id == old.id && (S_ISDIR(old.mode) || holder->id == m_targetNode.id);
+        if (!isOld && later.folder == checked) {
+            continue;
+        }
+        const std::expected<bool, CopyFault> holds = isOld ? true : isIn(*folder, *holder);
+        if (!holds) {
+            return holds.error();
+        }
+        if (*holds) {
+            return CopyFault{CopyFault::Kind::NeedsReplaced, 0, later.name};
+        }
+        checked = later.folder;
+    }
+    return std::nullopt;
+}
+
+TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& found, int firstNumber, const OldEntry* old)
 {
     const CopySource source{found.folder, entry.name};
     const CopyTarget target = place();
@@ -281,7 +355,8 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
                             .target = target,
                             .isMove = isMove(),
                             .isGivenFile = m_request.ids.has_value(),
-                            .firstNumber = firstNumber};
+                            .firstNumber = firstNumber,
+                            .old = old};
     const CopyProgress progress = copyProgress();
     const TransferCalls calls{
         .progress = progress,
@@ -299,12 +374,21 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
             },
         .stillClocks = m_stillClocks,
     };
-    auto done = transferEntry(plan, calls);
+    TrashMove trash(m_target, m_request.trash);
+    auto done = transferEntry(plan, trash, calls);
     if (done) {
         keep(entry, std::move(*done));
         return Outcome::Done;
     }
     TransferFailure& failure = done.error();
+    if (failure.asksAgain) {
+        // The new entry can have left a hidden name, and the answer can be a cancel.
+        noteLeft(failure.problem.hiddenNames);
+        if (!failure.problem.leftText.isEmpty()) {
+            m_notes.append(failure.problem.leftText);
+        }
+        return askAgain(entry);
+    }
     if (failure.stopsEachCopy) {
         failOthers(failure.problem);
     }
@@ -316,15 +400,22 @@ void TransferWorker::keep(const Entry& entry, Transferred done)
 {
     if (done.isNewThere) {
         m_result.fileNames.append(done.entry.name);
+        m_notes += leftNotes(done.entry);
+        m_result.hiddenNames += done.entry.left;
+    } else {
+        noteLeft(done.entry.left);
     }
-    m_notes += leftNotes(done.entry);
-    m_result.hiddenNames += done.entry.left;
+    if (done.isOldGone) {
+        m_notes.append(QLatin1String("The entry that ") + quotedName(done.entry.name)
+                       + QLatin1String(" replaced is not in the trash any more"));
+    }
     for (ActionProblem& problem : done.problems) {
         tell(entry, std::move(problem));
     }
     if (!done.isFinal) {
-        m_done.push_back(
-            {std::move(done.entry), isMove() ? std::optional(MovedFrom{entry.folder, entry.name}) : std::nullopt});
+        m_done.push_back({std::move(done.entry),
+                          isMove() && !done.isCopy ? std::optional(MovedFrom{entry.folder, entry.name}) : std::nullopt,
+                          std::move(done.replaced)});
     }
 }
 
@@ -391,8 +482,55 @@ void TransferWorker::ask(const Entry& entry, const Found& found)
     question.existing.isNewer = existing.modified > found.incoming.modified;
     question.incoming.isNewer = found.incoming.modified > existing.modified;
     question.others = countTaken();
+    question.canReplace = canReplace(entry);
     m_question = question.question;
+    m_asked = {existing, found.incoming};
     Q_EMIT conflict(question);
+}
+
+TransferWorker::Outcome TransferWorker::askAgain(Entry& entry)
+{
+    m_decision = {};
+    return next(entry);
+}
+
+std::expected<void, ActionProblem> TransferWorker::checkReplace(const Entry& entry) const
+{
+    if (!canTakeEntries(m_target, m_request.trash)) {
+        return std::unexpected(copyProblem(m_target, {CopyFault::Kind::NoTrash, 0, entry.name}, entry.name, isMove()));
+    }
+    const auto safe = checkSafeRename(m_target);
+    if (safe) {
+        return {};
+    }
+    const RenameFault& fault = safe.error();
+    const bool isUnknown = errorOf(fault.error) == FileActionError::NotSupported;
+    ActionProblem problem = copyProblem(
+        m_target, {isUnknown ? CopyFault::Kind::CannotPromise : CopyFault::Kind::Target, fault.error, entry.name},
+        entry.name, isMove());
+    problem.reason += QLatin1String(". Nothing changed");
+    tellHidden(problem, fault.left);
+    return std::unexpected(std::move(problem));
+}
+
+bool TransferWorker::canReplace(const Entry& entry)
+{
+    const auto possible = checkReplace(entry);
+    if (possible) {
+        return true;
+    }
+    noteLeft(possible.error().hiddenNames);
+    // Each other fault can be over at the answer.
+    const FileActionError error = possible.error().error;
+    return error != FileActionError::NoTrash && error != FileActionError::NotSupported;
+}
+
+void TransferWorker::noteLeft(const QByteArrayList& names)
+{
+    for (const QByteArray& name : names) {
+        m_notes.append(QLatin1String("An entry with the hidden name ") + quotedName(name) + QLatin1String(" stays"));
+    }
+    m_result.hiddenNames += names;
 }
 
 void TransferWorker::answer(quint64 question, FileConflictAnswer answer, bool forAll)
@@ -401,8 +539,12 @@ void TransferWorker::answer(quint64 question, FileConflictAnswer answer, bool fo
         return;
     }
     m_question = 0;
+    // "Replace" is for the entries that the question showed. `replace()` compares both, and the
+    // move to the trash compares the old one again.
+    m_decision = {};
     m_decision.answer = answer;
     m_decision.isForAll = forAll;
+    m_decision.seen = m_asked;
     goOn();
 }
 

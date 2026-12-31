@@ -98,6 +98,10 @@ public:
     /// Gives the complete copy its new name. When it is taken, the next number is
     /// tried, from `first` to `last`. 1 is the name with no number.
     [[nodiscard]] std::expected<CopiedEntry, CopyFault> takeName(int first, int last);
+    /// Gives it this name only.
+    [[nodiscard]] std::expected<CopiedEntry, CopyFault> takeExactName(const QByteArray& name);
+    /// False when the name comes with a second hard link.
+    [[nodiscard]] bool hasSafeRename() const;
     /// All of the source is in the copy, and the copy is still at its hidden name. It can
     /// be so after a failure too.
     [[nodiscard]] bool isComplete() const;

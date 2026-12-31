@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/// What the tests of the move share.
+/// What the tests of the move and of "Replace" share.
 namespace TransferTest {
 
 using List = QByteArrayList;
@@ -80,6 +80,30 @@ inline bool putAnother(const QByteArray& path, const QByteArray& content)
 {
     return TrashTest::put(path + ".new", content)
         && ::rename(QByteArray(path + ".new").constData(), path.constData()) == 0;
+}
+
+/// Another program empties the trash. The folders of the trash stay.
+inline void emptyTheTrash()
+{
+    for (const char* const part : {"/files", "/info"}) {
+        const QByteArray folder = TrashTest::trash() + part;
+        for (const QByteArray& name : TrashTest::names(folder)) {
+            TrashTest::clear(folder + '/' + name);
+        }
+    }
+}
+
+/// The disk of the trash is not mounted any more, so nothing is at its path.
+inline bool takeTheTrashAway()
+{
+    return ::rename(TrashTest::trash().constData(), from("away").constData()) == 0;
+}
+
+/// Nothing can be a trash of the home while a file has its name.
+inline bool blockTrash()
+{
+    TrashTest::clear(TrashTest::trash());
+    return TrashTest::put(TrashTest::trash(), "no folder");
 }
 
 inline bool isHidden(const QByteArray& name)
@@ -156,19 +180,13 @@ struct Session
     /// of the call.
     PhosphorServiceFiles::FileConflict conflict(quint64 id)
     {
-        return next<PhosphorServiceFiles::FileConflict>(conflicts, id);
-    }
-
-private:
-    template<typename Question>
-    Question next(QSignalSpy& spy, quint64 id)
-    {
         const bool isThere = QTest::qWaitFor(
             [&] {
-                return !spy.isEmpty() || actions.hasEnded(id);
+                return !conflicts.isEmpty() || actions.hasEnded(id);
             },
             kTimeoutMs);
-        return isThere && !spy.isEmpty() ? spy.takeFirst().at(0).template value<Question>() : Question{};
+        return isThere && !conflicts.isEmpty() ? conflicts.takeFirst().at(0).value<PhosphorServiceFiles::FileConflict>()
+                                               : PhosphorServiceFiles::FileConflict{};
     }
 };
 

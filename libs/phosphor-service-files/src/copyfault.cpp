@@ -142,6 +142,26 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
         return {.error = FileActionError::InvalidName,
                 .reason = QLatin1String("the disk refuses the name of ") + entry,
                 .nameError = FileNameError::RefusedByDisk};
+    case Kind::InsideReplaced:
+        return {.error = FileActionError::InsideReplaced,
+                .reason = QStringLiteral("it is in the folder that it would replace. Nothing changed")};
+    case Kind::NeedsReplaced:
+        return {.error = FileActionError::NeedsReplaced,
+                .reason = QLatin1String("the same call needs ") + quotedName(fault.path)
+                    + QLatin1String(" from the entry that it would replace. Nothing changed")};
+    case Kind::TrashInReplaced:
+        return {.error = FileActionError::TrashInReplaced,
+                .reason = QStringLiteral("your trash is in the folder that it would replace. Nothing changed")};
+    case Kind::ReplacedUnknown: {
+        const bool hasNoRight = errorOf(fault.error) == FileActionError::NoPermission;
+        return {.error = hasNoRight ? FileActionError::NoPermission : FileActionError::OtherError,
+                .reason = quotedName(fault.path) + QLatin1String(", which it would replace, cannot be checked: ")
+                    + (fault.error != 0 ? errorText(fault.error) : QStringLiteral("another program changed it"))
+                    + QLatin1String(". Nothing changed")};
+    }
+    case Kind::NoTrash:
+        return {.error = FileActionError::NoTrash,
+                .reason = QStringLiteral("the entry that it would replace has no trash. Nothing changed")};
     case Kind::Removal:
         return removalProblem(fault.error, entry);
     case Kind::Rename:

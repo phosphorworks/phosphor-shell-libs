@@ -88,7 +88,8 @@ QByteArray infoText(const QByteArray& path)
 void tellLeft(ActionProblem& problem, const QByteArray& left)
 {
     if (!left.isEmpty()) {
-        problem.reason += QLatin1String(". An info file with the name ") + quotedName(left) + QLatin1String(" stays");
+        problem.leftText = QLatin1String("An info file with the name ") + quotedName(left) + QLatin1String(" stays");
+        problem.reason += QLatin1String(". ") + problem.leftText;
     }
 }
 
