@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "draglistsource.h"
 #include "dropplan.h"
 #include "icondrag.h"
 
@@ -13,11 +14,13 @@
 #include <QQuickItem>
 #include <QSizeF>
 
+#include <expected>
+#include <memory>
 #include <optional>
 
 namespace PhosphorShellDesktop {
 
-/// Takes the icons that the user drags above one monitor.
+/// Takes the icons that the user drags above one monitor, and the files from other programs.
 ///
 /// The text and the frame show `action`. The drop does exactly this, or nothing. So when a file or a target changes
 /// between the last move of the pointer and the drop, nothing happens.
@@ -38,7 +41,7 @@ class DesktopDropArea : public QQuickItem
 
     /// What a release does now, a value of DropAction. `Refuse` while no drag is here.
     Q_PROPERTY(int action READ action NOTIFY planChanged)
-    /// How many icons the drag has, and the text of the only one.
+    /// How many icons or files the drag has, and the text of the only one.
     Q_PROPERTY(int count READ count NOTIFY planChanged)
     Q_PROPERTY(QString label READ label NOTIFY planChanged)
     /// The icon that takes them, and its text. Undefined with none.
@@ -58,6 +61,15 @@ public:
     [[nodiscard]] QString targetLabel() const;
     [[nodiscard]] QPointF pointer() const;
 
+    /// The answer to `dragListRead()`: the exact bytes of absolute paths, and the name of the only file, which must be
+    /// safe to show. The text shows with the next move. Only the first answer for the present drag counts.
+    Q_INVOKABLE void setDragList(double id, const QVariantList& paths, const QString& label);
+    /// The other answer: the desktop does not take these files. `reason` is for the log.
+    Q_INVOKABLE void refuseDragList(double id, const QString& reason);
+
+    /// Reads the lists of the drags over the present window.
+    void setListSource(std::unique_ptr<DragListSource> source);
+
 Q_SIGNALS:
     void placesChanged();
     void iconsChanged();
@@ -72,12 +84,18 @@ Q_SIGNALS:
     /// the user held. `column` and `row` are for the top left corner of an icon below the pointer.
     void iconsDropped(int action, const QVariantList& names, const QStringList& fileIds, int grabbed,
                       const QVariant& target, const QString& targetId, double column, double row);
+    /// Another program drags files here, and `list` is its "text/uri-list". The app reads it and answers.
+    void dragListRead(double id, const QByteArray& list);
+    /// The user released files of another program. The app copies or moves them. The place is as above.
+    void filesDropped(const QVariantList& paths, bool isMove, double column, double row);
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dragLeaveEvent(QDragLeaveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     struct Plan
@@ -86,13 +104,32 @@ private:
         std::vector<DraggedIcon> icons;
         int grabbed = 0;
         DraggedIcon target;
+        /// The files of another program, in place of the icons.
+        QByteArrayList paths;
+        QString pathLabel;
 
         bool operator==(const Plan&) const = default;
     };
+    /// A drag of another program.
+    struct FileDrag
+    {
+        /// The number of the read.
+        quint64 read = 0;
+        /// The number that the app gets, or 0 when it owes no answer. No other view has the same one.
+        quint64 request = 0;
+        bool hasLineEnd = false;
+        Qt::DropActions allowed = {};
+        /// The last answer to the other program was a yes. The compositor gives a drop only after one.
+        bool isAccepted = false;
+        /// Empty until the app takes the files.
+        QByteArrayList paths = {};
+        QString label = {};
+    };
     struct Drag
     {
-        std::vector<DraggedIcon> icons;
+        std::vector<DraggedIcon> icons = {};
         int grabbed = 0;
+        std::optional<FileDrag> files = {};
         QPointF pointer = {};
         Qt::KeyboardModifiers modifiers = {};
     };
@@ -100,6 +137,16 @@ private:
     /// Shows what a release does now, and answers with it.
     void follow(QDragMoveEvent* event);
     [[nodiscard]] Plan planNow() const;
+    [[nodiscard]] Plan planFiles() const;
+    [[nodiscard]] DropTarget targetOf(const QByteArray& name) const;
+    /// True when the event belongs to `m_drag`. After a modal window, Qt can give the moves of a new drag without an
+    /// enter.
+    [[nodiscard]] bool isOfDrag(const QDropEvent& event) const;
+    /// The number of the new read, or the reason for the log.
+    [[nodiscard]] std::expected<quint64, QString> readList(const QDropEvent& event);
+    void takeList(quint64 read, const std::expected<QByteArray, QString>& list);
+    /// The drag that waits for this answer of the app, or null.
+    [[nodiscard]] FileDrag* waitingFor(double id);
     /// Hides a text that is not true any more. Only a move of the pointer gives a new one.
     void check();
     void show(Plan plan);
@@ -119,6 +166,11 @@ private:
     /// The drag above this monitor.
     std::optional<Drag> m_drag;
     Plan m_shown;
+    std::unique_ptr<DragListSource> m_lists;
+    QPointer<QQuickWindow> m_window;
+    /// The last event of the window, when it can give an enter, or null. It is not valid after its delivery, so only
+    /// dragEnterEvent() uses it: an enter comes only from the event that the window delivers then.
+    QDragMoveEvent* m_windowEvent = nullptr;
 };
 
 } // namespace PhosphorShellDesktop

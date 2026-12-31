@@ -289,6 +289,13 @@ private:
                     throw new Error("no list");
                 return listFault === "text" ? "file:///d/a" : listFault === "other bytes" ? new Uint8Array(3) : list;
             }
+            // The lists of other programs, each with its number.
+            property var lists: []
+            // The app answers at once with these paths. Each character is one byte.
+            property list<string> answerAtOnce: []
+            function bytesOf(text) {
+                return Uint8Array.from(text, character => character.charCodeAt(0)).buffer;
+            }
             // Each action of a drop, with what the app gets.
             property var drops: []
             function record(...what) {
@@ -345,6 +352,12 @@ private:
                 acceptsFiles: root.acceptsFiles
                 fileListOf: !root.givesLists ? null : root.listFault === "undefined" ? undefined : root.listOf
                 sameDiskFolders: root.sameDisk
+                onDragListRead: (id, list) => {
+                    root.lists = root.lists.concat([[id, list]]);
+                    if (root.answerAtOnce.length > 0)
+                        setDragList(id, root.answerAtOnce.map(path => root.bytesOf(path)), "a");
+                }
+                onFilesDropped: (paths, isMove, column, row) => root.record("files", paths, isMove, column, row)
                 onCopyHereRequested: (names, column, row) => root.record("copyHere", names, column, row)
                 onCopyIntoRequested: (names, folder, folderId) => root.record("copyInto", names, folder, folderId)
                 onMoveIntoRequested: (names, fileIds, folder, folderId) => root.record("moveInto", names, fileIds, folder, folderId)

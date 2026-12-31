@@ -28,6 +28,7 @@ function(_phosphorshelldesktop_test target source)
             Qt6::Test
             PhosphorShellDesktopQml
             PhosphorShellDesktopQmlplugin
+            PhosphorWayland::PhosphorWayland
     )
     add_test(NAME ${target} COMMAND ${target})
     phosphor_apply_test_isolation(${target})

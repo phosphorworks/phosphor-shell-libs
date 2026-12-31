@@ -36,7 +36,7 @@ Rectangle {
     readonly property real _widest: 600
     readonly property real _right: pointer.x + Metrics.space48 + Metrics.space4
     readonly property real _left: Math.min(pointer.x - Metrics.space8, bounds.right)
-    // The picture of the drag never covers the text, so the longer side of the pointer is the limit.
+    // The picture of our own drag never covers the text, so the longer side of the pointer is the limit.
     readonly property real _room: Math.floor(Math.min(bounds.width, Math.max(bounds.right - _right, _left - bounds.left))) - 1
     readonly property real _below: pointer.y + Metrics.space12
 

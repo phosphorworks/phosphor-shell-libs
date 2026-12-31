@@ -47,7 +47,8 @@ FocusScope {
     // The icon of such a file has the look of a cut one.
     property list<var> cutNames: []
     property list<string> cutIds: []
-    // The app copies and moves files. Without it, a drag on the desktop only changes the places of the icons.
+    // The app copies and moves files. Without it, a drag on the desktop only changes the places of the icons, and the
+    // desktop takes nothing from other programs.
     property bool acceptsFiles: false
     // The folders on the disk of the desktop, by their names. Files that the user drags there move, and those for
     // another folder are copied.
@@ -91,6 +92,12 @@ FocusScope {
     signal copyHereRequested(list<var> names, real column, real row)
     signal copyIntoRequested(list<var> names, var folder, string folderId)
     signal moveIntoRequested(list<var> names, list<string> fileIds, var folder, string folderId)
+    // Another program drags files over the view. `list` has the bytes of its "text/uri-list". The app reads it, and then
+    // calls setDragList() or refuseDragList() with the id. The desktop refuses the drag until then.
+    signal dragListRead(real id, var list)
+    // The user dropped these files, and the app copies or moves them. The answer to the other program is always "copy",
+    // so that it deletes nothing. The README tells where this is not enough. `column` and `row` are where the first file goes.
+    signal filesDropped(list<var> paths, bool isMove, real column, real row)
     signal trashRequested(list<var> names, list<string> fileIds)
     // The same as trashRequested() for links to apps only, as in the menu. The apps stay installed.
     signal removeRequested(list<var> names, list<string> fileIds)
@@ -410,6 +417,17 @@ FocusScope {
             if (hold === root._hold)
                 dragger.start(names, ids, fileList, grabbed, result.image, Qt.size(stack.width, stack.height));
         }, Qt.size(Math.ceil(stack.width * scale), Math.ceil(stack.height * scale)));
+    }
+
+    // The answer of the app to dragListRead(): the exact bytes of absolute paths, and the name of the only file, which
+    // must be safe to show. A late answer does nothing.
+    function setDragList(id: real, paths: list<var>, label: string): void {
+        drops.setDragList(id, paths, label);
+    }
+
+    // The desktop does not take the files. The reason goes to the log.
+    function refuseDragList(id: real, reason: string): void {
+        drops.refuseDragList(id, reason);
     }
 
     function _drop(action: int, names: list<var>, ids: list<string>, grabbed: int, target: var, targetId: string, column: real, row: real): void {
@@ -794,6 +812,8 @@ FocusScope {
         acceptsFiles: root.acceptsFiles
         sameDiskFolders: root.sameDiskFolders
         onIconsDropped: (action, names, fileIds, grabbed, target, targetId, column, row) => root._drop(action, names, fileIds, grabbed, target, targetId, column, row)
+        onDragListRead: (id, list) => root.dragListRead(id, list)
+        onFilesDropped: (paths, isMove, column, row) => root.filesDropped(paths, isMove, column, row)
     }
 
     DropText {

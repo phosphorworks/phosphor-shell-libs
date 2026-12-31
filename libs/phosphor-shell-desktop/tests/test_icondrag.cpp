@@ -3,7 +3,9 @@
 
 // Dragging the icons of the desktop. The offscreen platform starts no real drag, so the tests send its events.
 
+#include "desktopdroparea.h"
 #include "dragwatch.h"
+#include "foreigndrag.h"
 #include "icondrag.h"
 #include "iconfiles.h"
 #include "iconscene.h"
@@ -13,6 +15,8 @@
 
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QMimeData>
+#include <QPointer>
 #include <QQmlProperty>
 #include <QQuickItemGrabResult>
 #include <QRegularExpression>
@@ -23,8 +27,10 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <expected>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace IconKind = PhosphorShellDesktop::IconKind;
 using PhosphorShellDesktop::IconDragData;
@@ -49,13 +55,6 @@ std::vector<IconFile> sampleFiles()
 const QPoint kFree(465, 465);
 /// The picture of three or more files.
 constexpr QSizeF kStack(44, 44);
-
-// Qt 6.12 has these events with a QPointF, and it warns about the older ones.
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-using EventPoint = QPointF;
-#else
-using EventPoint = QPoint;
-#endif
 
 /// The desktop with an app that copies and moves files, and a drag above it.
 class DragScene : public IconScene
@@ -82,15 +81,78 @@ public:
         isInside = false;
     }
 
+    /// Another program drags files, and this is its content.
+    void takeForeign(std::unique_ptr<QMimeData> content = std::make_unique<ForeignData>())
+    {
+        data = std::move(content);
+        isInside = false;
+        for (QQuickItem* const view : {first, second}) {
+            auto* const area = view->findChild<PhosphorShellDesktop::DesktopDropArea*>();
+            auto source = std::make_unique<FakeLists>();
+            (view == first ? lists : secondLists) = source.get();
+            area->setListSource(std::move(source));
+        }
+    }
+
+    /// The numbers of the lists that the app got.
+    [[nodiscard]] QList<double> requests() const
+    {
+        QList<double> all;
+        const QVariantList came = value(u"lists"_s).toList();
+        for (const QVariant& one : came) {
+            all.append(one.toList().value(0).toDouble());
+        }
+        return all;
+    }
+    [[nodiscard]] QByteArray lastList() const
+    {
+        return value(u"lists[lists.length - 1][1]"_s).toByteArray();
+    }
+
+    void give(const QByteArray& list) const
+    {
+        Q_EMIT lists->finished(lists->last, list);
+        settle();
+    }
+    /// The answer of the app.
+    void answerWith(double id, const QByteArrayList& paths, const QString& label = {}) const
+    {
+        const bool called = QMetaObject::invokeMethod(first, "setDragList", Q_ARG(double, id),
+                                                      Q_ARG(QVariantList, QVariantList(paths.begin(), paths.end())),
+                                                      Q_ARG(QString, label));
+        QVERIFY(called);
+        settle();
+    }
+    void refuseWith(double id, const QString& reason) const
+    {
+        const bool called =
+            QMetaObject::invokeMethod(first, "refuseDragList", Q_ARG(double, id), Q_ARG(QString, reason));
+        QVERIFY(called);
+        settle();
+    }
+    /// The drag is above the desktop, the app has its files, and the pointer has not moved since then.
+    void bring(const QByteArrayList& paths, const QString& label = {}, const QByteArray& end = "\r\n")
+    {
+        takeForeign();
+        QVERIFY(!moveTo(kHere));
+        QByteArrayList lines;
+        for (const QByteArray& path : paths) {
+            lines.append("file://" + path);
+        }
+        give(lines.join("\r\n") + end);
+        QCOMPARE(requests().size(), 1);
+        answerWith(requests().last(), paths, label);
+    }
+
     /// True when the desktop takes the drag here.
     bool moveTo(QPoint at, Qt::KeyboardModifiers modifiers = {})
     {
         if (!isInside) {
-            QDragEnterEvent enter(EventPoint(at), kActions, data.get(), Qt::LeftButton, modifiers);
+            QDragEnterEvent enter(EventPoint(at), allowed, data.get(), Qt::LeftButton, modifiers);
             QCoreApplication::sendEvent(window, &enter);
             isInside = true;
         }
-        QDragMoveEvent move(EventPoint(at), kActions, data.get(), Qt::LeftButton, modifiers);
+        QDragMoveEvent move(EventPoint(at), allowed, data.get(), Qt::LeftButton, modifiers);
         QCoreApplication::sendEvent(window, &move);
         settle();
         answer = move.isAccepted() ? move.dropAction() : Qt::IgnoreAction;
@@ -111,10 +173,11 @@ public:
 
     bool drop(QPoint at, Qt::KeyboardModifiers modifiers = {})
     {
-        QDropEvent event(at, kActions, data.get(), Qt::LeftButton, modifiers);
+        QDropEvent event(at, allowed, data.get(), Qt::LeftButton, modifiers);
         QCoreApplication::sendEvent(window, &event);
         isInside = false;
         settle();
+        answer = event.isAccepted() ? event.dropAction() : Qt::IgnoreAction;
         return event.isAccepted();
     }
 
@@ -163,8 +226,15 @@ public:
 
     static constexpr Qt::DropActions kActions = Qt::CopyAction | Qt::MoveAction;
 
+    /// A free place on the first monitor.
+    static constexpr QPoint kHere{300, 200};
+
     IconFilesModel& files;
     std::unique_ptr<QMimeData> data;
+    /// What the source allows.
+    Qt::DropActions allowed = kActions;
+    FakeLists* lists = nullptr;
+    FakeLists* secondLists = nullptr;
     bool isInside = false;
     Qt::DropAction answer = Qt::IgnoreAction;
 };
@@ -664,19 +734,444 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
-    // The desktop takes no files from another program, and says so with no text.
-    void aDragOfAnotherProgram()
+    // The desktop refuses until the app has read the list. The text comes with the next move, and the drop does it.
+    void filesFromAnotherProgram_data()
+    {
+        QTest::addColumn<QByteArrayList>("paths");
+        QTest::addColumn<int>("modifiers");
+        QTest::addColumn<int>("allowed");
+        QTest::addColumn<QByteArray>("end");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("isMove");
+        const QByteArrayList one{"/d/Notes.txt"};
+        const QByteArrayList three{"/d/a", "/d/b\xff", "/e/c"};
+        const int both = int(DragScene::kActions);
+        const int copy = int(Qt::CopyAction);
+        const int shift = int(Qt::ShiftModifier);
+        const int ctrl = int(Qt::ControlModifier);
+        const QByteArray end = "\r\n";
+        const auto row = [](const char* name, const QByteArrayList& paths, int modifiers, int allowed,
+                            const QByteArray& end, const char* text, bool isMove) {
+            QTest::newRow(name) << paths << modifiers << allowed << end << QString::fromUtf8(text) << isMove;
+        };
+        row("one", one, 0, both, end, "Copy Notes.txt to the desktop", false);
+        row("three", three, 0, both, end, "Copy 3 items to the desktop", false);
+        row("Shift with one", one, shift, both, end, "Move Notes.txt to the desktop", true);
+        row("Shift with three", three, shift, both, end, "Move 3 items to the desktop", true);
+        row("Ctrl", three, ctrl, both, end, "Copy 3 items to the desktop", false);
+        row("Ctrl and Shift", three, ctrl | shift, both, end, "Copy 3 items to the desktop", false);
+        row("no move is allowed", three, shift, copy, end, "Copy 3 items to the desktop", false);
+        // The list can be cut in the middle of a path.
+        row("no line end", three, 0, both, {}, "Copy 3 items to the desktop", false);
+        row("no line end with Shift", three, shift, both, {}, "Copy 3 items to the desktop", false);
+    }
+    void filesFromAnotherProgram()
+    {
+        QFETCH(const QByteArrayList, paths);
+        QFETCH(const int, modifiers);
+        QFETCH(const int, allowed);
+        QFETCH(const QByteArray, end);
+        QFETCH(const QString, text);
+        QFETCH(const bool, isMove);
+        const Qt::KeyboardModifiers keys = Qt::KeyboardModifiers::fromInt(modifiers);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.allowed = Qt::DropActions::fromInt(allowed);
+        scene.bring(paths, paths.size() == 1 ? u"Notes.txt"_s : QString(), end);
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.lastList().startsWith("file:///d/"));
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(scene.moveTo(QPoint(300, 200), keys));
+        QCOMPARE(scene.text(), text);
+        QCOMPARE(scene.framed(), QByteArrayList());
+        // A source can delete its files after another answer than "copy".
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QVERIFY(scene.drop({300, 200}, keys));
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QCOMPARE(scene.text(), QString());
+        const QVariantList asked = scene.drops().value(0).toList();
+        QCOMPARE(scene.drops().size(), 1);
+        QCOMPARE(asked.size(), 5);
+        QCOMPARE(asked.value(0).toString(), u"files"_s);
+        QCOMPARE(asked.value(1).toList(), asList(paths));
+        QCOMPARE(asked.value(2).toBool(), isMove);
+        QCOMPARE(qRound(asked.value(3).toDouble()), 2);
+        QCOMPARE(qRound(asked.value(4).toDouble()), 1);
+        QCOMPARE(scene.lists->reads, 1);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The keys change while the drag is there. Each new motion has a new text.
+    void theTextFollowsShift()
     {
         IconFilesModel files(sampleFiles());
         DragScene scene(files);
-        auto data = std::make_unique<QMimeData>();
-        data->setUrls({QUrl(u"file:///tmp/a"_s)});
-        data->setData(u"application/x-desktop-icons"_s, {});
-        scene.data = std::move(data);
-        QVERIFY(!scene.moveTo("Projects"));
+        scene.bring({"/d/a", "/d/b"});
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), u"Copy 2 items to the desktop"_s);
+        QVERIFY(scene.moveTo(DragScene::kHere, Qt::ShiftModifier));
+        QCOMPARE(scene.text(), u"Move 2 items to the desktop"_s);
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), u"Copy 2 items to the desktop"_s);
+        // Shift comes with the drop itself. The last text said "copy".
+        QVERIFY(scene.drop(DragScene::kHere, Qt::ShiftModifier));
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QCOMPARE(scene.drops().value(0).toList().value(2), QVariant(false));
+    }
+
+    // Refused from the first moment: no text, no frame, no work for the app, and the source hears no "move".
+    void whatIsRefusedFromOthers_data()
+    {
+        QTest::addColumn<QByteArray>("target");
+        QTest::addColumn<QString>("fault");
+        QTest::newRow("the trash") << "Trash"_ba << QString();
+        QTest::newRow("a folder") << "Projects"_ba << QString();
+        QTest::newRow("only a move") << QByteArray() << u"move only"_s;
+        QTest::newRow("no list yet") << QByteArray() << u"slow program"_s;
+        QTest::newRow("no answer yet") << QByteArray() << u"slow app"_s;
+        QTest::newRow("no reader") << QByteArray() << u"unsupported"_s;
+        QTest::newRow("a read that failed") << QByteArray() << u"failed read"_s;
+        QTest::newRow("a file on another computer") << QByteArray() << u"refused"_s;
+        QTest::newRow("a relative path") << QByteArray() << u"relative"_s;
+        QTest::newRow("an empty list") << QByteArray() << u"empty"_s;
+        QTest::newRow("one file with no name") << QByteArray() << u"no name"_s;
+    }
+    void whatIsRefusedFromOthers()
+    {
+        QFETCH(const QByteArray, target);
+        QFETCH(const QString, fault);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.takeForeign();
+        const DropLog log;
+        int lines = 0;
+        const auto expectLog = [&lines](const char* reason) {
+            ++lines;
+            QTest::ignoreMessage(
+                QtInfoMsg, qPrintable(u"The desktop refuses the files of another program: "_s + QLatin1String(reason)));
+        };
+        if (fault == u"unsupported"_s) {
+            scene.lists->refusal = u"A drag from another program cannot be read here."_s;
+            expectLog("A drag from another program cannot be read here.");
+        }
+        if (fault == u"move only"_s) {
+            scene.allowed = Qt::MoveAction;
+            expectLog("The other program does not allow a copy.");
+        }
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        if (fault == u"failed read"_s) {
+            expectLog("The system could not read the list.");
+            Q_EMIT scene.lists->finished(scene.lists->last, std::unexpected(u"The system could not read the list."_s));
+        } else if (fault != u"slow program"_s && fault != u"unsupported"_s && fault != u"move only"_s) {
+            scene.give("file://other/d/a\r\n");
+            const double id = scene.requests().value(0);
+            if (fault == u"refused"_s) {
+                expectLog("The list has a file that is not on this computer.");
+                scene.refuseWith(id, u"The list has a file that is not on this computer."_s);
+                // Too late: the first answer counts.
+                scene.answerWith(id, {"/d/a"}, u"a"_s);
+            } else if (fault == u"relative"_s || fault == u"empty"_s) {
+                expectLog("The app gave no list of absolute paths.");
+                scene.answerWith(id, fault == u"empty"_s ? QByteArrayList() : QByteArrayList{"/d/a", "b"});
+            } else if (fault == u"no name"_s) {
+                expectLog("The app gave no name for the only file.");
+                scene.answerWith(id, {"/d/a"});
+            } else if (fault != u"slow app"_s) {
+                scene.answerWith(id, {"/d/a"}, u"a"_s);
+            }
+        }
+        const QPoint at = target.isEmpty() ? DragScene::kHere : IconScene::centerOf(scene.icon(target));
+        for (const Qt::KeyboardModifiers keys : {Qt::KeyboardModifiers{}, Qt::KeyboardModifiers{Qt::ShiftModifier},
+                                                 Qt::KeyboardModifiers{Qt::ControlModifier}}) {
+            QVERIFY(!scene.moveTo(at, keys));
+            QCOMPARE(scene.text(), QString());
+            QCOMPARE(scene.framed(), QByteArrayList());
+        }
+        QVERIFY(!scene.drop(at, Qt::ShiftModifier));
+        QCOMPARE(scene.drops(), QVariantList());
+        // One read and one line in the log for one drag.
+        QCOMPARE(scene.lists->reads, fault == u"move only"_s ? 0 : 1);
+        QCOMPARE(log.count(), lines);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The pointer goes over the trash and back. An icon that takes nothing is as the free desktop.
+    void overTheIcons()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.places->setLocked(true);
+        scene.bring({"/d/a", "/d/b"});
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QVERIFY(!scene.moveTo("Trash"));
         QCOMPARE(scene.text(), QString());
+        QVERIFY(scene.moveTo("Notes.txt"));
+        QCOMPARE(scene.text(), u"Copy 2 items to the desktop"_s);
         QCOMPARE(scene.framed(), QByteArrayList());
-        scene.drop(IconScene::centerOf(scene.icon("Projects")));
+        QVERIFY(scene.moveTo("browser.desktop"));
+        QVERIFY(scene.drop(IconScene::centerOf(scene.icon("browser.desktop"))));
+        QCOMPARE(scene.drops().size(), 1);
+    }
+
+    // What the app or another program says too late, or for another drag.
+    void lateAnswers()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.takeForeign();
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        const quint64 firstRead = scene.lists->last;
+        scene.give("file:///d/a\r\n");
+        const double firstId = scene.requests().value(0);
+        scene.leave();
+        QCOMPARE(scene.lists->cancels, 1);
+        // The next drag has not given its list yet.
+        const std::unique_ptr<QMimeData> before = std::exchange(scene.data, std::make_unique<ForeignData>());
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        scene.answerWith(firstId, {"/d/a"}, u"a"_s);
+        Q_EMIT scene.lists->finished(firstRead, "file:///d/a\r\n"_ba);
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.requests().size(), 1);
+        scene.give("file:///d/b\r\n");
+        QCOMPARE(scene.requests().size(), 2);
+        QVERIFY(scene.requests().value(1) != firstId);
+        scene.answerWith(firstId, {"/d/a"}, u"a"_s);
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        scene.answerWith(scene.requests().value(1), {"/d/b"}, u"b"_s);
+        // Only one answer counts.
+        scene.answerWith(scene.requests().value(1), {"/d/c"}, u"c"_s);
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), u"Copy b to the desktop"_s);
+        QVERIFY(scene.drop(DragScene::kHere));
+        QCOMPARE(scene.drops().value(0).toList().value(1).toList(), asList({"/d/b"}));
+        // The answer after the drop.
+        scene.answerWith(scene.requests().value(1), {"/d/b"}, u"b"_s);
+        QCOMPARE(scene.drops().size(), 1);
+        QCOMPARE(scene.text(), QString());
+    }
+
+    // After a modal window, Qt can give the moves and the drop of a new drag without an enter.
+    void anotherDragWithNoEnter()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.bring({"/d/a"}, u"a"_s);
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        std::unique_ptr<QMimeData> old = std::exchange(scene.data, std::make_unique<ForeignData>());
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(!scene.drop(DragScene::kHere));
+        QCOMPARE(scene.drops(), QVariantList());
+
+        // The drop is the first event of the new drag.
+        scene.data = std::move(old);
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        scene.give("file:///d/a\r\n");
+        scene.answerWith(scene.requests().last(), {"/d/a"}, u"a"_s);
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        old = std::exchange(scene.data, std::make_unique<ForeignData>());
+        QVERIFY(!scene.drop(DragScene::kHere));
+        QCOMPARE(scene.drops(), QVariantList());
+
+        // First the icons of the desktop, and then files. The icons stay.
+        scene.take({"Notes.txt"});
+        const QPointF place = scene.cell("Notes.txt");
+        QVERIFY(scene.moveTo(QPoint(300, 300)));
+        old = std::exchange(scene.data, std::make_unique<ForeignData>());
+        QVERIFY(!scene.moveTo(QPoint(300, 300)));
+        QVERIFY(!scene.drop({300, 300}));
+        QCOMPARE(scene.cell("Notes.txt"), place);
+        QCOMPARE(scene.drops(), QVariantList());
+    }
+
+    // Qt would tell a source that allows only a move "move" for each answer.
+    void theSourceAllowsNoCopyAnyMore()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.bring({"/d/a"}, u"a"_s);
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere, Qt::ShiftModifier));
+        scene.allowed = Qt::MoveAction;
+        QVERIFY(!scene.drop(DragScene::kHere, Qt::ShiftModifier));
+        QCOMPARE(scene.drops(), QVariantList());
+    }
+
+    // The app takes no files, or the folder does not show: no read, also no log.
+    void nothingToRead_data()
+    {
+        QTest::addColumn<QByteArray>("property");
+        QTest::addColumn<QVariant>("value");
+        QTest::addColumn<QStringList>("formats");
+        const QStringList list{u"text/uri-list"_s};
+        QTest::newRow("no files for the app") << "acceptsFiles"_ba << QVariant(false) << list;
+        QTest::newRow("hidden icons") << "shown"_ba << QVariant(false) << list;
+        QTest::newRow("a text") << "shown"_ba << QVariant(true) << QStringList{u"text/plain"_s};
+    }
+    void nothingToRead()
+    {
+        QFETCH(const QByteArray, property);
+        QFETCH(const QVariant, value);
+        QFETCH(const QStringList, formats);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.object->setProperty(property.constData(), value);
+        IconScene::settle();
+        scene.takeForeign(std::make_unique<ForeignData>(formats));
+        const DropLog log;
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        QVERIFY(!scene.moveTo(DragScene::kHere + QPoint(5, 0)));
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(!scene.drop(DragScene::kHere));
+        QCOMPARE(scene.lists->reads, 0);
+        QCOMPARE(log.count(), 0);
+        QCOMPARE(scene.drops(), QVariantList());
+    }
+
+    // The desktop changes after its last yes. Nothing happens, and the source still gets its answer "copy": without one
+    // it can wait until the next drag.
+    void theAppChangesBeforeTheDrop()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.bring({"/d/a"}, u"a"_s);
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere, Qt::ShiftModifier));
+        scene.object->setProperty("acceptsFiles", false);
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(scene.drop(DragScene::kHere, Qt::ShiftModifier));
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QCOMPARE(scene.drops(), QVariantList());
+    }
+
+    // The app answers in the signal itself, with an array of JavaScript.
+    void theAnswerInTheSignal()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.object->setProperty("answerAtOnce", QStringList{u"/d/b\u00ff"_s});
+        scene.takeForeign();
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        scene.give("file:///d/b%FF\r\n");
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), u"Copy a to the desktop"_s);
+        QVERIFY(scene.drop(DragScene::kHere));
+        QCOMPARE(scene.drops().value(0).toList().value(1).toList(), asList({"/d/b\xff"}));
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    void theEndOfARead()
+    {
+        using PhosphorShellDesktop::dragListFrom;
+        using enum PhosphorWayland::DragOfferReader::End;
+        QCOMPARE(dragListFrom(Complete, "list").value_or(QByteArray()), "list"_ba);
+        QCOMPARE(dragListFrom(TooLarge, {}).error(), u"The list of the files is too large."_s);
+        QCOMPARE(dragListFrom(Failed, {}).error(), u"The system could not read the list."_s);
+        // The drag ended, so there is nothing to log.
+        QCOMPARE(dragListFrom(Canceled, {}).error(), QString());
+    }
+
+    // Qt gives a motion to the view as an enter when the pointer comes from another item of the window, and then it
+    // answers with an action of its own. That is "move" with Shift, and for a source that allows only a move.
+    void aMotionThatEntersTheView_data()
+    {
+        QTest::addColumn<int>("allowed");
+        QTest::addColumn<bool>("isTaken");
+        QTest::newRow("Shift") << int(DragScene::kActions) << true;
+        QTest::newRow("only a move") << int(Qt::MoveAction) << false;
+        QTest::newRow("no reader") << int(DragScene::kActions) << false;
+    }
+    void aMotionThatEntersTheView()
+    {
+        QFETCH(const int, allowed);
+        QFETCH(const bool, isTaken);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.object->setProperty("secondWidth", 500);
+        IconScene::settle();
+        scene.allowed = Qt::DropActions::fromInt(allowed);
+        scene.takeForeign();
+        QVERIFY(!scene.moveTo(DragScene::kHere, Qt::ShiftModifier));
+        if (QTest::currentDataTag() == "no reader"_ba) {
+            scene.secondLists->refusal = u"no reader"_s;
+        }
+        QCOMPARE(scene.moveTo(QPoint(800, 200), Qt::ShiftModifier), isTaken);
+        QCOMPARE(scene.answer, isTaken ? Qt::CopyAction : Qt::IgnoreAction);
+        QCOMPARE(scene.text(), QString());
+        // The source heard "copy", so it gets the same answer for the drop. Nothing happens.
+        QCOMPARE(scene.drop({800, 200}, Qt::ShiftModifier), isTaken);
+        QCOMPARE(scene.answer, isTaken ? Qt::CopyAction : Qt::IgnoreAction);
+        QCOMPARE(scene.drops(), QVariantList());
+    }
+
+    // The app takes the view out of the window when it gets the list. This ends the source in its own signal.
+    void theViewGoesWithTheList()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.takeForeign();
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        const QPointer<FakeLists> source = scene.lists;
+        auto* const area = scene.first->findChild<PhosphorShellDesktop::DesktopDropArea*>();
+        connect(area, &PhosphorShellDesktop::DesktopDropArea::dragListRead, area, [view = scene.first] {
+            view->setParentItem(nullptr);
+        });
+        Q_EMIT scene.lists->finished(scene.lists->last, "file:///d/a\r\n"_ba);
+        QVERIFY(!source);
+        QCOMPARE(scene.requests().size(), 1);
+        scene.answerWith(scene.requests().last(), {"/d/a"}, u"a"_s);
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.text(), QString());
+    }
+
+    // Each monitor reads for itself, and the text is only on the one with the pointer.
+    void filesOverTwoMonitors()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.object->setProperty("secondWidth", 500);
+        IconScene::settle();
+        scene.bring({"/d/a", "/d/b"});
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        // Both views are in one window here, so Qt gives the first motion as an enter.
+        scene.moveTo(QPoint(800, 200));
+        QCOMPARE(scene.answer, Qt::CopyAction);
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(!scene.moveTo(QPoint(800, 200)));
+        QCOMPARE(scene.text(), QString());
+        QCOMPARE(scene.secondLists->reads, 1);
+        Q_EMIT scene.secondLists->finished(scene.secondLists->last, "file:///d/a\r\n"_ba);
+        IconScene::settle();
+        QCOMPARE(scene.requests().size(), 2);
+        QVERIFY(scene.requests().value(0) != scene.requests().value(1));
+        QVERIFY(QMetaObject::invokeMethod(scene.second, "setDragList", Q_ARG(double, scene.requests().value(1)),
+                                          Q_ARG(QVariantList, QVariantList{"/d/a"_ba}), Q_ARG(QString, u"a"_s)));
+        QVERIFY(scene.moveTo(QPoint(800, 200)));
+        QCOMPARE(scene.text(), u"Copy a to the desktop"_s);
+        QVERIFY(scene.drop({800, 200}));
+        QCOMPARE(scene.drops().size(), 1);
+    }
+
+    // The offscreen platform has no reader. The real source then refuses each drag, and says why one time.
+    void theRealSourceWithNoReader()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.data = std::make_unique<ForeignData>();
+        const DropLog log;
+        QTest::ignoreMessage(QtInfoMsg,
+                             "The desktop refuses the files of another program: "
+                             "A drag from another program cannot be read here.");
+        QVERIFY(!scene.moveTo(DragScene::kHere));
+        QVERIFY(!scene.moveTo(DragScene::kHere + QPoint(5, 0)));
+        QCOMPARE(scene.text(), QString());
+        QVERIFY(!scene.drop(DragScene::kHere));
+        QCOMPARE(log.count(), 1);
         QCOMPARE(scene.drops(), QVariantList());
     }
 

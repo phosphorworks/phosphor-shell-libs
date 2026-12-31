@@ -4,7 +4,9 @@
 // The view and the places with the real folder model of phosphor-service-files,
 // as a shell connects them. Only this test links both libraries.
 
+#include "desktopdroparea.h"
 #include "dragwatch.h"
+#include "foreigndrag.h"
 #include "iconfiles.h"
 #include "iconscene.h"
 #include "testhome.h"
@@ -14,6 +16,8 @@
 #include <PhosphorShellDesktop/IconKind.h>
 
 #include <QBuffer>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
@@ -24,7 +28,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -864,6 +871,111 @@ private Q_SLOTS:
         QCOMPARE(namesIn(folder), QByteArrayList());
         QCOMPARE(namesIn(away).size(), 5);
         QCOMPARE(scene.warnings, QStringList());
+    }
+
+    /// Another program drops files with odd names. The source stays whole until the app starts the action, and only a
+    /// move removes it.
+    void filesOfAnotherProgram_data()
+    {
+        QTest::addColumn<bool>("isMove");
+        QTest::newRow("copy") << false;
+        QTest::newRow("move") << true;
+    }
+    void filesOfAnotherProgram()
+    {
+        QFETCH(const bool, isMove);
+        const DesktopHome home;
+        const QByteArray folder = QFile::encodeName(home.folder);
+        const QByteArray away = QFile::encodeName(home.path(u"HOME/away"_s));
+        const QByteArrayList odd{"b\xff.txt", "100% #1?;'.txt", "\xc3\xa4 \n b", "%41", "gnp\xe2\x80\xae.exe"};
+        const auto clean = qScopeGuard([&folder, &away] {
+            for (const QByteArray& place : {folder, away}) {
+                const QByteArray path = place + "/b\xff.txt";
+                ::unlink(path.constData());
+            }
+        });
+        QVERIFY(::mkdir(away.constData(), 0700) == 0);
+        QByteArrayList paths;
+        for (const QByteArray& name : odd) {
+            paths.append(away + '/' + name);
+            const int file = ::open(paths.last().constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+            QVERIFY(file >= 0);
+            const auto written = ::write(file, name.constData(), size_t(name.size()));
+            ::close(file);
+            QCOMPARE(written, name.size());
+        }
+        Files::DesktopFolderModel files;
+        Files::FileActions actions;
+        actions.setFolder(home.folder);
+        const IconScene scene(&files);
+        QSignalSpy finished(&actions, &Files::FileActions::finished);
+        QTRY_COMPARE(files.state(), Files::FolderState::Ready);
+        scene.object->setProperty("acceptsFiles", true);
+        auto source = std::make_unique<FakeLists>();
+        FakeLists* const lists = source.get();
+        scene.first->findChild<DesktopDropArea*>()->setListSource(std::move(source));
+
+        const ForeignData data;
+        const QPoint at(300, 200);
+        const Qt::KeyboardModifiers keys = isMove ? Qt::ShiftModifier : Qt::NoModifier;
+        const auto moveTo = [&] {
+            QDragMoveEvent move(EventPoint(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
+            QCoreApplication::sendEvent(scene.window, &move);
+            IconScene::settle();
+            return move.isAccepted();
+        };
+        QDragEnterEvent enter(EventPoint(at), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
+        QCoreApplication::sendEvent(scene.window, &enter);
+        QVERIFY(!moveTo());
+        Q_EMIT lists->finished(lists->last, Files::writeClipboardFiles({paths, false}).value(u"text/uri-list"_s));
+        const auto got = Files::readClipboardFiles({{u"text/uri-list"_s, scene.value(u"lists[0][1]"_s).toByteArray()}});
+        QVERIFY(got);
+        QCOMPARE(got->paths, paths);
+        QVERIFY(QMetaObject::invokeMethod(
+            scene.first, "setDragList", Q_ARG(double, scene.value(u"lists[0][0]"_s).toDouble()),
+            Q_ARG(QVariantList, QVariantList(got->paths.begin(), got->paths.end())), Q_ARG(QString, QString())));
+        QVERIFY(moveTo());
+        QDropEvent drop(at, Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, keys);
+        QCoreApplication::sendEvent(scene.window, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(drop.dropAction(), Qt::CopyAction);
+
+        // The view only asks.
+        QCOMPARE(namesIn(away), sorted(odd));
+        QCOMPARE(namesIn(folder), QByteArrayList());
+        const QVariantList asked = scene.value(u"drops[0]"_s).toList();
+        QCOMPARE(asked.value(2).toBool(), isMove);
+        QByteArrayList dropped;
+        const QVariantList all = asked.value(1).toList();
+        for (const QVariant& path : all) {
+            dropped.append(path.toByteArray());
+        }
+        QCOMPARE(dropped, paths);
+        scene.places->expect(odd.first(), u"DP-1"_s, asked.value(3).toDouble(), asked.value(4).toDouble());
+        isMove ? actions.moveHere(dropped) : actions.copyHere(dropped);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished[0][0].value<Files::FileActionResult>().error, Files::FileActionError::NoError);
+        QCOMPARE(namesIn(folder), sorted(odd));
+        QCOMPARE(namesIn(away), isMove ? QByteArrayList() : sorted(odd));
+        for (const QByteArray& name : odd) {
+            const QByteArray path = folder + '/' + name;
+            std::ifstream file(path.constData(), std::ios::binary);
+            const std::string content{std::istreambuf_iterator<char>(file), {}};
+            QCOMPARE(QByteArray::fromStdString(content), name);
+        }
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), odd.size());
+        QCOMPARE(scene.icon(odd.first())->property("column").toInt(), 2);
+        QCOMPARE(scene.icon(odd.first())->property("row").toInt(), 1);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    /// One entry on another computer refuses the whole list.
+    void aListWithAFileElsewhere()
+    {
+        const auto got = Files::readClipboardFiles(
+            {{u"text/uri-list"_s, "file:///d/a\r\nfile://example.org/d/b\r\nfile:///d/c\r\n"_ba}});
+        QVERIFY(!got);
+        QCOMPARE(got.error(), Files::FilePasteError::NotLocal);
     }
 
     void aFolderThatGoesTakesTheIcons()

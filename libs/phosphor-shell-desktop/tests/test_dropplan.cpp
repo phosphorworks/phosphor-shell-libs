@@ -96,6 +96,32 @@ private Q_SLOTS:
         QTEST(plan(target, facts, Qt::ControlModifier | Qt::ShiftModifier), "ctrl");
     }
 
+    // Files from another program: each state, against the rules as text.
+    void filesFromAnotherProgram()
+    {
+        for (const DropTarget target : {DropTarget::Desktop, DropTarget::Folder, DropTarget::Trash}) {
+            for (int facts = 0; facts < 16; ++facts) {
+                for (const Qt::KeyboardModifiers keys :
+                     {Qt::KeyboardModifiers{}, Qt::KeyboardModifiers{Qt::ShiftModifier},
+                      Qt::KeyboardModifiers{Qt::ControlModifier}, Qt::ControlModifier | Qt::ShiftModifier}) {
+                    const FileDragState state{.target = target,
+                                              .acceptsFiles = (facts & 1) != 0,
+                                              .allowsCopy = (facts & 2) != 0,
+                                              .allowsMove = (facts & 4) != 0,
+                                              .hasLineEnd = (facts & 8) != 0,
+                                              .modifiers = keys};
+                    const DropAction::Action action = planFileDrop(state);
+                    const bool isTaken = target == DropTarget::Desktop && state.acceptsFiles && state.allowsCopy;
+                    const bool isMove = keys == Qt::ShiftModifier && state.allowsMove && state.hasLineEnd;
+                    QCOMPARE(action,
+                             !isTaken     ? DropAction::Refuse
+                                 : isMove ? DropAction::MoveToDesktop
+                                          : DropAction::CopyToDesktop);
+                }
+            }
+        }
+    }
+
     // What must hold for each state, so that a new rule cannot lose a file.
     void theSafeRules()
     {
@@ -107,6 +133,7 @@ private Q_SLOTS:
                     const DropAction::Action action = plan(target, facts, keys);
                     const bool moves = action == DropAction::MoveToFolder || action == DropAction::MoveToTrash
                         || action == DropAction::RemoveLinks;
+                    QVERIFY(action != DropAction::MoveToDesktop);
                     const bool copies = action == DropAction::CopyToFolder || action == DropAction::CopyToDesktop;
                     QVERIFY(!moves || !(keys & Qt::ControlModifier));
                     QVERIFY(!(moves || copies) || (facts & (TrashInside | NoFiles)) == 0);
