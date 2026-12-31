@@ -210,6 +210,10 @@ target_compile_definitions(test_phosphorservicefiles_fileopener
 add_dependencies(test_phosphorservicefiles_fileopener phosphordesktoplaunch_launchedapp)
 _phosphorservicefiles_test(test_phosphorservicefiles_busapp test_busapp.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_busapp PRIVATE Qt6::DBus)
+_phosphorservicefiles_test(test_phosphorservicefiles_fileshare test_fileshare.cpp fakeportal.h filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_fileshare PRIVATE Qt6::DBus)
+# The machine has no dbus-run-session.
+set_tests_properties(test_phosphorservicefiles_fileshare PROPERTIES SKIP_RETURN_CODE 77)
 # The rules of mimeapps.list and the save of this file.
 _phosphorservicefiles_test(test_phosphorservicefiles_mimeapps
     test_mimeapps.cpp renamecalls.cpp filetestguard.cpp

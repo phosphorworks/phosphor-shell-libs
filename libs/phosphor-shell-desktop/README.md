@@ -74,6 +74,7 @@ DesktopIcons {
     onPasteRequested: root.paste()
     acceptsFiles: true
     fileListOf: names => root.fileListOf(names)
+    fileShare: root.fileShare
     sameDiskFolders: root.sameDiskFolders
     onDragListRead: (id, list) => root.readDragList(view, id, list)
     onFilesDropped: (paths, isMove, column, row) => root.takeFiles(paths, isMove, column, row)
@@ -172,6 +173,24 @@ The model of the files has these roles for the view:
   `writeClipboardFiles()` makes such a list with correct escapes, also for a name that is not UTF-8. Without the
   function, or with an empty list, other programs take nothing. They also take nothing when the trash or the link of an
   app is in the drag, because these have no copy.
+- **A program in a sandbox** cannot open the files of the list, because they are outside of its sandbox. With
+  `fileShare`, the drag also has the format `application/vnd.portal.files`. Browsers and programs built on them read it.
+  GTK and Qt programs gain nothing: GTK takes the list when a drag has both, and Qt does not read this format. A browser
+  gives its content, a key, to the desktop portal, and can read the files then. `fileShare` is a `FileShare` of
+  phosphor-service-files with the same folder, or an object with its `prepare()`, `share()`, `waitForKey()`, `end()` and
+  `keyReady()`. The view does each call itself, by the names of the methods. So another object must be a C++ one with
+  the same types. With an object that has no such `prepare()`, the drag has no key, and a warning is in the log. The
+  list stays the first of the two formats, so other programs get the same files as before.
+- **The key is for the whole drag, or there is none.** All icons must be regular files that the user can read, and 200
+  at most. A folder, a link, an app link, a location or the trash in the drag means no key for all of them. The same is
+  true for a name that is not UTF-8, and for a file that changed to another one. The other program then has the list
+  only, as it does without a portal. The drag can still offer the format, with an empty content. The user sees no
+  message.
+- **The files go to the portal when the pointer leaves the windows of this program.** A drag that stays on the desktop
+  normally gives it nothing. The limits below tell the exceptions. The key is there when the portal has all files. Many
+  programs ask at the moment when the drag enters their window, which is a little before that. The interface then waits
+  for the key, one time for each drag and for 20 ms at most. When this is too short, the drag gives no key any more, and
+  the other program has the list only.
 - **The other program decides** if it copies or moves the files, and does this itself. The desktop deletes no file after
   a drag, whatever the other program answers. An icon goes when its file goes. Beside the pointer, only the stack shows
   there, and no text.
@@ -208,9 +227,20 @@ The model of the files has these roles for the view:
   - `DragOfferReader` does not work there.
 - **Limits of a drag:** it needs a mouse or a touchpad, and not a finger or a pen. While the text says "Move" for files
   of another program, the pointer can show the sign of a copy. The other program draws its own picture, and a wide one
-  covers a part of the text. A program in a sandbox can get the names of files that it cannot open, because the drag has
-  no format of the desktop portal. The list has the names from the start of the drag, so a file that gets a new name
-  during the drag is missing for the other program.
+  covers a part of the text. The list has the names from the start of the drag. So a file that gets a new name during
+  the drag is missing for the other program.
+- **Limits of the format for browsers:**
+  - A program in a sandbox gets the names in the list also when it cannot open the files.
+  - A program can ask for the key while the drag only crosses its window. It can then read the files until the user
+    logs out, with no drop.
+  - The desktop portal remembers the path and not the file. So a program with the key gets another file when that one
+    took the path before the first use of the key. After that, such a program can still read each file that gets the
+    path, until the user logs out.
+  - The key ends when the other program reports the end of the drag. A program that gives the key to the portal only
+    after that gets no files. The key also ends when the user presses Escape or clicks this program before the report.
+  - On the way to another window of this program, such as another monitor, the files can go to the portal a moment too
+    early. This can also happen when the user cancels the drag above this program. No other program gets the key then.
+  - Under heavy load, a drop on a browser can be lost, and nobody knows if this format makes that worse.
 - **A rename** starts with F2, `startRename()` or `renameSelected()`. The app gets `renameRequested()`, renames the
   file, and calls `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. When
   the source has the role `fileId`, `places.rename()` needs the id of the file too. With the text of an error, the field

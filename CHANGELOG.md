@@ -135,6 +135,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   allows it with `acceptsFiles`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: The user can drag the desktop icons to other programs, which copy or move the files. The app
   gives the list of the files with `fileListOf`. (phosphorworks/workspace#287)
+- phosphor-service-files, phosphor-shell-desktop: browsers in a sandbox, and programs built on them, can read the files
+  of a drag from the desktop, up to 200 regular files. GTK and Qt programs in a sandbox still get only the paths.
+  `FileShare` gives them to the desktop portal when the pointer leaves the windows of the shell, and `DesktopIcons`
+  takes it as `fileShare`. A program that used the drag keeps the right to read these paths until the user logs out.
+  (phosphorworks/workspace#287)
 - phosphor-shell-desktop: The user can drag files from other programs onto the free desktop or onto a folder icon, which
   copies them, or moves them with Shift. The app reads the list after `dragListRead()`, answers with `setDragList()` or
   `refuseDragList()`, and does the work after `filesDropped()` or `filesDroppedInto()`. (phosphorworks/workspace#287)

@@ -3,17 +3,26 @@
 
 #include "icondrag.h"
 
+#include "dragshare.h"
 #include "shownicons.h"
 
 #include <QDrag>
 #include <QGuiApplication>
+#include <QLatin1StringView>
 #include <QPixmap>
+#include <QPointer>
 #include <QScreen>
 
 #include <algorithm>
 #include <utility>
 
 namespace PhosphorShellDesktop {
+
+namespace {
+
+constexpr QLatin1StringView kPortalFormat("application/vnd.portal.files");
+
+} // namespace
 
 IconDragData::IconDragData(std::vector<DraggedIcon> icons, int grabbed, const QByteArray& fileList)
     : m_icons(std::move(icons))
@@ -36,9 +45,10 @@ int IconDragData::grabbed() const
     return m_grabbed;
 }
 
-bool IconDragData::hasFormat(const QString& format) const
+void IconDragData::offerKey(std::function<QByteArray()> question)
 {
-    return format != QLatin1String("text/uri-list") && QMimeData::hasFormat(format);
+    m_question = std::move(question);
+    setData(kPortalFormat, {});
 }
 
 QVariant IconDragData::retrieveData(const QString& format, QMetaType type) const
@@ -46,11 +56,16 @@ QVariant IconDragData::retrieveData(const QString& format, QMetaType type) const
     if (format == QLatin1String("application/vnd.portal.filetransfer")) {
         return QByteArrayLiteral("none");
     }
-    return QMimeData::retrieveData(format, type);
+    return format == kPortalFormat && m_question ? m_question() : QMimeData::retrieveData(format, type);
+}
+
+bool IconDragData::hasFormat(const QString& format) const
+{
+    return format != QLatin1String("text/uri-list") && QMimeData::hasFormat(format);
 }
 
 void IconDrag::start(const QVariantList& names, const QStringList& fileIds, const QByteArray& fileList, int grabbed,
-                     const QImage& picture, QSizeF size)
+                     const QImage& picture, QSizeF size, QObject* fileShare)
 {
     if (names.isEmpty() || names.size() != fileIds.size() || grabbed < 0 || grabbed >= names.size()) {
         return;
@@ -69,18 +84,22 @@ void IconDrag::start(const QVariantList& names, const QStringList& fileIds, cons
 
     // exec() runs an event loop, in which the view can go away with its monitor. So no code of the view is on the
     // stack then, and the application owns the drag.
-    const auto run = [icons = std::move(icons), fileList, grabbed, pixmap] {
+    const auto run = [icons = std::move(icons), fileList, grabbed, pixmap, fileShare = QPointer(fileShare)] {
         static bool s_runs = false;
         if (s_runs || !QGuiApplication::mouseButtons().testFlag(Qt::LeftButton)) {
             return;
         }
         s_runs = true;
         auto* const drag = new QDrag(qGuiApp);
-        drag->setMimeData(new IconDragData(icons, grabbed, fileList));
+        auto* const data = new IconDragData(icons, grabbed, fileList);
+        drag->setMimeData(data);
         drag->setPixmap(pixmap);
         drag->setHotSpot({});
         // The views do what the drop needs. Another program does its copy or move itself, so its answer deletes no
         // file.
+        // exec() returns when the other program has told that it is done with the drop. Qt also returns before that,
+        // when the user presses Escape or releases a button above this program.
+        const DragShare share(fileShare, drag, data);
         drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
         s_runs = false;
     };

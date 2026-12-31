@@ -48,6 +48,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
 | `ClipboardFiles`, `readClipboardFiles()`, `writeClipboardFiles()` | The files on a clipboard, and their formats. |
+| `FileShare` | Lets browsers in a sandbox, and programs built on them, read the files of a drag. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
 | `NodeId` | Which file a row shows: device, inode and time of birth. `toText()` gives the text of the role `fileId`, and `nodeIdFromText()` reads it. |
@@ -829,6 +830,54 @@ These limits stay:
 - A history of the clipboard can give an old cut of another program again. It has a new `number`, so its paste moves the
   files that are at the paths then.
 
+## Files for browsers in a sandbox
+
+A program in a sandbox cannot open a path that it gets from a drag. Browsers and programs built on them can ask for the
+files in another way. GTK and Qt programs gain nothing from it: GTK takes the list of the paths when a drag has both,
+and Qt does not read this format. `FileShare` gives the files of one drag to the interface
+`org.freedesktop.portal.FileTransfer` of the desktop portal. The portal gives a key for them, and a program that has the
+key can read the files. The key is the content of the format `application/vnd.portal.files`:
+
+```qml
+FileShare {
+    id: share
+    folder: files.folder
+    onKeyReady: (id, key) => root.setKeyOfDrag(id, key)
+}
+// At the start of the drag. 0 means that these files cannot be shared.
+// const id = share.prepare(fileNames, fileIds)
+// When the pointer leaves the windows of this program: share.share(id)
+// When a program asks for the key before keyReady(): share.waitForKey(id, 20)
+// At each end of the drag: share.end(id)
+```
+
+`DesktopIcons` of phosphor-shell-desktop does these calls itself, when it has this object as `fileShare`.
+
+- **All files or none.** Each entry must be a regular file with its `fileId` and a name in UTF-8, and `kMaxSharedFiles`
+  (200) is the most. There is no key at all for a folder, a link or a `.desktop` file. The same is true for a file that
+  the user cannot read, or that another file has replaced.
+- **Only a read.** The portal gives no right to write. It gets open files and not paths, so it looks at the files of
+  the check and at no others. What it keeps are the paths: see the limits.
+- **Nothing goes out before `share()`.** `prepare()` opens the files and asks for an empty transfer. So the key needs
+  only one more answer of the portal for each message of files, and `keyReady()` comes when the portal has all files.
+- **The files go in messages of 16,** one after the other, because a message bus can allow no more for one message.
+- **`end()` stops the transfer,** also when the portal answers only after it. Nobody can use the key after that.
+- **Without a portal, there is no key.** `failed()` comes for a portal that is not there, that has no such interface,
+  or that does not answer in 2 s. The app needs no message for the user.
+- **One call can wait.** `waitForKey(id, limitMs)` is for a program that asks before `keyReady()`. It waits until the
+  portal has all files or the share has failed. The thread of the caller makes no call to the portal, and it runs no
+  event loop. When the time is over, it gives an empty key, and the drag gets no key any more. It returns at once before
+  `share()` and after a failure.
+
+These limits stay:
+
+- `end()` does not take the access away. A program that used the key can read the files until the user logs out.
+- The portal remembers the path and not the file. So a program with the key gets another file when that one took the
+  path before the first use of the key. After that, such a program can still read each file that gets the path, until
+  the user logs out.
+- The key is not bound to the target of the drag. Each program on the message bus of the user that gets the key can use
+  it.
+
 ## Trash
 
 The trash follows the trash specification 1.0 of freedesktop.org, so other programs show the same entries.
@@ -1185,11 +1234,11 @@ These cases stay open:
 
 - **One thread for each copy, for each move and for each undo of them.** So a question or a slow disk stops only its own
   action. The thread does not wait at a question. It goes back to its event loop, and the answer starts it again.
-- **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks` and `FileOpener` have a
-  thread of their own. The thread does each call into the folder, so a slow disk does not stop the interface. The
-  destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.
-  `std::exit()` ends the work of all threads, and waits 500 ms for all of them together. A thread whose owner still
-  lives sleeps then until the program has ended, because the owner can be in a call into it.
+- **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks`, `FileOpener` and
+  `FileShare` have a thread of their own. The thread does each call into the folder, so a slow disk does not stop the
+  interface. The destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its
+  call returns. `std::exit()` ends the work of all threads, and waits 500 ms for all of them together. A thread whose
+  owner still lives sleeps then until the program has ended, because the owner can be in a call into it.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
 - **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder and the store of the approvals.

@@ -61,6 +61,7 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileEntry.h
     include/PhosphorServiceFiles/FileName.h
     include/PhosphorServiceFiles/FileOpener.h
+    include/PhosphorServiceFiles/FileShare.h
     include/PhosphorServiceFiles/FileTransfer.h
     include/PhosphorServiceFiles/NodeId.h
     include/PhosphorServiceFiles/TrashState.h
@@ -119,6 +120,9 @@ set(phosphorservicefiles_SRCS
     src/fileopener.cpp
     src/fileopenworker.cpp
     src/fileopenworker.h
+    src/fileshare.cpp
+    src/fileshareworker.cpp
+    src/fileshareworker.h
     src/filetype.cpp
     src/filetype.h
     src/folderplace.cpp
@@ -131,6 +135,7 @@ set(phosphorservicefiles_SRCS
     src/hiddenentry.h
     src/hidings.cpp
     src/hidings.h
+    src/keygate.h
     src/knownids.cpp
     src/knownids.h
     src/launchplan.cpp

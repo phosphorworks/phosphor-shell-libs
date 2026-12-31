@@ -9,6 +9,7 @@
 #include "filetestguard.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
+#include <PhosphorServiceFiles/FileShare.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -22,8 +23,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 using namespace PhosphorServiceFiles;
@@ -82,6 +86,69 @@ int runChild(const QByteArray& mode, int argc, char** argv)
     actions.makeFolder(QStringLiteral("late"));
     actions.undo();
     if (!started.tryAcquire(1, kTimeoutMs)) {
+        return 3;
+    }
+    exitNow();
+}
+
+/// Exit codes of the child of a drag.
+constexpr int kOpenedTooLate = 4;
+constexpr int kCalledTooLate = 5;
+
+/// The program ends while a drag opens its files. No later file is opened, and nobody calls the bus.
+int runDragChild(const QByteArray& mode, int argc, char** argv)
+{
+    const rlimit noCore{0, 0};
+    ::setrlimit(RLIMIT_CORE, &noCore);
+    const FileTestGuard guard;
+    guard.checkEnvironment();
+    const QByteArray folder = QFile::encodeName(guard.desktop());
+    const QByteArrayList names = mode == "drag" ? QByteArrayList{"one", "two"} : QByteArrayList{"one"};
+    for (const QByteArray& name : names) {
+        const QString path = QFile::decodeName(folder + '/' + name);
+        guard.check(path);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write("text") != 4) {
+            return 2;
+        }
+    }
+    // A bus that only takes the connection. The address of the guard is in its own folder.
+    const QByteArray socketPath = qgetenv("DBUS_SESSION_BUS_ADDRESS").sliced(qstrlen("unix:path="));
+    guard.check(QFile::decodeName(socketPath));
+    static int s_bus = -1;
+    s_bus = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    if (socketPath.size() >= qsizetype(sizeof address.sun_path)) {
+        std::fprintf(stderr, "The path of the temporary folder is too long for a socket\n");
+        return 2;
+    }
+    std::memcpy(address.sun_path, socketPath.constData(), std::size_t(socketPath.size()));
+    if (::bind(s_bus, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0 || ::listen(s_bus, 1) != 0) {
+        return 2;
+    }
+    // Before the first thread, so it runs after the handler of the library.
+    std::atexit([] {
+        if (::accept(s_bus, nullptr, nullptr) >= 0) {
+            std::_Exit(kCalledTooLate);
+        }
+    });
+
+    QCoreApplication app(argc, argv);
+    static QSemaphore started;
+    FileCalls::setHook([](const FileCalls::Call& call) {
+        if (call.function == "openat" && call.from == "one") {
+            started.release();
+            FileCalls::waitUntilMainWaits(s_isEnding);
+        } else if (call.function == "openat" && call.from == "two") {
+            std::_Exit(kOpenedTooLate);
+        }
+        return 0;
+    });
+    // It lives during the exit, so nothing ends the drag.
+    FileShare share;
+    share.setFolder(guard.desktop());
+    if (share.prepare(names, FileCalls::idsIn(folder, names)) == 0 || !started.tryAcquire(1, kTimeoutMs)) {
         return 3;
     }
     exitNow();
@@ -209,11 +276,36 @@ private Q_SLOTS:
         QVERIFY(s_guard->contains(folder));
         QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), count);
     }
+
+    void exitEndsTheDrag_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("one more file to open") << QStringLiteral("drag");
+        QTest::newRow("the bus is next") << QStringLiteral("drag, last file");
+    }
+
+    void exitEndsTheDrag()
+    {
+        QFETCH(QString, mode);
+        QProcess child;
+        child.setProcessChannelMode(QProcess::ForwardedChannels);
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("EXIT_MODE"), mode);
+        environment.insert(QStringLiteral("TMPDIR"), s_guard->root());
+        child.setProcessEnvironment(environment);
+        child.start(QCoreApplication::applicationFilePath(), QStringList());
+        QVERIFY2(child.waitForFinished(kTimeoutMs), "the exit does not end");
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(child.exitCode(), 0);
+    }
 };
 
 int main(int argc, char** argv)
 {
     if (const QByteArray mode = qgetenv("EXIT_MODE"); !mode.isEmpty()) {
+        if (mode.startsWith("drag")) {
+            return runDragChild(mode, argc, argv);
+        }
         const bool isCopy = mode == "copy" || mode == "question";
         return isCopy ? runCopyChild(mode, argc, argv) : runChild(mode, argc, argv);
     }
