@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+// Before the headers of Qt: a header of GIO has a member `signals`, which is a
+// keyword of Qt.
+#include <polkit/polkit.h>
+
 #include "listenerworker_p.h"
 
 #include <polkitqt1-agent-listener.h>
@@ -11,6 +15,7 @@
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QSemaphore>
+#include <QSet>
 #include <QThread>
 
 #include <chrono>
@@ -37,6 +42,34 @@ struct SharedThread
     bool ending = false;
 };
 SharedThread s_shared;
+
+struct Unref
+{
+    void operator()(gpointer object) const
+    {
+        g_object_unref(object);
+    }
+};
+
+/// Takes back a registration that polkitd can still accept after its call timed out. It would be an agent without a
+/// listener, and polkitd refuses each later one. polkitd reads the calls of a connection in order, and it refuses this
+/// one for an agent of a different connection. The call does not wait, because polkitd can still hang.
+void withdrawLateRegistration(GDBusConnection* bus, const PolkitQt1::Subject& subject, const QString& objectPath)
+{
+    if (!bus || !subject.isValid())
+        return;
+    GVariantBuilder details;
+    g_variant_builder_init(&details, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(
+        &details, "{sv}", "session-id",
+        g_variant_new_string(polkit_unix_session_get_session_id(POLKIT_UNIX_SESSION(subject.subject()))));
+    g_dbus_connection_call(bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+                           "org.freedesktop.PolicyKit1.Authority", "UnregisterAuthenticationAgent",
+                           g_variant_new("((sa{sv})s)", "unix-session", &details, objectPath.toUtf8().constData()),
+                           nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, nullptr, nullptr, nullptr);
+    // The connection can close now, and it drops what it did not write. This waits for the bus and not for polkitd.
+    g_dbus_connection_flush_sync(bus, nullptr, nullptr);
+}
 
 } // namespace
 
@@ -87,6 +120,8 @@ public:
     /// The workers to stop when the event loop ends. The thread of the
     /// application changes the list, and never after quit().
     std::vector<std::unique_ptr<ListenerWorker>> workers;
+    /// The object paths of the registered listeners. Only this thread uses it.
+    QSet<QString> registeredPaths;
 
 protected:
     void run() override
@@ -164,14 +199,30 @@ void ListenerWorker::registerAgent(const QString& sessionId, const QString& obje
     QMetaObject::invokeMethod(
         this,
         [this, sessionId, objectPath] {
-            if (!m_listener)
-                m_listener = std::make_unique<PolkitListener>(*this);
-            const PolkitQt1::UnixSessionSubject subject = sessionId.isEmpty()
-                ? PolkitQt1::UnixSessionSubject(static_cast<qint64>(QCoreApplication::applicationPid()))
-                : PolkitQt1::UnixSessionSubject(sessionId);
-            Q_EMIT registrationFinished(m_listener->registerListener(subject, objectPath));
+            Q_EMIT registrationFinished(tryRegistration(sessionId, objectPath));
         },
         Qt::QueuedConnection);
+}
+
+bool ListenerWorker::tryRegistration(const QString& sessionId, const QString& objectPath)
+{
+    if (!m_listener)
+        m_listener = std::make_unique<PolkitListener>(*this);
+    const PolkitQt1::UnixSessionSubject subject = sessionId.isEmpty()
+        ? PolkitQt1::UnixSessionSubject(static_cast<qint64>(QCoreApplication::applicationPid()))
+        : PolkitQt1::UnixSessionSubject(sessionId);
+    // libpolkit closes the connection of the program after a failure when nothing else uses it.
+    const std::unique_ptr<GDBusConnection, Unref> bus(g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, nullptr));
+    auto& registeredPaths = static_cast<AgentThread*>(thread())->registeredPaths;
+    if (m_listener->registerListener(subject, objectPath)) {
+        m_objectPath = objectPath;
+        registeredPaths.insert(objectPath);
+        return true;
+    }
+    // A different agent of this program can have the path.
+    if (!registeredPaths.contains(objectPath))
+        withdrawLateRegistration(bus.get(), subject, objectPath);
+    return false;
 }
 
 void ListenerWorker::finish(uint64_t id)
@@ -205,6 +256,8 @@ void ListenerWorker::stop()
 {
     finishAll();
     m_listener.reset();
+    if (!m_objectPath.isEmpty())
+        static_cast<AgentThread*>(thread())->registeredPaths.remove(std::exchange(m_objectPath, {}));
 }
 
 } // namespace PhosphorServicePolkit::detail

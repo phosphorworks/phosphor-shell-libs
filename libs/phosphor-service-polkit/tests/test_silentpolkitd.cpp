@@ -67,7 +67,9 @@ public:
         Refuse,
         Silent,
         /// Answers all but the registrations.
-        SilentRegistration
+        SilentRegistration,
+        /// The registration works, but its caller gets an error, as after a timeout.
+        LateRegistration
     };
 
     QString introspect(const QString&) const override
@@ -85,6 +87,8 @@ public:
             m_agentService = message.service();
         } else if (member == QLatin1String("UnregisterAuthenticationAgent")) {
             ++m_unregistrations;
+            if (m_owner == message.service())
+                m_owner.clear();
         }
         if (m_mode == Mode::Silent || (m_mode == Mode::SilentRegistration && registers)) {
             message.setDelayedReply(true);
@@ -101,6 +105,7 @@ public:
         m_mode = mode;
         m_registrations = 0;
         m_unregistrations = 0;
+        m_owner.clear();
         m_agentService.clear();
     }
     void setMode(Mode mode)
@@ -141,12 +146,15 @@ public:
 private:
     void answer(const QDBusMessage& message, const QDBusConnection& connection)
     {
+        const bool registers = message.member().startsWith(QLatin1String("RegisterAuthenticationAgent"));
         if (message.member() == QLatin1String("GetAll")) {
             connection.send(message.createReply(QVariantMap{}));
-        } else if (m_mode == Mode::Refuse
-                   && message.member().startsWith(QLatin1String("RegisterAuthenticationAgent"))) {
+        } else if (registers && (m_mode == Mode::Refuse || !m_owner.isEmpty())) {
             connection.send(message.createErrorReply(QStringLiteral("org.freedesktop.PolicyKit1.Error.Failed"),
                                                      QStringLiteral("An authentication agent already exists")));
+        } else if (registers && m_mode == Mode::LateRegistration) {
+            m_owner = message.service();
+            connection.send(message.createErrorReply(QDBusError::NoReply, QStringLiteral("Timeout was reached")));
         } else {
             connection.send(message.createReply());
         }
@@ -156,6 +164,8 @@ private:
     Mode m_mode = Mode::Answer;
     int m_registrations = 0;
     int m_unregistrations = 0;
+    /// The connection of a late registration, which has the session.
+    QString m_owner;
     QString m_agentService;
     QList<QDBusMessage> m_held;
 };
@@ -226,6 +236,8 @@ private Q_SLOTS:
     void lateAnswerRegisters();
     void secondRegistrationWaitsWithTheFirst();
     void refusalIsReportedAndCanBeRepeated();
+    void lateRegistrationDoesNotBlockTheNextOne();
+    void failureKeepsTheAgentWithTheSamePath();
     void endWhileRegistrationWaits();
     void endWhileTheDaemonIsSilent();
     void restartedDaemonDoesNotStopTheEventLoop();
@@ -375,6 +387,33 @@ void SilentPolkitdTest::refusalIsReportedAndCanBeRepeated()
     agent.registerAgent();
     QTRY_VERIFY(agent.registered());
     QCOMPARE(failed.count(), 1);
+}
+
+// The call timed out here, and polkitd accepted it after that.
+void SilentPolkitdTest::lateRegistrationDoesNotBlockTheNextOne()
+{
+    m_polkitd.setMode(FakePolkitd::Mode::LateRegistration);
+    PolkitAgent agent(QStringLiteral("test-session"), agentPath());
+    QSignalSpy failed(&agent, &PolkitAgent::registrationFailed);
+    agent.registerAgent();
+    QTRY_COMPARE(failed.count(), 1);
+    m_polkitd.setMode(FakePolkitd::Mode::Answer);
+    agent.registerAgent();
+    QTRY_VERIFY(agent.registered());
+    QCOMPARE(failed.count(), 1);
+}
+
+void SilentPolkitdTest::failureKeepsTheAgentWithTheSamePath()
+{
+    PolkitAgent first(QStringLiteral("test-session"), agentPath());
+    first.registerAgent();
+    QTRY_VERIFY(first.registered());
+    PolkitAgent second(QStringLiteral("test-session"), agentPath());
+    QSignalSpy failed(&second, &PolkitAgent::registrationFailed);
+    second.registerAgent();
+    QTRY_COMPARE(failed.count(), 1);
+    QTest::qWait(100);
+    QCOMPARE(m_polkitd.unregistrations(), 0);
 }
 
 void SilentPolkitdTest::endWhileRegistrationWaits()

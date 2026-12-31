@@ -172,7 +172,7 @@ void PolkitAgent::onRegistrationFinished(bool registered)
 {
     d->registering = false;
     if (!registered) {
-        qCInfo(lcPolkitAgent) << "could not register as the authentication agent for the session; staying inert";
+        qCDebug(lcPolkitAgent) << "could not register as the authentication agent for the session; staying inert";
         Q_EMIT registrationFailed();
         return;
     }
