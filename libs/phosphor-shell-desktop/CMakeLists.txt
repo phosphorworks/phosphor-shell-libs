@@ -35,7 +35,9 @@ if(NOT PROJECT_VERSION)
     set(CMAKE_AUTOMOC ON)
 endif()
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick)
+# The QML here does not import QuickShapes. Phosphor.Widgets links it, and the dependency walk of the static plugin warns
+# at configure time when this directory has not found it.
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
