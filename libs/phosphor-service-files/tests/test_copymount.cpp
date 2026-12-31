@@ -12,6 +12,8 @@
 #include <QFile>
 #include <QTest>
 
+#include <functional>
+
 #include <sys/mount.h>
 #include <unistd.h>
 
@@ -42,13 +44,16 @@ bool bindAt(const QByteArray& from, const QByteArray& to)
 }
 
 /// Answers the next question with "Replace", and gives the result.
-FileActionResult replaceWith(Actions& actions, const QByteArray& path, const QByteArray& later = {})
+FileActionResult replaceWith(Actions& actions, const QByteArray& path, const QByteArrayList& later = {},
+                             const std::function<void()>& before = {})
 {
     const auto answer = QObject::connect(&*actions, &FileActions::conflict, &*actions, [&](const FileConflict& asked) {
+        if (before) {
+            before();
+        }
         actions->answer(asked.question, FileConflictAnswer::Replace);
     });
-    FileActionResult result =
-        actions.wait(actions->moveHere(later.isEmpty() ? QByteArrayList{path} : QByteArrayList{path, later}));
+    FileActionResult result = actions.wait(actions->moveHere(QByteArrayList{path} + later));
     QObject::disconnect(answer);
     return result;
 }
@@ -104,9 +109,60 @@ int moveBetweenDisks()
     CHECK(names(disk + "/dir") == (QByteArrayList{"in", "l"}) && content(disk + "/dir/in/x") == "text");
     // A later entry of the same call needs the old folder.
     CHECK(putFolder(root() + "/new/dir") && put(root() + "/new/dir/n", "n"));
-    CHECK(replaceWith(actions, root() + "/new/dir", inner + "/x").error == FileActionError::NeedsReplaced);
+    CHECK(replaceWith(actions, root() + "/new/dir", {inner + "/x"}).error == FileActionError::NeedsReplaced);
     CHECK(content(disk + "/x") == "text" && exists(disk + "/dir/in/dir/y") && !exists(disk + "/dir/n"));
     CHECK(::rename(QByteArray(disk + "/x").constData(), QByteArray(disk + "/dir/in/x").constData()) == 0);
+    // The later entry is the old folder itself, through the bind mount.
+    CHECK(replaceWith(actions, root() + "/new/dir", {itself}).error == FileActionError::NeedsReplaced);
+    CHECK(content(disk + "/dir/in/x") == "text" && !exists(disk + "/dir/n") && exists(root() + "/new/dir/n"));
+    // The same, after an entry of the same folder with nothing mounted at it.
+    CHECK(put(root() + "/itself/plain", "plain"));
+    CHECK(replaceWith(actions, root() + "/new/dir", {root() + "/itself/plain", itself}).error
+          == FileActionError::NeedsReplaced);
+    CHECK(content(disk + "/plain") == "plain" && !exists(disk + "/dir/n") && exists(root() + "/new/dir/n"));
+    // It is mounted there only while the question waits.
+    const QByteArray late = root() + "/late/dir";
+    CHECK(putFolder(late));
+    bool isMounted = false;
+    const FileActionResult asked = replaceWith(actions, root() + "/new/dir", {late}, [&] {
+        isMounted = ::mount(QByteArray(disk + "/dir").constData(), late.constData(), nullptr, MS_BIND, nullptr) == 0;
+    });
+    CHECK(isMounted && asked.error == FileActionError::NeedsReplaced);
+    CHECK(content(late + "/in/x") == "text" && !exists(disk + "/dir/n") && exists(root() + "/new/dir/n"));
+    // Or the folder of the later entry is another one then, and it was mounted there before.
+    const QByteArray way = root() + "/way";
+    CHECK(putFolder(way + "/dir"));
+    CHECK(replaceWith(actions, root() + "/new/dir", {way + "/dir"},
+                      [&] {
+                          ::rename(way.constData(), QByteArray(way + "-old").constData());
+                          putLink(way, root() + "/itself");
+                      })
+              .error
+          == FileActionError::NeedsReplaced);
+    CHECK(content(disk + "/dir/in/x") == "text" && !exists(disk + "/dir/n") && exists(root() + "/new/dir/n"));
+
+    // Or that folder is the same one, but through another mount, in which the old folder shows.
+    const QByteArray twice = root() + "/twice";
+    const QByteArray shown = root() + "/first/dir";
+    CHECK(putFolder(shown) && bindAt(root() + "/first", root() + "/other-way"));
+    CHECK(::mount(QByteArray(disk + "/dir").constData(), shown.constData(), nullptr, MS_BIND, nullptr) == 0);
+    CHECK(exists(shown + "/in/x") && exists(root() + "/other-way/dir") && !exists(root() + "/other-way/dir/in"));
+    CHECK(putLink(twice, root() + "/other-way"));
+    CHECK(replaceWith(actions, root() + "/new/dir", {twice + "/dir"},
+                      [&] {
+                          ::unlink(twice.constData());
+                          putLink(twice, root() + "/first");
+                      })
+              .error
+          == FileActionError::NeedsReplaced);
+    CHECK(content(disk + "/dir/in/x") == "text" && !exists(disk + "/dir/n") && exists(root() + "/new/dir/n"));
+    // The old folder is the mounted place, and the later entry is the folder behind it.
+    const QByteArray behind = root() + "/behind/shown";
+    CHECK(putFolder(behind) && put(behind + "/b", "b") && bindAt(behind, disk + "/shown"));
+    CHECK(putFolder(root() + "/new/shown") && put(root() + "/new/shown/n", "n"));
+    CHECK(replaceWith(actions, root() + "/new/shown", {behind}).error == FileActionError::NeedsReplaced);
+    // The later entry gets a number, as each entry that is already there.
+    CHECK(content(disk + "/shown 2/b") == "b" && !exists(disk + "/shown/n") && exists(root() + "/new/shown/n"));
 
     // The top of a disk is no entry that can go, and neither is a folder with a
     // disk in it.

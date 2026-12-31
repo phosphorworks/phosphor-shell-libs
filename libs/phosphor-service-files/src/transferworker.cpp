@@ -13,8 +13,11 @@
 #include "trashgate.h"
 
 #include <QFile>
+#include <QHash>
 
+#include <algorithm>
 #include <cerrno>
+#include <ranges>
 #include <utility>
 
 #include <fcntl.h>
@@ -110,6 +113,7 @@ CopyTarget TransferWorker::place() const
 void TransferWorker::addEntries()
 {
     const QByteArray own = withoutSlashes(QFile::encodeName(m_request.folder));
+    QHash<QByteArray, std::size_t> folders;
     for (const QByteArray& given : m_request.entries) {
         Entry entry{given, own, given};
         if (m_request.arePaths) {
@@ -124,12 +128,23 @@ void TransferWorker::addEntries()
         } else if (auto valid = checkEntryName(entry.name); !valid) {
             entry.problem = std::move(valid.error());
         }
+        // The same folder can come again after another one.
+        const auto known = folders.constFind(entry.folder);
+        const std::size_t source = known != folders.cend() ? *known : m_sources.size();
+        if (known == folders.cend()) {
+            folders.insert(entry.folder, source);
+            m_sources.push_back({entry.folder, {}});
+        }
+        m_sources[source].entries.push_back(m_entries.size());
         m_entries.push_back(std::move(entry));
     }
 }
 
 void TransferWorker::countAll()
 {
+    if (m_entries.size() > 1) {
+        m_mounts.emplace(); // before the first look
+    }
     bool isKnown = true;
     for (Entry& entry : m_entries) {
         if (shouldStop()) {
@@ -139,6 +154,13 @@ void TransferWorker::countAll()
             countEntry(entry);
             isKnown = isKnown && entry.load.isKnown;
         }
+    }
+    for (SourceFolder& source : m_sources) {
+        const std::optional<SeenFolder> plainIn = m_entries[source.entries.front()].plainIn;
+        const bool isSame = std::ranges::all_of(source.entries, [&](std::size_t i) {
+            return m_entries[i].plainIn == plainIn;
+        });
+        source.plainIn = isSame ? plainIn : std::nullopt;
     }
     m_progress.isTotalKnown = isKnown;
     tellProgress();
@@ -155,6 +177,9 @@ void TransferWorker::countEntry(Entry& entry)
         return;
     }
     if (const auto node = nodeAt(folder->get(), entry.name)) {
+        if (node->mount != 0 && node->mount == holder->mount) {
+            entry.plainIn = SeenFolder{holder->id, holder->mount};
+        }
         entry.problem = idProblem(entry, *node);
         if (entry.problem) {
             return;
@@ -304,7 +329,7 @@ TransferWorker::Outcome TransferWorker::replace(Entry& entry, const Found& found
     return transfer(entry, found, 1, &old);
 }
 
-std::optional<CopyFault> TransferWorker::findNeed(const Entry& entry, const Found& found) const
+std::optional<CopyFault> TransferWorker::findNeed(const Entry& entry, const Found& found)
 {
     const Node& old = *found.existing;
     const auto isIn = [&](const Descriptor& folder, const Node& node) {
@@ -317,31 +342,57 @@ std::optional<CopyFault> TransferWorker::findNeed(const Entry& entry, const Foun
     if (!isInside || *isInside) {
         return isInside ? CopyFault{CopyFault::Kind::InsideReplaced, 0, entry.name} : isInside.error();
     }
-    QByteArray checked;
-    for (std::size_t i = m_next + 1; i < m_entries.size(); ++i) {
-        const Entry& later = m_entries[i];
-        const std::expected<Descriptor, int> folder =
-            later.problem ? std::unexpected(ENOENT) : openHolder(later.folder);
-        const auto holder = folder ? nodeOf(folder->get()) : std::unexpected(folder.error());
-        const auto node = holder ? nodeAt(folder->get(), later.name) : std::unexpected(holder.error());
-        if (!node) {
-            continue; // it fails, or it has failed
-        }
-        // Another hard link of an old file is an entry of its own.
-        const bool isOld = node->id == old.id && (S_ISDIR(old.mode) || holder->id == m_targetNode.id);
-        if (!isOld && later.folder == checked) {
+    // When the old entry is a mounted folder, a later entry with nothing mounted at it can be the same folder.
+    const bool canBeAnywhere = old.mount != m_targetNode.mount || (m_mounts && m_mounts->haveChanged());
+    // The first later entry that needs the old one, or the first one that nobody can tell about.
+    std::size_t first = m_entries.size();
+    std::optional<CopyFault> need;
+    for (const SourceFolder& source : m_sources) {
+        const auto begin = std::ranges::upper_bound(source.entries, m_next);
+        const auto rest = std::ranges::subrange(begin, source.entries.end());
+        const auto next = std::ranges::find_if(rest, [this](std::size_t i) {
+            return !m_entries[i].problem;
+        });
+        if (next == rest.end() || *next > first) {
             continue;
         }
-        const std::expected<bool, CopyFault> holds = isOld ? true : isIn(*folder, *holder);
-        if (!holds) {
-            return holds.error();
+        const auto folder = openHolder(source.folder);
+        const auto holder = folder ? nodeOf(folder->get()) : std::unexpected(folder.error());
+        if (!holder) {
+            continue; // its entries fail
         }
-        if (*holds) {
-            return CopyFault{CopyFault::Kind::NeedsReplaced, 0, later.name};
+        const bool isTarget = holder->id == m_targetNode.id;
+        const SeenFolder seen{holder->id, holder->mount};
+        // Else a folder has a second place only when it is mounted there.
+        const bool canHoldMounts = S_ISDIR(old.mode) && (canBeAnywhere || source.plainIn != seen);
+        std::optional<std::expected<bool, CopyFault>> holds;
+        for (const std::size_t i : std::ranges::subrange(next, rest.end())) {
+            const bool isOutside = holds && *holds && !**holds;
+            if (i > first || (isOutside && !isTarget && !canHoldMounts)) {
+                break;
+            }
+            const Entry& later = m_entries[i];
+            // Another hard link of an old file is an entry of its own.
+            const bool canBeOld = isTarget || (canHoldMounts && (canBeAnywhere || later.plainIn != seen));
+            if (later.problem || (isOutside && !canBeOld)) {
+                continue;
+            }
+            const auto node = nodeAt(folder->get(), later.name);
+            if (!node) {
+                continue; // it fails
+            }
+            const bool isOld = canBeOld && node->id == old.id;
+            if (!isOld && !holds) {
+                holds = isIn(*folder, *holder);
+            }
+            if (isOld || !*holds || **holds) {
+                first = i;
+                need = isOld || *holds ? CopyFault{CopyFault::Kind::NeedsReplaced, 0, later.name} : holds->error();
+                break;
+            }
         }
-        checked = later.folder;
     }
-    return std::nullopt;
+    return need;
 }
 
 TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& found, int firstNumber, const OldEntry* old)
