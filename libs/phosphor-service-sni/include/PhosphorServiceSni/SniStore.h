@@ -293,6 +293,8 @@ public:
     [[nodiscard]] const DBusMenuRowHot* hotAt(std::size_t denseIdx) const noexcept;
     [[nodiscard]] const DBusMenuRowCold* coldAt(std::size_t denseIdx) const noexcept;
     void setIconCacheAt(std::size_t denseIdx, const QImage& image, const QString& dataUrl, bool isMask = false) const;
+    /// Each row resolves its icon again at its next read.
+    void invalidateIconCaches() noexcept;
 
 private:
     struct Slot

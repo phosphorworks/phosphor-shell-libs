@@ -774,6 +774,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-sni: a tray app that does not answer no longer stops the shell. `StatusNotifierItem` read about 18
+  properties one after the other, and waited up to 2 seconds for each. `DBusMenuModel` waited up to 25 seconds for the
+  icon folders of a menu. Both now read without a wait. An item shows when its app gives the first answer, with all of
+  its values, and `isValid` is false until then. An app that answers late gets its item late, at the place of its
+  registration, and a late answer of an item that went away does nothing. A read that gets no answer comes again.
 - phosphor-shell-bar, phosphor-shell-launcher, phosphor-shell-notifications: a new title, count or state in a list no
   longer takes the keyboard focus from its row. This applies to the status icons and their settings, the sound outputs
   and power profiles, the tray, the windows and actions of an app, the hidden apps, the layouts of the window map, the

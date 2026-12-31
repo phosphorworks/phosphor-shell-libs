@@ -34,27 +34,15 @@ public:
     bool handleMessage(const QDBusMessage& message, const QDBusConnection& bus) override
     {
         if (message.interface() == QLatin1String("org.freedesktop.DBus.Properties")
-            && message.member() == QLatin1String("Get")) {
-            const QString prop = message.arguments().value(1).toString();
-            QVariant value;
-            if (prop == QLatin1String("Id") || prop == QLatin1String("Title")) {
-                value = message.path();
-            } else if (prop == QLatin1String("Category")) {
-                value = QStringLiteral("ApplicationStatus");
-            } else if (prop == QLatin1String("Status")) {
-                value = QStringLiteral("Active");
-            } else if (prop == QLatin1String("ItemIsMenu")) {
-                value = false;
-            } else if (prop == QLatin1String("Menu")) {
-                value = QVariant::fromValue(QDBusObjectPath(QStringLiteral("/Menu")));
-            } else if (prop.endsWith(QLatin1String("Name")) || prop == QLatin1String("IconThemePath")) {
-                value = QString();
-            } else {
-                bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.UnknownProperty"),
-                                                  QStringLiteral("none")));
-                return true;
-            }
-            bus.send(message.createReply({QVariant::fromValue(QDBusVariant(value))}));
+            && message.member() == QLatin1String("GetAll")) {
+            bus.send(message.createReply({QVariant(QVariantMap{
+                {QStringLiteral("Id"), message.path()},
+                {QStringLiteral("Title"), message.path()},
+                {QStringLiteral("Category"), QStringLiteral("ApplicationStatus")},
+                {QStringLiteral("Status"), QStringLiteral("Active")},
+                {QStringLiteral("ItemIsMenu"), false},
+                {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath(QStringLiteral("/Menu")))},
+            })}));
             return true;
         }
         bus.send(message.createReply());

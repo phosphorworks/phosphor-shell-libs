@@ -79,6 +79,8 @@ public:
     std::vector<SniItemHandle> unregisteringHandles;
 
     QHash<QString, quint64> pendingItems;
+    /// The items of `pendingItems` that wait for the first answer of their app.
+    QHash<QString, QPointer<StatusNotifierItem>> loadingItems;
     QHash<QString, quint64> itemGenerations;
     QHash<QString, QSet<QString>> itemsByService;
     quint64 nextRegistration = 0;
@@ -150,6 +152,7 @@ public:
     void registerHost();
     void seedExistingItems(bool skipZombieReap);
     void onItemRegistered(const QString& canonical);
+    void onItemLoaded(const QString& canonical, quint64 generation);
     void onItemUnregistered(const QString& canonical);
 };
 
@@ -351,52 +354,64 @@ void StatusNotifierHost::Private::onItemRegistered(const QString& canonical)
             onItemUnregistered(canonical);
             return;
         }
-        const QPointer<StatusNotifierHost> hostGuard(q);
+        // The item shows only when its app has answered, so no view gets an item without a name and an icon.
         auto* item = new StatusNotifierItem(service, path, q);
-        if (!hostGuard) {
-            return;
-        }
-        const QPointer<StatusNotifierItem> itemGuard(item);
-        if (pendingItems.value(canonical) != generation) {
-            if (itemGuard) {
-                itemGuard->deleteLater();
-            }
-            return;
-        }
-        pendingItems.remove(canonical);
-
-        bool created = false;
-        const SniItemHandle handle = store.insertItem(canonical, service, path, generation, &created);
-        if (!created || !handle.isValid()) {
-            if (itemGuard) {
-                itemGuard->deleteLater();
-            }
-            return;
-        }
-
-        setItemObject(handle, item);
-        Detail::ItemAccess::bindHost(item, q, handle);
-
-        qCInfo(lcSniHost) << "item registered:" << canonical << "→ service" << service << "path" << path
-                          << "(total items now:" << store.count() << ")";
-
-        dispatchItemModels([this, handle](StatusNotifierItemModel* model) {
-            Detail::ItemModelObserverAccess::onItemAdded(model, q, handle);
-        });
-        if (!hostGuard || !store.isValid(handle)) {
-            return;
-        }
-        Q_EMIT q->itemAdded(item);
-        if (!hostGuard) {
-            return;
-        }
-        Q_EMIT q->itemCountChanged();
+        loadingItems.insert(canonical, item);
+        QObject::connect(
+            item, &StatusNotifierItem::validChanged, q,
+            [this, canonical, generation] {
+                onItemLoaded(canonical, generation);
+            },
+            Qt::SingleShotConnection);
     });
+}
+
+void StatusNotifierHost::Private::onItemLoaded(const QString& canonical, quint64 generation)
+{
+    if (pendingItems.value(canonical) != generation) {
+        return;
+    }
+    pendingItems.remove(canonical);
+    StatusNotifierItem* const item = loadingItems.take(canonical);
+    if (!item) {
+        return;
+    }
+
+    bool created = false;
+    const SniItemHandle handle =
+        store.insertItem(canonical, item->dbusService(), item->dbusPath(), generation, &created);
+    if (!created || !handle.isValid()) {
+        item->deleteLater();
+        return;
+    }
+
+    setItemObject(handle, item);
+    Detail::ItemAccess::bindHost(item, q, handle);
+
+    qCInfo(lcSniHost) << "item registered:" << canonical << "→ service" << item->dbusService() << "path"
+                      << item->dbusPath() << "(total items now:" << store.count() << ")";
+
+    const QPointer<StatusNotifierHost> hostGuard(q);
+    dispatchItemModels([this, handle](StatusNotifierItemModel* model) {
+        Detail::ItemModelObserverAccess::onItemAdded(model, q, handle);
+    });
+    if (!hostGuard || !store.isValid(handle)) {
+        return;
+    }
+    Q_EMIT q->itemAdded(item);
+    if (!hostGuard) {
+        return;
+    }
+    Q_EMIT q->itemCountChanged();
 }
 
 void StatusNotifierHost::Private::onItemUnregistered(const QString& canonical)
 {
     pendingItems.remove(canonical);
+    if (StatusNotifierItem* const loading = loadingItems.take(canonical)) {
+        Detail::ItemAccess::unbindHost(loading);
+        loading->deleteLater();
+    }
     itemGenerations.remove(canonical);
     const QString service = canonical.section(QLatin1Char('/'), 0, 0);
     auto owner = itemsByService.find(service);
@@ -621,39 +636,6 @@ void HostAccess::syncItemMetadata(StatusNotifierHost* host, SniItemHandle handle
         mask.bits |= SniItemChangeMask::Icon;
     }
     host->d->notifyModelsItemChanged(handle, mask);
-}
-
-void HostAccess::syncItemTitle(StatusNotifierHost* host, SniItemHandle handle, const QString& title)
-{
-    if (!host) {
-        return;
-    }
-    host->d->notifyModelsItemChanged(handle, host->d->store.setTitle(handle, title));
-}
-
-void HostAccess::syncItemStatus(StatusNotifierHost* host, SniItemHandle handle, StatusNotifierItem::Status status)
-{
-    if (!host) {
-        return;
-    }
-    host->d->notifyModelsItemChanged(handle, host->d->store.setStatus(handle, status));
-}
-
-void HostAccess::syncItemToolTip(StatusNotifierHost* host, SniItemHandle handle, const QString& title,
-                                 const QString& body)
-{
-    if (!host) {
-        return;
-    }
-    host->d->notifyModelsItemChanged(handle, host->d->store.setToolTip(handle, title, body));
-}
-
-void HostAccess::syncItemMenu(StatusNotifierHost* host, SniItemHandle handle, const QString& menuPath, bool itemIsMenu)
-{
-    if (!host) {
-        return;
-    }
-    host->d->notifyModelsItemChanged(handle, host->d->store.setMenu(handle, menuPath, itemIsMenu));
 }
 
 void HostAccess::syncItemIcon(StatusNotifierHost* host, SniItemHandle handle, int32_t preferredIconSize)

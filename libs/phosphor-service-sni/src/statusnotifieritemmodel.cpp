@@ -18,7 +18,9 @@
 #include <QUrl>
 #include <QVariant>
 
+#include <algorithm>
 #include <array>
+#include <iterator>
 #include <vector>
 
 Q_LOGGING_CATEGORY(lcSniModel, "phosphor.service.sni.model")
@@ -527,15 +529,25 @@ void ItemModelObserverAccess::onItemAdded(StatusNotifierItemModel* model, Status
         return;
     }
     const QPointer<StatusNotifierItemModel> selfGuard(model);
-    const int row = static_cast<int>(model->d->handles.size());
+    // The rows have the order of the registrations, also when an app answers late.
+    const SniItemStore& store = HostAccess::store(expectedHost);
+    const SniItemHot* const added = store.hot(handle);
+    if (!added) {
+        return;
+    }
+    const auto next = std::ranges::find_if(model->d->handles, [&store, added](SniItemHandle other) {
+        const SniItemHot* const hot = store.hot(other);
+        return hot && hot->registrationSeq > added->registrationSeq;
+    });
+    const auto row = std::distance(model->d->handles.begin(), next);
     model->d->inTransaction = true;
-    model->beginInsertRows({}, row, row);
+    model->beginInsertRows({}, static_cast<int>(row), static_cast<int>(row));
     if (!selfGuard) {
         return;
     }
-    model->d->handles.push_back(handle);
-    model->d->iconUrls.emplace_back();
-    model->d->publishRow(model->d->handles.size() - 1);
+    model->d->handles.insert(model->d->handles.begin() + row, handle);
+    model->d->iconUrls.emplace(model->d->iconUrls.begin() + row);
+    model->d->publishRow(static_cast<std::size_t>(row));
     model->endInsertRows();
     if (!selfGuard) {
         return;

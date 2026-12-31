@@ -12,17 +12,19 @@
 #include "sniinternal_p.h"
 #include "statusnotifieritem_interface.h"
 
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
-#include <QDBusReply>
 #include <QDBusVariant>
 #include <QGuiApplication>
 #include <QHash>
 #include <QImage>
+#include <QLoggingCategory>
 #include <QMetaObject>
 #include <QPointer>
 #include <QTimer>
@@ -31,13 +33,56 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <utility>
+
+namespace {
+Q_LOGGING_CATEGORY(lcSniItem, "phosphor.service.sni.item")
+} // namespace
 
 namespace PhosphorServiceSni {
 
 namespace {
 
-constexpr int kPropertyTimeoutMs = 2000;
+constexpr int kActionTimeoutMs = 2000;
+/// An app that starts slowly or hangs answers late, or loses the read. So a read that gets no answer in this time comes
+/// again, and each next one waits twice as long, up to the limit.
+constexpr int kReadTimeoutMs = 10000;
+constexpr int kLongestReadTimeoutMs = 320000;
+/// An app can register before its object is there. Its first read then fails, and comes again a few times.
+constexpr int kFirstRetryMs = 250;
+constexpr int kMostRetries = 5;
 constexpr qsizetype kMaxPendingActivations = 8;
+
+/// A value with another type than the interface says counts as empty.
+QString stringProperty(const QVariantMap& properties, const QString& name)
+{
+    const QVariant value = properties.value(name);
+    return value.typeId() == QMetaType::QString ? value.toString() : QString();
+}
+
+template<typename T>
+T structuredProperty(const QVariantMap& properties, const QString& name)
+{
+    const QVariant value = properties.value(name);
+    if (value.metaType() != QMetaType::fromType<QDBusArgument>()) {
+        return {};
+    }
+    const auto argument = value.value<QDBusArgument>();
+    const char* const signature = QDBusMetaType::typeToSignature(QMetaType::fromType<T>());
+    if (argument.currentSignature() != QLatin1String(signature)) {
+        return {};
+    }
+    return qdbus_cast<T>(argument);
+}
+
+QString menuProperty(const QVariantMap& properties)
+{
+    const QVariant value = properties.value(QStringLiteral("Menu"));
+    if (value.metaType() == QMetaType::fromType<QDBusObjectPath>()) {
+        return value.value<QDBusObjectPath>().path();
+    }
+    return value.typeId() == QMetaType::QString ? value.toString() : QString();
+}
 
 QImage argbBytesToImage(int width, int height, const QByteArray& bytes)
 {
@@ -136,7 +181,15 @@ public:
     std::unique_ptr<PhosphorWayland::XdgActivation> standaloneActivation;
     std::chrono::milliseconds activationTimeout = kActivationTimeout;
     quint64 nextActivationGeneration = 0;
-    quint64 menuRefreshGeneration = 0;
+    /// The read of the properties that is on its way, or null.
+    QPointer<QDBusPendingCallWatcher> pendingRead;
+    /// The app reported a change after the call of `pendingRead`.
+    bool readAgain = false;
+    int readTimeout = kReadTimeoutMs;
+    /// The reads that failed before the first answer.
+    int failedReads = 0;
+    /// The host has removed the item. Only its deletion is left.
+    bool gone = false;
     QHash<quint64, QFuture<QString>> pendingActivations;
 
     struct IconCache
@@ -174,35 +227,16 @@ public:
         return cache;
     }
 
-    [[nodiscard]] qint32 readWindowId() const;
     [[nodiscard]] std::optional<QFuture<QString>> requestActivationToken(QWindow* window);
     void cancelPendingActivations();
     void dispatchAction(const Action& action, const QString& token);
     void invokeAction(const Action& action, QWindow* window);
     void finishActivation(quint64 generation, const Action& action, const QString& token);
 
-    void refreshAll();
-    void refreshIcons();
-    void refreshToolTip();
-    void refreshStatus();
-    void refreshTitle();
-    void refreshMenu();
+    void refresh();
+    void applyProperties(const QVariantMap& properties);
+    void cancelRead();
 };
-
-qint32 StatusNotifierItem::Private::readWindowId() const
-{
-    if (!proxy) {
-        return 0;
-    }
-    QDBusMessage msg = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                      QStringLiteral("Get"));
-    msg << QStringLiteral("org.kde.StatusNotifierItem") << QStringLiteral("WindowId");
-    const QDBusReply<QDBusVariant> reply = proxy->connection().call(msg, QDBus::Block, kPropertyTimeoutMs);
-    if (!reply.isValid()) {
-        return 0;
-    }
-    return SniItemStore::windowIdFromVariant(reply.value().variant());
-}
 
 std::optional<QFuture<QString>> StatusNotifierItem::Private::requestActivationToken(QWindow* window)
 {
@@ -351,333 +385,182 @@ void StatusNotifierItem::Private::finishActivation(quint64 generation, const Act
     dispatchAction(action, token);
 }
 
-void StatusNotifierItem::Private::refreshAll()
+void StatusNotifierItem::Private::cancelRead()
 {
-    if (!proxy) {
+    readAgain = false;
+    if (pendingRead) {
+        pendingRead->disconnect(q);
+        pendingRead->deleteLater();
+        pendingRead.clear();
+    }
+}
+
+void StatusNotifierItem::Private::refresh()
+{
+    if (!proxy || gone) {
         return;
     }
+    // One read at a time keeps the values in the order in which the app changed them. A flood of signals, such as
+    // from an animated icon, makes one more read and not a queue of them.
+    if (pendingRead) {
+        readAgain = true;
+        return;
+    }
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                       QStringLiteral("GetAll"));
+    call << QStringLiteral("org.kde.StatusNotifierItem");
+    // A read must not start an app that has ended.
+    call.setAutoStartService(false);
+    auto* const read = new QDBusPendingCallWatcher(proxy->connection().asyncCall(call, readTimeout), q);
+    pendingRead = read;
+    QObject::connect(read, &QDBusPendingCallWatcher::finished, q, [this, read] {
+        read->deleteLater();
+        pendingRead.clear();
+        if (std::exchange(readAgain, false)) {
+            refresh();
+        }
+        const QDBusPendingReply<QVariantMap> reply(*read);
+        if (reply.isError()) {
+            // The last good values stay.
+            qCDebug(lcSniItem) << "no properties from" << service << path << ":" << reply.error().message();
+            const auto type = reply.error().type();
+            if (type == QDBusError::NoReply || type == QDBusError::Timeout || type == QDBusError::TimedOut) {
+                readTimeout = std::min(readTimeout * 2, kLongestReadTimeoutMs);
+                if (!pendingRead) {
+                    // An app can also send this error itself, at once.
+                    QTimer::singleShot(kFirstRetryMs, q, [this] {
+                        refresh();
+                    });
+                }
+            } else if (!valid && failedReads < kMostRetries) {
+                QTimer::singleShot(kFirstRetryMs << failedReads++, q, [this] {
+                    refresh();
+                });
+            }
+            return;
+        }
+        readTimeout = kReadTimeoutMs;
+        applyProperties(reply.value());
+    });
+}
+
+void StatusNotifierItem::Private::applyProperties(const QVariantMap& properties)
+{
     const QPointer<StatusNotifierItem> guard(q);
-    bool changedTitle = false;
-    bool changedStatus = false;
-    bool changedIcon = false;
-    bool changedToolTip = false;
-    bool changedMenu = false;
-    bool changedCategory = false;
-    bool changedId = false;
-    bool changedWindowId = false;
 
-    const auto newId = proxy->id();
-    if (newId != id) {
-        id = newId;
-        changedId = true;
-    }
+    const QString newId = stringProperty(properties, QStringLiteral("Id"));
+    const bool changedId = std::exchange(id, newId) != newId;
 
-    const auto newTitle = proxy->title();
-    if (newTitle != title) {
-        title = newTitle;
-        changedTitle = true;
-    }
+    const QString newTitle = stringProperty(properties, QStringLiteral("Title"));
+    const bool changedTitle = std::exchange(title, newTitle) != newTitle;
 
-    const auto newCategory = proxy->category();
-    if (newCategory != category) {
-        category = newCategory;
-        changedCategory = true;
-    }
+    const QString newCategory = stringProperty(properties, QStringLiteral("Category"));
+    const bool changedCategory = std::exchange(category, newCategory) != newCategory;
 
-    const auto newStatus = SniItemStore::statusFromString(proxy->status());
-    if (newStatus != status) {
-        status = newStatus;
-        changedStatus = true;
-    }
+    const Status newStatus = SniItemStore::statusFromString(stringProperty(properties, QStringLiteral("Status")));
+    const bool changedStatus = std::exchange(status, newStatus) != newStatus;
 
-    const auto newThemePath = proxy->iconThemePath();
-    const auto newIconName = proxy->iconName();
-    const auto newOverlayName = proxy->overlayIconName();
-    const auto newAttentionName = proxy->attentionIconName();
-    const auto newIconPixmap = proxy->iconPixmap();
-    const auto newOverlayPixmap = proxy->overlayIconPixmap();
-    const auto newAttentionPixmap = proxy->attentionIconPixmap();
-
-    if (newThemePath != iconThemePath || newIconName != iconName || newOverlayName != overlayIconName
-        || newAttentionName != attentionIconName) {
+    const QString newThemePath = stringProperty(properties, QStringLiteral("IconThemePath"));
+    const QString newIconName = stringProperty(properties, QStringLiteral("IconName"));
+    const QString newOverlayName = stringProperty(properties, QStringLiteral("OverlayIconName"));
+    const QString newAttentionName = stringProperty(properties, QStringLiteral("AttentionIconName"));
+    const auto newIconPixmap = structuredProperty<DBusImageList>(properties, QStringLiteral("IconPixmap"));
+    const auto newOverlayPixmap = structuredProperty<DBusImageList>(properties, QStringLiteral("OverlayIconPixmap"));
+    const auto newAttentionPixmap =
+        structuredProperty<DBusImageList>(properties, QStringLiteral("AttentionIconPixmap"));
+    const bool changedIcon = newThemePath != iconThemePath || newIconName != iconName
+        || newOverlayName != overlayIconName || newAttentionName != attentionIconName || newIconPixmap != iconPixmap
+        || newOverlayPixmap != overlayIconPixmap || newAttentionPixmap != attentionIconPixmap;
+    if (changedIcon) {
         iconThemePath = newThemePath;
         iconName = newIconName;
         overlayIconName = newOverlayName;
         attentionIconName = newAttentionName;
-        changedIcon = true;
-    }
-    if (newIconPixmap != iconPixmap || newOverlayPixmap != overlayIconPixmap
-        || newAttentionPixmap != attentionIconPixmap) {
         iconPixmap = newIconPixmap;
         overlayIconPixmap = newOverlayPixmap;
         attentionIconPixmap = newAttentionPixmap;
-        changedIcon = true;
-    }
-    if (changedIcon) {
         invalidateIconCache();
     }
 
-    const auto newTip = proxy->toolTip();
-    if (newTip.title != toolTip.title || newTip.body != toolTip.body || newTip.iconName != toolTip.iconName) {
+    const auto newTip = structuredProperty<DBusToolTip>(properties, QStringLiteral("ToolTip"));
+    const bool changedToolTip =
+        newTip.title != toolTip.title || newTip.body != toolTip.body || newTip.iconName != toolTip.iconName;
+    if (changedToolTip) {
         toolTip = newTip;
-        changedToolTip = true;
     }
 
-    const auto newMenu = proxy->menu().path();
-    const auto newIsMenu = proxy->itemIsMenu();
-    if (newMenu != menuPath || newIsMenu != itemIsMenu) {
-        menuPath = newMenu;
-        itemIsMenu = newIsMenu;
-        changedMenu = true;
-    }
+    const QString newMenu = menuProperty(properties);
+    const QVariant isMenuValue = properties.value(QStringLiteral("ItemIsMenu"));
+    const bool newIsMenu = isMenuValue.typeId() == QMetaType::Bool && isMenuValue.toBool();
+    const bool changedMenu = newMenu != menuPath || newIsMenu != itemIsMenu;
+    menuPath = newMenu;
+    itemIsMenu = newIsMenu;
 
-    const qint32 newWindowId = readWindowId();
-    if (newWindowId != windowId) {
-        windowId = newWindowId;
-        changedWindowId = true;
-    }
+    const qint32 newWindowId = SniItemStore::windowIdFromVariant(properties.value(QStringLiteral("WindowId")));
+    const bool changedWindowId = std::exchange(windowId, newWindowId) != newWindowId;
 
-    const bool becameValid = !valid;
-    if (becameValid) {
-        valid = true;
-    }
+    const bool becameValid = !std::exchange(valid, true);
 
     if (host && handle.isValid()) {
         Detail::HostAccess::syncItemMetadata(host, handle, id, title, category, status, toolTip.title, toolTip.body,
                                              menuPath, itemIsMenu, valid, windowId, changedIcon);
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
 
-    if (becameValid) {
-        Q_EMIT q->validChanged();
-        if (!guard) {
-            return;
-        }
-    }
     if (changedId) {
         Q_EMIT q->idChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedTitle) {
         Q_EMIT q->titleChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedCategory) {
         Q_EMIT q->categoryChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedStatus) {
         Q_EMIT q->statusChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedIcon) {
         Q_EMIT q->iconChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedToolTip) {
         Q_EMIT q->toolTipChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedMenu) {
         Q_EMIT q->menuPathChanged();
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
     if (changedWindowId) {
         Q_EMIT q->windowIdChanged();
-    }
-}
-
-void StatusNotifierItem::Private::refreshIcons()
-{
-    if (!proxy) {
-        return;
-    }
-    const QPointer<StatusNotifierItem> guard(q);
-    const auto newIconName = proxy->iconName();
-    const auto newOverlayIconName = proxy->overlayIconName();
-    const auto newAttentionIconName = proxy->attentionIconName();
-    const auto newIconThemePath = proxy->iconThemePath();
-    const auto newIconPixmap = proxy->iconPixmap();
-    const auto newOverlayIconPixmap = proxy->overlayIconPixmap();
-    const auto newAttentionIconPixmap = proxy->attentionIconPixmap();
-    const bool changed = newIconName != iconName || newOverlayIconName != overlayIconName
-        || newAttentionIconName != attentionIconName || newIconThemePath != iconThemePath || newIconPixmap != iconPixmap
-        || newOverlayIconPixmap != overlayIconPixmap || newAttentionIconPixmap != attentionIconPixmap;
-    if (!changed) {
-        return;
-    }
-    iconName = newIconName;
-    overlayIconName = newOverlayIconName;
-    attentionIconName = newAttentionIconName;
-    iconThemePath = newIconThemePath;
-    iconPixmap = newIconPixmap;
-    overlayIconPixmap = newOverlayIconPixmap;
-    attentionIconPixmap = newAttentionIconPixmap;
-    invalidateIconCache();
-    if (host && handle.isValid()) {
-        Detail::HostAccess::syncItemIcon(host, handle, preferredIconSize);
-        if (!guard) {
+        if (!guard || gone) {
             return;
         }
     }
-    Q_EMIT q->iconChanged();
-}
-
-void StatusNotifierItem::Private::refreshToolTip()
-{
-    if (!proxy) {
-        return;
+    // The last signal of the first read: the host shows the item then, and its views get no more changes from it.
+    if (becameValid) {
+        Q_EMIT q->validChanged();
     }
-    const QPointer<StatusNotifierItem> guard(q);
-    const auto newTip = proxy->toolTip();
-    if (newTip.title == toolTip.title && newTip.body == toolTip.body && newTip.iconName == toolTip.iconName) {
-        return;
-    }
-    toolTip = newTip;
-    if (host && handle.isValid()) {
-        Detail::HostAccess::syncItemToolTip(host, handle, toolTip.title, toolTip.body);
-        if (!guard) {
-            return;
-        }
-    }
-    Q_EMIT q->toolTipChanged();
-}
-
-void StatusNotifierItem::Private::refreshStatus()
-{
-    if (!proxy) {
-        return;
-    }
-    const QPointer<StatusNotifierItem> guard(q);
-    const auto newStatus = SniItemStore::statusFromString(proxy->status());
-    if (newStatus == status) {
-        return;
-    }
-    status = newStatus;
-    if (host && handle.isValid()) {
-        Detail::HostAccess::syncItemStatus(host, handle, status);
-        if (!guard) {
-            return;
-        }
-    }
-    Q_EMIT q->statusChanged();
-}
-
-void StatusNotifierItem::Private::refreshTitle()
-{
-    if (!proxy) {
-        return;
-    }
-    const QPointer<StatusNotifierItem> guard(q);
-    const auto newTitle = proxy->title();
-    if (newTitle == title) {
-        return;
-    }
-    title = newTitle;
-    if (host && handle.isValid()) {
-        Detail::HostAccess::syncItemTitle(host, handle, title);
-        if (!guard) {
-            return;
-        }
-    }
-    Q_EMIT q->titleChanged();
-}
-
-void StatusNotifierItem::Private::refreshMenu()
-{
-    if (!proxy) {
-        return;
-    }
-    struct PendingMenuState
-    {
-        bool menuDone = false;
-        bool isMenuDone = false;
-        bool hasMenu = false;
-        bool hasIsMenu = false;
-        QString nextMenuPath;
-        bool nextIsMenu = false;
-    };
-
-    const quint64 generation = ++menuRefreshGeneration;
-    const QPointer<StatusNotifierItem> guard(q);
-    auto state = std::make_shared<PendingMenuState>();
-
-    const auto applyIfComplete = [this, guard, generation, state]() {
-        if (!guard || generation != menuRefreshGeneration || !state->menuDone || !state->isMenuDone) {
-            return;
-        }
-        const QString resolvedMenu = state->hasMenu ? state->nextMenuPath : menuPath;
-        const bool resolvedIsMenu = state->hasIsMenu ? state->nextIsMenu : itemIsMenu;
-        if (resolvedMenu == menuPath && resolvedIsMenu == itemIsMenu) {
-            return;
-        }
-        menuPath = resolvedMenu;
-        itemIsMenu = resolvedIsMenu;
-        if (host && handle.isValid()) {
-            Detail::HostAccess::syncItemMenu(host, handle, menuPath, itemIsMenu);
-            if (!guard) {
-                return;
-            }
-        }
-        Q_EMIT q->menuPathChanged();
-    };
-
-    QDBusMessage menuMsg = QDBusMessage::createMethodCall(
-        service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-    menuMsg << QStringLiteral("org.kde.StatusNotifierItem") << QStringLiteral("Menu");
-    auto* menuWatcher = new QDBusPendingCallWatcher(proxy->connection().asyncCall(menuMsg, kPropertyTimeoutMs), q);
-    QObject::connect(menuWatcher, &QDBusPendingCallWatcher::finished, q,
-                     [state, applyIfComplete](QDBusPendingCallWatcher* w) {
-                         w->deleteLater();
-                         state->menuDone = true;
-                         const QDBusPendingReply<QDBusVariant> reply(*w);
-                         if (reply.isValid()) {
-                             const QVariant value = reply.value().variant();
-                             if (value.metaType() == QMetaType::fromType<QDBusObjectPath>()) {
-                                 state->nextMenuPath = value.value<QDBusObjectPath>().path();
-                                 state->hasMenu = true;
-                             } else if (value.typeId() == QMetaType::QString) {
-                                 state->nextMenuPath = value.toString();
-                                 state->hasMenu = true;
-                             }
-                         }
-                         applyIfComplete();
-                     });
-
-    QDBusMessage isMenuMsg = QDBusMessage::createMethodCall(
-        service, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-    isMenuMsg << QStringLiteral("org.kde.StatusNotifierItem") << QStringLiteral("ItemIsMenu");
-    auto* isMenuWatcher = new QDBusPendingCallWatcher(proxy->connection().asyncCall(isMenuMsg, kPropertyTimeoutMs), q);
-    QObject::connect(isMenuWatcher, &QDBusPendingCallWatcher::finished, q,
-                     [state, applyIfComplete](QDBusPendingCallWatcher* w) {
-                         w->deleteLater();
-                         state->isMenuDone = true;
-                         const QDBusPendingReply<QDBusVariant> reply(*w);
-                         if (reply.isValid()) {
-                             const QVariant value = reply.value().variant();
-                             if (value.typeId() == QMetaType::Bool) {
-                                 state->nextIsMenu = value.toBool();
-                                 state->hasIsMenu = true;
-                             }
-                         }
-                         applyIfComplete();
-                     });
 }
 
 StatusNotifierItem::StatusNotifierItem(const QString& dbusService, const QString& dbusPath, QObject* parent)
@@ -689,37 +572,26 @@ StatusNotifierItem::StatusNotifierItem(const QString& dbusService, const QString
     d->path = dbusPath;
     d->proxy =
         std::make_unique<OrgKdeStatusNotifierItemInterface>(dbusService, dbusPath, QDBusConnection::sessionBus(), this);
-    d->proxy->setTimeout(kPropertyTimeoutMs);
+    d->proxy->setTimeout(kActionTimeoutMs);
 
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewIcon, this, [this] {
-        d->refreshIcons();
-    });
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewAttentionIcon, this, [this] {
-        d->refreshIcons();
-    });
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewOverlayIcon, this, [this] {
-        d->refreshIcons();
-    });
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewToolTip, this, [this] {
-        d->refreshToolTip();
-    });
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewTitle, this, [this] {
-        d->refreshTitle();
-    });
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewStatus, this, [this](const QString&) {
-        d->refreshStatus();
-    });
-    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewMenu, this, [this] {
-        d->refreshMenu();
-    });
+    const auto refresh = [this] {
+        d->refresh();
+    };
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewIcon, this, refresh);
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewAttentionIcon, this, refresh);
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewOverlayIcon, this, refresh);
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewToolTip, this, refresh);
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewTitle, this, refresh);
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewStatus, this, refresh);
+    connect(d->proxy.get(), &OrgKdeStatusNotifierItemInterface::NewMenu, this, refresh);
 
-    d->refreshAll();
+    d->refresh();
 }
 
 StatusNotifierItem::~StatusNotifierItem()
 {
     if (d) {
-        ++d->menuRefreshGeneration;
+        d->cancelRead();
         d->cancelPendingActivations();
     }
 }
@@ -902,7 +774,8 @@ void ItemAccess::unbindHost(StatusNotifierItem* item)
     if (!item || !item->d) {
         return;
     }
-    ++item->d->menuRefreshGeneration;
+    item->d->gone = true;
+    item->d->cancelRead();
     item->d->cancelPendingActivations();
     item->d->host = nullptr;
     item->d->handle = {};

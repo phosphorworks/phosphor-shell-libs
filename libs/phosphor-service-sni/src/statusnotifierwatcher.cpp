@@ -238,7 +238,7 @@ void StatusNotifierWatcher::RegisterStatusNotifierItem(const QString& service)
 
     // Per-sender cap. Registration is unauthenticated: any session peer can
     // call this, and each accepted item grows three containers and costs a
-    // proxy with its own blocking property reads. Without a cap one peer can
+    // proxy with its own property reads. Without a cap one peer can
     // drive the tray to arbitrary size and the shell with it. A real
     // application registers one item, occasionally a handful; anything past
     // this is a bug or an attack, and refusing it costs a well-behaved
