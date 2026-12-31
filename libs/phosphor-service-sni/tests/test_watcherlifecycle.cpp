@@ -14,6 +14,7 @@
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTextStream>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -167,6 +168,10 @@ public Q_SLOTS:
     {
         seedReplySeen = true;
     }
+    void hostRegistered()
+    {
+        ++hostSignals;
+    }
 
 private Q_SLOTS:
     void queuedRegistrationsFromExitedPeerDoNotBecomeGhosts()
@@ -208,6 +213,29 @@ private Q_SLOTS:
         verifyWatcherItems(1, vanished.uniqueName);
     }
 
+    // Some apps, such as Chromium, show no item until the watcher tells that it has a host.
+    void aHostThatTakesOverTheWatcherIsRegisteredWithIt()
+    {
+        const auto otherShell = QStringLiteral("other-shell");
+        const auto disconnect = qScopeGuard([&otherShell] {
+            QDBusConnection::disconnectFromBus(otherShell);
+        });
+        auto other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, otherShell);
+        QVERIFY(other.registerService(watcherService));
+        hostSignals = 0;
+        QVERIFY(other.connect(QString(), watcherPath, watcherService, QStringLiteral("StatusNotifierHostRegistered"),
+                              this, SLOT(hostRegistered())));
+        StatusNotifierHost host;
+        PeerProcess peer;
+        QVERIFY(peer.startPeer(QStringLiteral("items"), 1));
+        QVERIFY(other.unregisterService(watcherService));
+        QTRY_COMPARE_WITH_TIMEOUT(host.itemCount(), 1, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(hostSignals, 1, 5000);
+        const auto isRegistered = watcherProperty(QStringLiteral("IsStatusNotifierHostRegistered"));
+        QVERIFY2(!isRegistered.isError(), qPrintable(isRegistered.error().message()));
+        QCOMPARE(isRegistered.value().toBool(), true);
+    }
+
     void oldSeedReplyKeepsRegistrationsReceivedAfterRequest()
     {
         seedReplySeen = false;
@@ -236,15 +264,20 @@ private Q_SLOTS:
     }
 
 private:
-    // The items of the watcher, or an error message.
-    static QDBusPendingReply<QVariant> watcherItems()
+    static QDBusPendingReply<QVariant> watcherProperty(const QString& name)
     {
         auto call =
             QDBusMessage::createMethodCall(watcherService, watcherPath, propertiesInterface, QStringLiteral("Get"));
-        call << watcherService << QStringLiteral("RegisteredStatusNotifierItems");
+        call << watcherService << name;
         QDBusPendingReply<QVariant> reply = QDBusConnection::sessionBus().asyncCall(call);
         reply.waitForFinished();
         return reply;
+    }
+
+    // The items of the watcher, or an error message.
+    static QDBusPendingReply<QVariant> watcherItems()
+    {
+        return watcherProperty(QStringLiteral("RegisteredStatusNotifierItems"));
     }
 
     static int watcherItemCount()
@@ -274,6 +307,7 @@ private:
     }
 
     bool seedReplySeen = false;
+    int hostSignals = 0;
 };
 
 int main(int argc, char** argv)

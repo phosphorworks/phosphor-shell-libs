@@ -792,6 +792,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-sni: a tray app that starts after the host took over `org.kde.StatusNotifierWatcher` from a different
+  shell shows its item. The host did not register with its own watcher then. Thus the watcher told that there is no
+  host, and some apps, such as Chromium, waited for one.
 - phosphor-shell-notifications: a new notification no longer takes away a reply that the user writes in
   `NotificationCenter`. While the field of a reply is open, its card keeps its place and the new cards come below it.
   The text also stays when the field closes, when the stack closes, and when the list scrolls far away.
