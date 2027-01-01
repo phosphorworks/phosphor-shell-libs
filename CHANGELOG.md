@@ -828,6 +828,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the heading of the calendar has the year before the month where the long date of the language does,
+  such as in Japanese. ([workspace#373](https://github.com/phosphorworks/workspace/issues/373))
 - phosphor-shell-bar: the calendar names the month and the days in the language of the locale. Before, the heading and
   the names for a screen reader were always in English.
   ([workspace#358](https://github.com/phosphorworks/workspace/issues/358))

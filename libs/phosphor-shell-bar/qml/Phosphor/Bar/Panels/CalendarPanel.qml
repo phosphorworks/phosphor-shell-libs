@@ -51,6 +51,34 @@ FocusScope {
     function sameDay(a: date, b: date): bool {
         return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     }
+    // Qt has no format for a month with its year. A locale whose long date starts
+    // with the year, then the month, then the day gives the start of that date,
+    // such as "yyyy年M月". Each other locale has the month before the year.
+    function _heading(month: date, locale: var): string {
+        const name = locale.standaloneMonthName(month.getMonth());
+        const start = _yearFirst(locale.dateFormat(Locale.LongFormat));
+        if (!start)
+            return name + " " + month.toLocaleDateString(locale, "yyyy");
+        const text = month.toLocaleDateString(locale, start.format);
+        return start.named ? text + name : text;
+    }
+    // The start of a long date format up to the day, or null when the order is a
+    // different one. A month that is a name is not in it: the heading has the
+    // name without a day, which is a different word in some languages. The text
+    // after the name can belong to the form with a day, so it is left out too.
+    function _yearFirst(format: string): var {
+        // A letter in quoted text is no letter of the format. The blanks keep
+        // the places.
+        const letters = format.replace(/'[^']*'/g, quoted => " ".repeat(quoted.length));
+        const found = /^(y+[^dMy]*)(M+)[^dMy]*(?=d)/.exec(letters);
+        if (!found)
+            return null;
+        const named = found[2].length > 2;
+        return {
+            format: named ? format.slice(0, found[1].length) : format.slice(0, found[0].length).trim(),
+            named: named
+        };
+    }
     function browseMonth(delta: int): void {
         displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + delta, 1);
         const last = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 0).getDate();
@@ -115,9 +143,7 @@ FocusScope {
             Design.PanelHeader {
                 Layout.fillWidth: true
                 canGoBack: false
-                // Some languages have a different form of the month when no day
-                // is with it.
-                text: Qt.locale().standaloneMonthName(root.displayedMonth.getMonth()) + " " + root.displayedMonth.toLocaleDateString(Qt.locale(), "yyyy")
+                text: root._heading(root.displayedMonth, Qt.locale())
                 Design.PushButton {
                     objectName: "calendarTodayButton"
                     visible: !root._onToday

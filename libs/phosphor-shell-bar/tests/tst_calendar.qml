@@ -212,13 +212,89 @@ TestCase {
         const matches = sample => view.today.getFullYear() === sample.getFullYear() && view.today.getMonth() === sample.getMonth() && view.today.getDate() === sample.getDate() && view.title === String(sample.getHours()).padStart(2, "0") + ":" + String(sample.getMinutes()).padStart(2, "0");
         verify(matches(before) || matches(after), `today=${view.today} title=${view.title} before=${before} after=${after}`);
     }
-    // CTest runs the next two tests again in German, and in Polish, where the
-    // month has a different form with a day and without one.
+    // CTest runs the next two tests again in German, in Polish, where the month
+    // has a different form with a day and without one, and in Japanese, where the
+    // year is first.
     function test_theHeadingHasTheLanguageOfTheLocale() {
         const view = createTemporaryObject(calendar, tests);
         view.selectDate(new Date(2026, 9, 14));
         const heading = FocusChecks.itemsUnder(view, node => node.canGoBack !== undefined && node.text !== undefined)[0];
-        compare(heading.text, Qt.locale().standaloneMonthName(9) + " 2026");
+        const locale = Qt.locale();
+        if (expectedLocale !== "")
+            compare(locale.name, expectedLocale);
+        // The languages in which CTest runs this test.
+        const known = {
+            de_DE: "Oktober 2026",
+            pl_PL: "październik 2026",
+            ja_JP: "2026年10月"
+        };
+        compare(heading.text, known[locale.name] ?? view._heading(new Date(2026, 9, 14), locale));
+    }
+    // The long date starts with the year in Japanese, Chinese, Korean,
+    // Hungarian, Lithuanian and Basque. Latvian starts with the weekday, and
+    // Kazakh has the day between the year and the month. Basque has the ending of
+    // the month as quoted text.
+    function test_theHeadingHasTheOrderOfTheLocale_data() {
+        return [
+            {
+                tag: "en_US",
+                heading: "October 2026"
+            },
+            {
+                tag: "de_DE",
+                heading: "Oktober 2026"
+            },
+            {
+                tag: "ja_JP",
+                heading: "2026年10月"
+            },
+            {
+                tag: "zh_CN",
+                heading: "2026年10月"
+            },
+            {
+                tag: "ko_KR",
+                heading: "2026년 10월"
+            },
+            {
+                tag: "hu_HU",
+                heading: "2026. október"
+            },
+            {
+                tag: "lt_LT",
+                heading: "2026 m. spalis"
+            },
+            {
+                tag: "lv_LV",
+                heading: "oktobris 2026"
+            },
+            {
+                tag: "kk_KZ",
+                heading: "Қазан 2026"
+            },
+            {
+                tag: "eu_ES",
+                heading: "2026(e)ko urria"
+            }
+        ];
+    }
+    function test_theHeadingHasTheOrderOfTheLocale(data) {
+        const view = createTemporaryObject(calendar, tests);
+        compare(view._heading(new Date(2026, 9, 1), Qt.locale(data.tag)), data.heading);
+    }
+    // A letter in quoted text is not a day, a month or a year.
+    function test_quotedTextIsNoLetterOfTheFormat() {
+        const view = createTemporaryObject(calendar, tests);
+        const named = view._yearFirst("yyyy 'dMy' MMMM d");
+        compare(named.format, "yyyy 'dMy' ");
+        verify(named.named);
+        const number = view._yearFirst("yyyy'y'M'd' d");
+        compare(number.format, "yyyy'y'M'd'");
+        verify(!number.named);
+        // Two quotes in quoted text are one quote of the text.
+        compare(view._yearFirst("yyyy'y''M'M'm' d").format, "yyyy'y''M'M'm'");
+        compare(view._yearFirst("yyyy 'M' d MMMM"), null);
+        compare(view._yearFirst("'yyyy M d' d MMMM yyyy"), null);
     }
     function test_aDayHasTheLanguageOfTheLocale() {
         const view = createTemporaryObject(calendar, tests);

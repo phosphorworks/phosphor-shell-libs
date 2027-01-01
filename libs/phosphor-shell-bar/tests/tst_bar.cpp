@@ -194,6 +194,9 @@ public Q_SLOTS:
         // The UTC offset in January that CTest expects, in minutes. It is empty in a run with the zone of the machine.
         engine->rootContext()->setContextProperty(QStringLiteral("expectedUtcOffset"),
                                                   qEnvironmentVariable("PHOSPHOR_TEST_UTC_OFFSET"));
+        // The language that CTest asked for. It is empty in a run with the language of the machine.
+        engine->rootContext()->setContextProperty(QStringLiteral("expectedLocale"),
+                                                  qEnvironmentVariable("PHOSPHOR_TEST_LOCALE"));
         ShellTestSetup::qmlEngineAvailable(engine);
     }
 
