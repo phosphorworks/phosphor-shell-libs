@@ -548,6 +548,35 @@ private Q_SLOTS:
         QVERIFY(!(*m_actions)->canUndo());
     }
 
+    /// The folder moves away after the rename, with the archive in it.
+    void aNameThatNobodySeesInAMovedFolder()
+    {
+        QVERIFY(put(at("a"), "a"));
+        std::atomic<bool> isRenamed = false;
+        std::atomic<bool> isMoved = false;
+        const QByteArray gone = root() + "/gone-with-it";
+        FileCalls::setHook([&](const Call& call) {
+            if (!isRenamed || call.function != "statx" || call.from != "Projects.zip") {
+                return 0;
+            }
+            if (!isMoved) {
+                isMoved = ::rename(desktop().constData(), gone.constData()) == 0 && putFolder(desktop());
+            }
+            return EIO;
+        });
+        FileCalls::setRenameFault([&isRenamed](const Call& call) {
+            isRenamed = isRenamed || call.to == "Projects.zip";
+            return isRenamed ? EIO : 0;
+        });
+        const FileActionResult result = pack({"a"});
+        FileCalls::setHook({});
+        FileCalls::setRenameFault({});
+        QVERIFY(isMoved);
+        QCOMPARE(result.failures.value(0).newName, QByteArray("Projects.zip"));
+        QCOMPARE(result.failures.value(0).targetFolder, TargetFolder::Moved);
+        QCOMPARE(names(gone), (List{"Projects.zip", "a"}));
+    }
+
     void aLongNameGetsShorter()
     {
         QVERIFY(put(at("a"), "a"));
@@ -762,17 +791,30 @@ private Q_SLOTS:
         QCOMPARE(names(desktop()), List{"a"});
     }
 
+    void aFileThatGoes_data()
+    {
+        QTest::addColumn<bool>("isSeen");
+        QTest::newRow("the disk shows the folder") << true;
+        QTest::newRow("the disk does not show it") << false; // it can be there
+    }
+
     void aFileThatGoes()
     {
+        QFETCH(const bool, isSeen);
         QVERIFY(putFolder(at("Projects")) && put(at("Projects/a"), "a") && put(at("Projects/b"), "b"));
         // The list of the folder has both names, and nobody knows their order.
-        FileCalls::setHook([isDone = false](const Call& call) mutable {
+        FileCalls::setHook([isSeen, isDone = false](const Call& call) mutable {
             if (!isDone && call.function == "pread") {
                 isDone = ::unlink(at(call.folder.endsWith("/a") ? "Projects/b" : "Projects/a").constData()) == 0;
             }
-            return 0;
+            return isDone && !isSeen && call.function == "statx" && call.from == "Projects" ? EIO : 0;
         });
-        ENDS(pack({"Projects"}), SourceMissing);
+        // The user still sees the folder, so it is not the entry that is missing.
+        const FileActionResult result = pack({"Projects"});
+        ENDS(result, ChangedSince);
+        QCOMPARE(result.failures.value(0).fileName, QByteArray("Projects"));
+        QVERIFY2(result.reason.contains(QLatin1String("another program changed \"Projects/")),
+                 qPrintable(result.reason));
         QCOMPARE(names(desktop()), List{"Projects"});
     }
 
@@ -946,6 +988,7 @@ private Q_SLOTS:
         const FileActionResult result = pack({"Projects"});
         QVERIFY(isMoved);
         ENDS(result, FolderUnusable);
+        QCOMPARE(result.failures.value(0).targetFolder, TargetFolder::Moved);
         QCOMPARE(names(desktop()), List());
         QCOMPARE(names(root() + "/gone"), List{"Projects"});
     }
