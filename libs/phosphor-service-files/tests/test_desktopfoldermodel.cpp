@@ -6,6 +6,7 @@
 #include "filetestguard.h"
 
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
+#include <PhosphorServiceFiles/FileType.h>
 
 #include <QAbstractItemModelTester>
 #include <QDir>
@@ -399,6 +400,65 @@ private Q_SLOTS:
     }
 
     // --- The entries ---
+
+    void archivesHaveAKind_data()
+    {
+        QTest::addColumn<QByteArray>("content");
+        QTest::addColumn<bool>("isArchive");
+        const QByteArray zip = "PK\x03\x04\x14" + QByteArray(40, '\0');
+        const auto row = [](const char* name, bool isArchive, const QByteArray& content = "x") {
+            QTest::newRow(name) << content << isArchive;
+        };
+        for (const char* name : {"a.zip", "A.ZIP", "a.7z", "a.rar", "a.tar", "a.tar.gz", "a.tgz", "a.tar.bz2", "a.tbz",
+                                 "a.tar.xz", "a.tar.zst", "a.cab"}) {
+            row(name, true);
+        }
+        row("without-suffix", true, zip);
+        row("unknown.suffix-of-nobody", true, zip);
+        row("tool-1.0-1-x86_64.pkg.tar.zst", true); // no type of its own
+        // A package for an app, a document, a comic book and a disk image are no archive.
+        for (const char* name : {"a.rpm", "a.deb", "a.jar", "a.apk", "a.odt", "a.docx", "a.epub", "a.cbz", "a.cbr"}) {
+            row(name, false, zip);
+        }
+        row("a.iso", false, QByteArray(0x8001, '\0') + "CD001");
+        // One compressed file is a file.
+        for (const char* name : {"a.txt.gz", "a.gz", "a.xz", "a.bz2", "a.zst"}) {
+            row(name, false);
+        }
+        row("a.svgz", false);
+        row("liba.a", false);
+        row("zip.txt", false);
+    }
+
+    void archivesHaveAKind()
+    {
+        QFETCH(const QByteArray, content);
+        QFETCH(const bool, isArchive);
+        const QByteArray name = QTest::currentDataTag();
+        write(QString::fromLatin1(name), content);
+        Watched watched;
+        QVERIFY(watched.waitFor(FolderState::Ready));
+        const FileEntry entry = watched.entry(name);
+        QCOMPARE(entry.fileName, name);
+        QVERIFY2((entry.kind == EntryKind::Archive) == isArchive, qPrintable(entry.mimeType));
+        QCOMPARE(isArchiveType(entry.mimeType), isArchive);
+    }
+
+    void onlyAFileIsAnArchive()
+    {
+        QVERIFY(QDir().mkpath(at(QStringLiteral("folder.zip"))));
+        write(QStringLiteral("real.zip"), "PK\x03\x04\x14" + QByteArray(40, '\0'));
+        QVERIFY(QFile::link(QStringLiteral("real.zip"), at(QStringLiteral("link"))));
+        QVERIFY(QFile::link(QStringLiteral("nowhere"), at(QStringLiteral("dangling.zip"))));
+        write(QStringLiteral("app.zip.desktop"), "[Desktop Entry]\nType=Application\nName=App\n");
+        Watched watched;
+        QVERIFY(watched.waitFor(FolderState::Ready));
+        QCOMPARE(watched.entry("folder.zip").kind, EntryKind::Folder);
+        QCOMPARE(watched.entry("dangling.zip").kind, EntryKind::File);
+        QCOMPARE(watched.entry("app.zip.desktop").kind, EntryKind::AppLink);
+        QCOMPARE(watched.entry("real.zip").kind, EntryKind::Archive);
+        QCOMPARE(watched.entry("link").kind, EntryKind::Archive);
+    }
 
     void kindsAndTypes()
     {
@@ -1090,6 +1150,21 @@ private Q_SLOTS:
         watched.model.setFoldersFirst(true);
         QCOMPARE(watched.labels(), (QStringList{z, a, c, b}));
         QCOMPARE(watched.resets.size(), 0);
+    }
+
+    void archivesAreAmongTheFiles()
+    {
+        for (const char* name : {"a.zip", "b.txt", "c.pdf", "d.odt", "e.png"}) {
+            write(QString::fromLatin1(name));
+        }
+        Watched watched;
+        watched.model.setSortKey(SortKey::Type);
+        QVERIFY(watched.waitFor(FolderState::Ready));
+        QCOMPARE(watched.entry("a.zip").kind, EntryKind::Archive);
+        // application/pdf, application/vnd.oasis..., application/zip, text/plain
+        QCOMPARE(watched.labels(),
+                 (QStringList{QStringLiteral("e.png"), QStringLiteral("c.pdf"), QStringLiteral("d.odt"),
+                              QStringLiteral("a.zip"), QStringLiteral("b.txt")}));
     }
 
     void changedKeyMovesOneRow()

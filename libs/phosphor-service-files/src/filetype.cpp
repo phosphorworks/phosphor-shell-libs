@@ -7,6 +7,8 @@
 #include "filecontent.h"
 #include "nametext.h"
 
+#include <PhosphorServiceFiles/FileType.h>
+
 #include <QMimeDatabase>
 #include <QMimeType>
 
@@ -46,6 +48,50 @@ bool isProgramType(const QMimeType& type)
     };
     return std::ranges::any_of(names, [&type](const char* name) {
         return type.inherits(QLatin1String(name));
+    });
+}
+
+std::span<const QLatin1StringView> archiveTypes()
+{
+    // A package for an app, such as .rpm, .deb or .jar, and a disk image are not here.
+    static constexpr std::array names{
+        QLatin1StringView("application/zip"),
+        QLatin1StringView("application/x-7z-compressed"),
+        QLatin1StringView("application/vnd.rar"),
+        QLatin1StringView("application/x-tar"),
+        QLatin1StringView("application/x-ustar"),
+        QLatin1StringView("application/x-compressed-tar"),
+        QLatin1StringView("application/x-brotli-compressed-tar"),
+        QLatin1StringView("application/x-bzip1-compressed-tar"),
+        QLatin1StringView("application/x-bzip2-compressed-tar"),
+        QLatin1StringView("application/x-bzip3-compressed-tar"),
+        QLatin1StringView("application/x-lrzip-compressed-tar"),
+        QLatin1StringView("application/x-lz4-compressed-tar"),
+        QLatin1StringView("application/x-lzip-compressed-tar"),
+        QLatin1StringView("application/x-lzma-compressed-tar"),
+        QLatin1StringView("application/x-rzip-compressed-tar"),
+        QLatin1StringView("application/x-tarz"),
+        QLatin1StringView("application/x-tzo"),
+        QLatin1StringView("application/x-xz-compressed-tar"),
+        QLatin1StringView("application/x-zstd-compressed-tar"),
+        QLatin1StringView("application/vnd.ms-cab-compressed"),
+        QLatin1StringView("application/x-ace"),
+        QLatin1StringView("application/x-alz"),
+        QLatin1StringView("application/x-arj"),
+        QLatin1StringView("application/x-cpio"),
+        QLatin1StringView("application/x-cpio-compressed"),
+        QLatin1StringView("application/x-lha"),
+        QLatin1StringView("application/x-stuffit"),
+        QLatin1StringView("application/x-xar"),
+        QLatin1StringView("application/x-zoo"),
+    };
+    return names;
+}
+
+bool isArchiveType(QStringView mimeType)
+{
+    return std::ranges::any_of(archiveTypes(), [mimeType](QLatin1StringView name) {
+        return mimeType == name;
     });
 }
 

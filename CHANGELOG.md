@@ -53,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   name only when it is complete and on the disk, and it never replaces a file. A file that changes during the read, a
   pipe, or a name that no archive can hold (`NameNotPackable`, `refusedName`) ends the call with no archive. An undo
   moves the archive to the trash. The library now needs libarchive 3.6. (phosphorworks/workspace#287)
+- phosphor-service-files and phosphor-shell-desktop: an archive has a kind of its own, `EntryKind::Archive` and
+  `IconKind.Archive`, and its icon shows a package. `isArchiveType()` is the rule. (phosphorworks/workspace#287)
 - phosphor-service-files: `rename()`, `moveToTrash()` and `moveTo()` take the id of each file beside its name (role
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.

@@ -32,7 +32,7 @@ public:
     QByteArray folder;
     /// The name of that folder, safe to show.
     QString place;
-    /// `Folder`, `Picture` or `File`, by the name of the file only. A `.desktop`
+    /// `Folder`, `Picture`, `Archive` or `File`, by the name of the file only. A `.desktop`
     /// file and a link are `File`.
     EntryKind kind = EntryKind::File;
     QString mimeType;

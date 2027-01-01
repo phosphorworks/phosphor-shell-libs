@@ -36,7 +36,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
 | `LinkToAppDialog`, `LinkToLocationDialog` | The dialogs for a new link. |
-| `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File` or `Trash`. |
+| `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File`, `Archive` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
 
 ## Use

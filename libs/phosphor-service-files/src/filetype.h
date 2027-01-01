@@ -7,6 +7,8 @@
 #include <QByteArrayView>
 #include <QString>
 
+#include <span>
+
 #include <sys/stat.h>
 
 class QMimeDatabase;
@@ -24,6 +26,9 @@ inline constexpr qint64 kMimeBytes = 4096;
 /// True for a type that an app can execute when it opens the file, such as a
 /// Windows program or a script.
 [[nodiscard]] bool isProgramType(const QMimeType& type);
+
+/// The types of `isArchiveType()`. A test compares them with the MIME database.
+[[nodiscard]] std::span<const QLatin1StringView> archiveTypes();
 
 /// The MIME type of a regular file. The name decides when it is clear, and else
 /// the start of the content does too. The name of a program counts only when the

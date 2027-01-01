@@ -13,6 +13,8 @@
 #include "mimeappsfile.h"
 #include "renamecalls.h"
 
+#include <PhosphorServiceFiles/FileType.h>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -20,6 +22,7 @@
 #include <QLockFile>
 #include <QMimeDatabase>
 #include <QMimeType>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTest>
 #include <QtEndian>
@@ -1280,6 +1283,31 @@ private Q_SLOTS:
         QVERIFY(write(path, content));
         const Descriptor folder(::open(QByteArray(root() + "/files").constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
         QCOMPARE(typeOfRegularFile(database, folder.get(), name), found);
+    }
+
+    void archiveTypesAreInTheDatabase()
+    {
+        // Version 2.4 of shared-mime-info does not know these. No other one may be absent.
+        const QStringList canBeAbsent{QStringLiteral("application/x-brotli-compressed-tar"),
+                                      QStringLiteral("application/x-rzip-compressed-tar")};
+        const QMimeDatabase database;
+        QStringList wrong;
+        QSet<QString> seen;
+        for (const QString name : archiveTypes()) {
+            const QMimeType type = database.mimeTypeForName(name);
+            if (type.isValid() ? type.name() != name : !canBeAbsent.contains(name)) {
+                wrong.append(name + QStringLiteral(" is ") + (type.isValid() ? type.name() : QStringLiteral("absent")));
+            }
+            QVERIFY2(isArchiveType(name), qPrintable(name));
+            seen.insert(name);
+        }
+        QCOMPARE(wrong, QStringList());
+        QCOMPARE(seen.size(), qsizetype(archiveTypes().size()));
+        QVERIFY(seen.size() > canBeAbsent.size());
+        // A name must be complete and exact.
+        for (const char* name : {"", "application/", "application/zipx", "application/ZIP", "application/epub+zip"}) {
+            QVERIFY2(!isArchiveType(QString::fromLatin1(name)), name);
+        }
     }
 
     // --- The apps ---

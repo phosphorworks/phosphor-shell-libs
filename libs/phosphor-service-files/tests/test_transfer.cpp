@@ -160,6 +160,16 @@ private Q_SLOTS:
 
     // ── The question ───────────────────────────────────────────────────────
 
+    void questionKnowsAnArchive()
+    {
+        QVERIFY(put(at("a.zip"), "old") && put(from("a.zip"), "new"));
+        copyHere({"a.zip"});
+        const FileConflict asked = question();
+        QCOMPARE(asked.existing.kind, EntryKind::Archive);
+        QCOMPARE(asked.incoming.kind, EntryKind::Archive);
+        (*m_actions)->answer(asked.question, FileConflictAnswer::Skip);
+    }
+
     void questionHasTheFacts()
     {
         QVERIFY(put(at("Notes.txt"), "old") && put(from("Notes.txt"), "longer") && putFolder(at("Folder"))

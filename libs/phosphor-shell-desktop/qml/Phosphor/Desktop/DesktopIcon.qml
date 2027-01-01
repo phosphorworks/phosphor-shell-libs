@@ -82,6 +82,8 @@ Item {
             parts.push(qsTr("Folder"));
         else if (kind === IconKind.Picture)
             parts.push(qsTr("Picture"));
+        else if (kind === IconKind.Archive)
+            parts.push(qsTr("Archive"));
         else if (kind === IconKind.AppLink)
             parts.push(qsTr("App"));
         else if (kind === IconKind.LocationLink)
@@ -243,6 +245,8 @@ Item {
                         return "globe";
                     case IconKind.Picture:
                         return "image";
+                    case IconKind.Archive:
+                        return "package";
                     case IconKind.Trash:
                         return "trash";
                     default:
