@@ -2017,6 +2017,36 @@ TestCase {
         compare(meta(6), "Audio device · many: 6 channels");
     }
 
+    function test_the_spoken_percent_has_its_plural_form() {
+        const page = createTemporaryObject(soundPanelComponent, testCase.parent);
+        const probe = createTemporaryObject(soundProbeComponent, testCase);
+        page.audioProbe = probe;
+        probe.listening = true;
+        const meter = findChild(page, "audioInputLevel");
+        verify(meter);
+        probe.level = 0.01;
+        compare(meter.Accessible.name, "Microphone signal 1 percent");
+        pluralForms.use("AudioPanel");
+        probe.level = 0.03;
+        compare(meter.Accessible.name, "few: Microphone signal 3 percent");
+        probe.level = 0.5;
+        compare(meter.Accessible.name, "many: Microphone signal 50 percent");
+
+        const line = findChild(panel(powerComponent), "powerBattery");
+        const reading = mockBattery.displayDevice;
+        const charge = percentage => {
+            mockBattery.displayDevice = Object.assign({}, reading, {
+                percentage,
+                timeToEmpty: 0
+            });
+            return line.Accessible.name;
+        };
+        pluralForms.use("phosphorshell");
+        compare(charge(3), "few: Battery charge 3 percent");
+        compare(charge(50), "many: Battery charge 50 percent");
+        mockBattery.displayDevice = reading;
+    }
+
     // The sound page: the outputs with their choice and test, the inputs with
     // their level, and each app with its own volume and output.
     function test_the_sound_page_keeps_its_functions() {

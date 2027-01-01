@@ -38,7 +38,7 @@ QuickDetailFrame {
         width: parent.width - 2 * x
         implicitHeight: Math.max(Design.Metrics.lineBody, level.implicitHeight)
         Accessible.role: Accessible.StaticText
-        Accessible.name: [i18n("Battery charge %1 percent").arg(battery.percentage), battery.time].filter(part => part !== "").join(", ")
+        Accessible.name: [i18np("Battery charge %n percent", "Battery charge %n percent", battery.percentage), battery.time].filter(part => part !== "").join(", ")
         Row {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width

@@ -116,6 +116,16 @@ TestCase {
         mockController.systemDark = false;
         mockController.lastAction = "";
     }
+    function test_the_spoken_charge_has_its_plural_form() {
+        const meter = findChild(panel(batteryComponent), "batteryChargeLevel");
+        verify(meter);
+        compare(meter.Accessible.name, "Battery charge 82 percent");
+        pluralForms.use("phosphorshell");
+        battery.percentage = 3;
+        compare(meter.Accessible.name, "few: Battery charge 3 percent");
+        battery.percentage = 50;
+        compare(meter.Accessible.name, "many: Battery charge 50 percent");
+    }
     function test_battery_service_and_desktop_states_are_distinct() {
         const item = panel(batteryComponent);
         compare(item.resolvedPowerService, powerHost);
@@ -338,6 +348,7 @@ TestCase {
         AppearanceStore.endPreview();
     }
     function cleanup() {
+        pluralForms.drop();
         if (AppearanceStore.editing)
             AppearanceStore.endPreview();
     }

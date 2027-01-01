@@ -88,7 +88,7 @@ BarWidget {
     // coarse state, or the value becomes unreachable without opening the
     // panel.
     Accessible.role: Accessible.Indicator
-    Accessible.name: root.muted ? qsTr("Volume muted") : qsTr("Volume %1 percent").arg(root.volumePercent)
+    Accessible.name: root.muted ? qsTr("Volume muted") : qsTr("Volume %n percent", "", root.volumePercent)
 
     ShellIcon {
         anchors.centerIn: parent

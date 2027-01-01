@@ -41,7 +41,7 @@ BarWidget {
     }
 
     Accessible.role: Accessible.Indicator
-    Accessible.name: root.charging ? qsTr("Battery %1 percent, charging").arg(root.percent) : qsTr("Battery %1 percent").arg(root.percent)
+    Accessible.name: root.charging ? qsTr("Battery %n percent, charging", "", root.percent) : qsTr("Battery %n percent", "", root.percent)
 
     Row {
         id: row
