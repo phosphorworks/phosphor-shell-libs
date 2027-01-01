@@ -819,18 +819,35 @@ private Q_SLOTS:
         QCOMPARE(names(desktop()), (List{"a", "c"}));
     }
 
+    void fileThatDisappears_data()
+    {
+        QTest::addColumn<bool>("isAllGone");
+        QTest::addColumn<FileActionError>("error");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("only its files") << false << FileActionError::ChangedSince
+                                        << QStringLiteral("another program changed \"top/");
+        QTest::newRow("the folder too") << true << FileActionError::SourceMissing
+                                        << QStringLiteral("is not there any more");
+    }
+
     void fileThatDisappears()
     {
+        QFETCH(bool, isAllGone);
+        QFETCH(FileActionError, error);
+        QFETCH(QString, reason);
         QVERIFY(putFolder(from("top")) && put(from("top/x"), "x") && put(from("top/y"), "y"));
-        FileCalls::setHook([](const Call& call) {
+        FileCalls::setHook([isAllGone](const Call& call) {
             if (call.function == "mkdirat") {
                 ::unlink(from("top/x").constData());
                 ::unlink(from("top/y").constData());
+                if (isAllGone) {
+                    ::rmdir(from("top").constData());
+                }
             }
             return 0;
         });
         // Its list is read before the first folder is made.
-        failsWithNothingLeft("top", FileActionError::SourceMissing, "is not there any more");
+        failsWithNothingLeft("top", error, qPrintable(reason));
     }
 
     void fileThatChanges_data()

@@ -58,6 +58,10 @@ private:
         // The read of a deleted entry can give another error.
         if (fault.kind == Kind::Source && !canBeThere(m_source.folder.get(), m_source.name)) {
             fault.error = ENOENT;
+        } else if (fault.kind == Kind::Source && fault.error == ENOENT && !fault.path.isEmpty()
+                   && fault.path != m_source.name) {
+            // Only a file in the entry is gone. So the original is not missing, and a second try can work.
+            fault.kind = Kind::Changed;
         }
         ActionProblem problem = copyProblem(m_plan.target.folder, fault, m_source.name, m_plan.isMove);
         const bool stopsEach = stopsEachCopy(fault, problem);

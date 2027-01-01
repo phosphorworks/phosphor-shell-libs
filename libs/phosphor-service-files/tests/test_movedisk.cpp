@@ -275,6 +275,41 @@ private Q_SLOTS:
         }
     }
 
+    void fileThatDisappears_data()
+    {
+        QTest::addColumn<bool>("isUndo");
+        QTest::newRow("move") << false;
+        QTest::newRow("undo") << true;
+    }
+
+    /// The file goes after the record of the source has the list of its folder, and before the record opens the
+    /// file. The entry itself is still there.
+    void fileThatDisappears()
+    {
+        QFETCH(bool, isUndo);
+        QVERIFY(putTop());
+        if (isUndo) {
+            ENDS(move({"top"}), NoError);
+        }
+        const QByteArray source = isUndo ? at("top") : from("top");
+        // The count of the progress opens the file first, and it tells no lost file. The record is the second.
+        std::atomic<int> opens = 0;
+        std::atomic<bool> isGone = false;
+        FileCalls::setHook([&opens, &isGone, source](const Call& call) {
+            if (call.function == "openat" && call.from == "y" && call.folder == source && ++opens == 2) {
+                isGone = ::unlink(QByteArray(source + "/y").constData()) == 0;
+            }
+            return 0;
+        });
+        const FileActionResult result = isUndo ? undo() : move({"top"});
+        QVERIFY(isGone);
+        ENDS(result, ChangedSince);
+        QVERIFY2(result.reason.contains(QLatin1String("another program changed \"top/y\"")), qPrintable(result.reason));
+        QCOMPARE(names(source), (List{"in", "l"}));
+        QCOMPARE(names(source + "/in"), List{"x"});
+        QCOMPARE(names(isUndo ? from() : desktop()), List());
+    }
+
     /// The change comes in the middle of the removal.
     void lateFileStays_data()
     {
