@@ -5,6 +5,8 @@
 
 #include "nametext.h"
 
+#include <PhosphorServiceFiles/FileType.h>
+
 #include <QMimeDatabase>
 
 #include <sys/stat.h>
@@ -31,7 +33,9 @@ FileFacts factsOf(const QByteArray& folder, const QByteArray& name, const Node& 
     }
     const QList<QMimeType> types = QMimeDatabase().mimeTypesForFileName(decodeUtf8(name));
     facts.mimeType = types.isEmpty() ? QStringLiteral("application/octet-stream") : types.constFirst().name();
-    facts.kind = facts.mimeType.startsWith(QLatin1String("image/")) ? EntryKind::Picture : EntryKind::File;
+    facts.kind = facts.mimeType.startsWith(QLatin1String("image/")) ? EntryKind::Picture
+        : isArchiveType(facts.mimeType)                             ? EntryKind::Archive
+                                                                    : EntryKind::File;
     return facts;
 }
 

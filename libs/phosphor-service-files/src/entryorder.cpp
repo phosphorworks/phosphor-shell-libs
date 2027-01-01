@@ -10,6 +10,16 @@
 
 namespace PhosphorServiceFiles {
 
+namespace {
+
+/// The user has the archives among the other files, in the order of their types.
+EntryKind kindInOrder(EntryKind kind)
+{
+    return kind == EntryKind::Archive ? EntryKind::File : kind;
+}
+
+} // namespace
+
 bool EntryOrder::operator()(const FileEntry& a, const FileEntry& b) const
 {
     const bool aIsFolder = a.kind == EntryKind::Folder;
@@ -20,7 +30,7 @@ bool EntryOrder::operator()(const FileEntry& a, const FileEntry& b) const
     auto order = std::strong_ordering::equal;
     switch (key) {
     case SortKey::Type:
-        order = a.kind <=> b.kind;
+        order = kindInOrder(a.kind) <=> kindInOrder(b.kind);
         if (std::is_eq(order)) {
             order = a.mimeType.compare(b.mimeType) <=> 0;
         }

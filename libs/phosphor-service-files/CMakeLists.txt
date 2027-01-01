@@ -66,6 +66,7 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileOpener.h
     include/PhosphorServiceFiles/FileShare.h
     include/PhosphorServiceFiles/FileTransfer.h
+    include/PhosphorServiceFiles/FileType.h
     include/PhosphorServiceFiles/NodeId.h
     include/PhosphorServiceFiles/SameDiskFolders.h
     include/PhosphorServiceFiles/TrashState.h

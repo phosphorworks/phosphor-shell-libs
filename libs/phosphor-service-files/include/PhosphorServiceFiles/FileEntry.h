@@ -26,6 +26,8 @@ enum class EntryKind : quint8 {
     Picture,
     /// Each other entry, also a dangling link, a FIFO and a socket.
     File,
+    /// A file with a MIME type of an archive (`isArchiveType()`).
+    Archive,
 };
 Q_ENUM_NS(EntryKind)
 
@@ -48,7 +50,7 @@ Q_ENUM_NS(FolderState)
 enum class SortKey : quint8 {
     /// The label, with the rules of the user's language and numbers by value.
     Name,
-    /// The kind, then the MIME type.
+    /// The kind, then the MIME type. An archive counts as a `File` here.
     Type,
     Size,
     Modified,

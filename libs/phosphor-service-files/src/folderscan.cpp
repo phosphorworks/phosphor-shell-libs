@@ -11,6 +11,7 @@
 #include "nametext.h"
 
 #include <PhosphorServiceFiles/FileName.h>
+#include <PhosphorServiceFiles/FileType.h>
 
 #include <QDir>
 #include <QFile>
@@ -120,6 +121,8 @@ void readEntry(const QMimeDatabase& types, int folder, const QString& path, Scan
         readDesktopFile(folder, path, record, languages);
     } else if (entry.mimeType.startsWith(QLatin1String("image/"))) {
         entry.kind = EntryKind::Picture;
+    } else if (isArchiveType(entry.mimeType)) {
+        entry.kind = EntryKind::Archive;
     }
 }
 

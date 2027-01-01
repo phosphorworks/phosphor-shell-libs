@@ -26,6 +26,7 @@ enum Kind : quint8 {
     /// Only a file of this kind gets a preview.
     Picture = 3,
     File = 4,
+    Archive = 5,
     /// The trash of the user. It is not a file of the folder, so it has no
     /// rename. The gap leaves room for more kinds of files.
     Trash = 100,

@@ -51,6 +51,7 @@ static_assert(int(Files::EntryKind::AppLink) == IconKind::AppLink);
 static_assert(int(Files::EntryKind::LocationLink) == IconKind::LocationLink);
 static_assert(int(Files::EntryKind::Picture) == IconKind::Picture);
 static_assert(int(Files::EntryKind::File) == IconKind::File);
+static_assert(int(Files::EntryKind::Archive) == IconKind::Archive);
 
 namespace {
 
@@ -203,6 +204,7 @@ private Q_SLOTS:
     {
         const DesktopHome home;
         home.add(u"notes.txt"_s);
+        home.add(u"old-layouts.zip"_s);
         home.add(u"server.desktop"_s, "[Desktop Entry]\nType=Link\nName=Studio server\nURL=sftp://example.org/\n");
         home.add(u"game.desktop"_s, "[Desktop Entry]\nType=Application\nName=Browser\nExec=true\nIcon=none\n");
         QVERIFY(QDir().mkdir(home.folder + u"/Projects"_s));
@@ -215,8 +217,10 @@ private Q_SLOTS:
         const IconScene scene(&files);
         QTRY_COMPARE(files.state(), Files::FolderState::Ready);
         QCOMPARE(files.folder(), home.folder);
-        QTRY_COMPARE(IconScene::icons(scene.first).size(), 6);
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 7);
 
+        QCOMPARE(glyph(scene, "old-layouts.zip"), u"package"_s);
+        QCOMPARE(glyph(scene, "notes.txt"), u"file"_s);
         QCOMPARE(glyph(scene, "Projects"), u"folder"_s);
         QCOMPARE(glyph(scene, "Archive"), u"folder"_s);
         QCOMPARE(mark(scene, "Archive"), u"link"_s);

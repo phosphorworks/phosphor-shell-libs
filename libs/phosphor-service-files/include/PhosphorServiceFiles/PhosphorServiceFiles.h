@@ -31,6 +31,7 @@
  *   - `NodeId`: which file a row shows, for the actions.
  *   - `displayText()` and `checkFileName()`: file names as text for the user,
  *     and the check of a new name.
+ *   - `isArchiveType()`: the rule which files are archives.
  */
 
 #include <PhosphorServiceFiles/AppLinks.h>
@@ -43,6 +44,7 @@
 #include <PhosphorServiceFiles/FileOpener.h>
 #include <PhosphorServiceFiles/FileShare.h>
 #include <PhosphorServiceFiles/FileTransfer.h>
+#include <PhosphorServiceFiles/FileType.h>
 #include <PhosphorServiceFiles/NodeId.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceFiles/SameDiskFolders.h>

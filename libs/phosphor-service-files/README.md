@@ -58,6 +58,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark that makes a stack on a letter too high. A letter can have four marks, and six more marks that have a width. Two more letters can join below it, and more in the scripts of India. Duployan shorthand and the Indic Siyaq numbers become U+FFFD, because the text after them goes back over them. The break U+200B, the joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `hasVisibleText()` | False for a text that shows nothing, such as only spaces and joiners. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
+| `isArchiveType()` | True for the MIME type of an archive. It is the rule for the kind `Archive`. |
 
 ## Use
 
@@ -220,6 +221,12 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - `mayLaunch` is true for a `.desktop` file with `Type=Application` that may start (see "App links"). Only then is its
   `Name` the label. A location link always shows its `Name`.
 - A `.desktop` file that is larger than 1 MiB is a plain file. So is one that has no valid group `Desktop Entry`.
+- The kind `Archive` is for a file with a type of an archive, such as `.zip`, `.7z`, `.rar`, `.tar` or a compressed
+  `.tar`. `isArchiveType()` has an exact list of types, and the parents of a type do not count. So a document or a
+  package for an app, such as `.odt`, `.jar`, `.deb` or `.rpm`, is a `File`, and so are a disk image and a single
+  compressed file (`.txt.gz`). A package that has no type of its own in the MIME database, such as `.pkg.tar.zst` or
+  `.gem`, is an `Archive`. The rare formats that are not in the list, such as `.sitx`, `.dar` and `.bcpio`, are a
+  `File`. With `SortKey::Type`, the archives are among the other files.
 - All text of an entry comes from other programs. Only `label` is safe to show. Check `url` before you open it.
 - `mayLaunch` is the right at the time of the scan, and it follows the store of the approvals. `AppLinks::launch()`
   checks again, because the file can change between the scan and the start.

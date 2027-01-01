@@ -2215,6 +2215,7 @@ private Q_SLOTS:
         });
         IconFilesModel files(sampleFiles());
         files.add({.fileName = "old.desktop", .kind = IconKind::AppLink, .isSymlink = true, .label = u"old.desktop"_s});
+        files.add({.fileName = "old-layouts.zip", .kind = IconKind::Archive, .label = u"old-layouts.zip"_s});
         const IconScene scene(&files);
         const auto reads = [&scene](const QByteArray& name) {
             return QAccessible::queryAccessibleInterface(scene.icon(name));
@@ -2227,6 +2228,7 @@ private Q_SLOTS:
         QCOMPARE(reads("Notes.txt")->text(QAccessible::Description), QString());
         QCOMPARE(reads("browser.desktop")->text(QAccessible::Name), u"Browser"_s);
         QCOMPARE(reads("server.desktop")->text(QAccessible::Description), u"Link to a location"_s);
+        QCOMPARE(reads("old-layouts.zip")->text(QAccessible::Description), u"Archive"_s);
         QCOMPARE(reads("old.desktop")->text(QAccessible::Description), u"App, Link, Launching not allowed"_s);
         QVERIFY(folder->state().selectable);
         QVERIFY(!folder->state().selected);
