@@ -61,6 +61,10 @@ target_link_libraries(test_applaunch PRIVATE Qt6::DBus)
 target_compile_definitions(test_applaunch
     PRIVATE LAUNCHED_APP="$<TARGET_FILE:phosphordesktoplaunch_launchedapp>")
 add_dependencies(test_applaunch phosphordesktoplaunch_launchedapp)
+# The thread of a look-up. The library does not export it.
+phosphorshelllauncher_add_test(test_lookupthread)
+target_sources(test_lookupthread PRIVATE ../src/lookupthread.cpp)
+target_include_directories(test_lookupthread PRIVATE ../src)
 # ClipboardProvider, against a fake service. The provider talks to its
 # service purely by name, so the fake is the contract.
 phosphorshelllauncher_add_test(test_clipboardprovider)

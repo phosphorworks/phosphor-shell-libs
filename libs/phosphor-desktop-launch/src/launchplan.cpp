@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <utility>
 
 #include <fcntl.h>
@@ -70,6 +71,15 @@ QString absolutePath(const QString& path, const QString& base)
     return base.startsWith(u'/') ? QString(base + u'/' + path) : QString();
 }
 
+/// The folders of the system for a program with no `PATH`. With no list, Qt
+/// would read the environment, which another thread can change.
+QStringList defaultFolders()
+{
+    QByteArray text(qsizetype(::confstr(_CS_PATH, nullptr, 0)), '\0');
+    ::confstr(_CS_PATH, text.data(), std::size_t(text.size()));
+    return QFile::decodeName(text.constData()).split(u':', Qt::SkipEmptyParts);
+}
+
 /// True when a terminal can start a program that this program does not find.
 /// It can have another `PATH`, and some give the word to a shell, which can
 /// read a whole command in it. It reads a name with a "-" at the start as an
@@ -97,8 +107,7 @@ public:
             return findProgram(name, m_context.variables);
         }
         if (!name.contains(u'/') && !m_context.variables.contains(QStringLiteral("PATH"))) {
-            // It looks into the default folders of the system then.
-            return QStandardPaths::findExecutable(name);
+            return QStandardPaths::findExecutable(name, defaultFolders());
         }
         return findProgram(name.contains(u'/') ? absolutePath(name, m_base) : name, m_context.variables,
                            m_context.home);

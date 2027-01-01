@@ -9,15 +9,18 @@
 #include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorShellLauncher/CommandProvider.h>
 #include <PhosphorShellLauncher/DesktopEntry.h>
+#include <PhosphorShellLauncher/PreparedStart.h>
 
 #include <QDBusConnection>
 #include <QDir>
 #include <QFile>
+#include <QFuture>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QVariantMap>
 
 #include <optional>
+#include <utility>
 
 using namespace PhosphorShellLauncher;
 using PhosphorRegistry::ILauncherProvider;
@@ -569,6 +572,119 @@ private Q_SLOTS:
         }
     }
 
+    void preparedAppStarts()
+    {
+        QVERIFY(qputenv("OF_THE_SHELL", "x"));
+        const auto entry = entryOf("Exec=app a %c\nPath=" + path(QStringLiteral("home")).toUtf8());
+        QVERIFY(entry);
+        LaunchOptions options;
+        options.activationToken = QStringLiteral("not this one");
+        options.removedVariables = {QStringLiteral("OF_THE_SHELL")};
+        const auto future = AppsProvider::prepare(*entry, options);
+        QTRY_VERIFY(future.isFinished());
+        QVERIFY(qunsetenv("OF_THE_SHELL"));
+        const auto prepared = future.result();
+        QVERIFY(prepared);
+        QVERIFY(hasNoRun());
+
+        QVERIFY(prepared->start(QStringLiteral("a token")));
+        const auto run = takeRun();
+        QVERIFY(run);
+        QCOMPARE(
+            run->arguments,
+            (QStringList{path(QStringLiteral("bin/app")), QStringLiteral("a"), QStringLiteral("My \"best\" app")}));
+        QCOMPARE(run->folder, path(QStringLiteral("home")));
+        QCOMPARE(run->variables.value(QStringLiteral("XDG_ACTIVATION_TOKEN")), QStringLiteral("a token"));
+        QVERIFY(!run->variables.contains(QStringLiteral("OF_THE_SHELL")));
+    }
+
+    /// The thread reads no environment, because this program can change it.
+    void prepareTakesTheEnvironmentOfTheCall()
+    {
+        QVERIFY(qputenv("OF_THE_CALL", "before"));
+        const auto entry = entryOf("Exec=app");
+        QVERIFY(entry);
+        const auto future = AppsProvider::prepare(*entry);
+        QVERIFY(qputenv("PATH", "/nowhere"));
+        QVERIFY(qputenv("OF_THE_CALL", "after"));
+        QTRY_VERIFY(future.isFinished());
+        const auto prepared = future.result();
+        QVERIFY(prepared);
+        const auto started = prepared->start({});
+        QVERIFY(qunsetenv("OF_THE_CALL"));
+        QVERIFY(started);
+        const auto run = takeRun();
+        QVERIFY(run);
+        QCOMPARE(run->variables.value(QStringLiteral("OF_THE_CALL")), QStringLiteral("before"));
+    }
+
+    /// The look-up in so many folders takes much longer than the call.
+    void prepareDoesNotWaitForTheFiles()
+    {
+        QVERIFY(qputenv("PATH", QByteArray("/nowhere/at/all:").repeated(500000)));
+        const auto entry = entryOf("Exec=nowhere");
+        QVERIFY(entry);
+        const auto future = AppsProvider::prepare(*entry);
+        const bool isOver = future.isFinished();
+        QVERIFY(qputenv("PATH", path(QStringLiteral("bin")).toUtf8()));
+        QVERIFY(!isOver);
+        QTRY_VERIFY_WITH_TIMEOUT(future.isFinished(), 60000);
+        QVERIFY(!future.result());
+    }
+
+    void prepareTellsTheReason()
+    {
+        const auto entry = entryOf("Exec=nowhere");
+        QVERIFY(entry);
+        const auto future = AppsProvider::prepare(*entry);
+        QTRY_VERIFY(future.isFinished());
+        QVERIFY(!future.result());
+        QVERIFY2(future.result().error().contains(QStringLiteral("The program is missing")),
+                 qPrintable(future.result().error()));
+    }
+
+    /// A start can come long after the look-up.
+    void preparedAppThatIsGone()
+    {
+        const QString program = install(QStringLiteral("bin/gone"));
+        const auto entry = entryOf("Exec=gone");
+        QVERIFY(entry);
+        const auto future = AppsProvider::prepare(*entry);
+        QTRY_VERIFY(future.isFinished());
+        const auto prepared = future.result();
+        QVERIFY(prepared);
+        QVERIFY(QFile::remove(program));
+        const auto started = prepared->start({});
+        QVERIFY(!started);
+        QVERIFY2(started.error().contains(program), qPrintable(started.error()));
+
+        const QString folder = path(QStringLiteral("folder"));
+        QVERIFY(QDir().mkpath(folder));
+        const auto other = entryOf("Exec=app\nPath=" + folder.toUtf8());
+        QVERIFY(other);
+        const auto second = AppsProvider::prepare(*other);
+        QTRY_VERIFY(second.isFinished());
+        QVERIFY(second.result());
+        QVERIFY(QDir().rmdir(folder));
+        QVERIFY(!second.result()->start({}));
+        QVERIFY(hasNoRun());
+    }
+
+    void preparedStartIsAValue()
+    {
+        const auto entry = entryOf("Exec=app");
+        QVERIFY(entry);
+        const auto future = AppsProvider::prepare(*entry);
+        QTRY_VERIFY(future.isFinished());
+        QVERIFY(future.result());
+        PreparedStart first = *future.result();
+        const PreparedStart second = std::move(first);
+        QVERIFY(second.start({}));
+        QVERIFY(takeRun());
+        QVERIFY(first.start({})); // a move leaves it as it was
+        QVERIFY(takeRun());
+    }
+
     void hostCanTakeTheStart()
     {
         QVERIFY(entryOf("Exec=app"));
@@ -631,6 +747,16 @@ private Q_SLOTS:
         QVERIFY(AppsProvider::launch(*entry));
         QTRY_COMPARE(app.calls.size(), 2);
         QVERIFY(app.calls.constLast().isEmpty());
+
+        // There is no file to look up.
+        const auto future = AppsProvider::prepare(*entry);
+        QVERIFY(future.isFinished());
+        const auto prepared = future.result();
+        QVERIFY(prepared);
+        QCOMPARE(app.calls.size(), 2);
+        QVERIFY(prepared->start(QStringLiteral("a token")));
+        QTRY_COMPARE(app.calls.size(), 3);
+        QCOMPARE(app.calls.constLast().value(QStringLiteral("activation-token")).toString(), QStringLiteral("a token"));
         bus.unregisterService(QStringLiteral("org.example.Bus-App"));
         QDBusConnection::disconnectFromBus(QStringLiteral("app"));
     }
@@ -642,6 +768,16 @@ private Q_SLOTS:
         QVERIFY(entry);
         QVERIFY(AppsProvider::launch(*entry));
         QVERIFY(takeRun());
+    }
+
+    void prepareOfAnAppWithNoCommandAndNoName()
+    {
+        DesktopEntry entry;
+        entry.filePath = path(QStringLiteral("app.desktop"));
+        entry.dbusActivatable = true;
+        const auto future = AppsProvider::prepare(entry);
+        QTRY_VERIFY(future.isFinished());
+        QVERIFY(!future.result());
     }
 
     /// The launcher does not list an app that nothing can start.

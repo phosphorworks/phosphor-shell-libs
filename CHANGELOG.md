@@ -134,6 +134,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `AppsProvider::setLaunchCallback()` gives the start of a row to the host. `CommandProvider` has
   `setTerminalCommand()` and `setRemovedVariables()`. An app that has only a D-Bus name starts.
   (phosphorworks/workspace#287)
+- phosphor-shell-launcher: `AppsProvider::prepare()` looks up an app in another thread and starts nothing. A disk
+  that does not answer does not hold the interface in this look-up. `PreparedStart::start()` takes the activation token
+  and starts the app. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopIcons` shows the icons of one monitor, with previews of pictures, three sizes, a
   selection frame, keys and a field for a rename. `IconSelection` is the selection of all monitors. The view asks the
   app for each action with a signal. (phosphorworks/workspace#287)

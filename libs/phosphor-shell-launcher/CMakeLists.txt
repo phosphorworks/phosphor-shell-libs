@@ -67,6 +67,7 @@ set(phosphorshelllauncher_public_HDRS
     include/PhosphorShellLauncher/FuzzyMatcher.h
     include/PhosphorShellLauncher/DesktopEntry.h
     include/PhosphorShellLauncher/LauncherModel.h
+    include/PhosphorShellLauncher/PreparedStart.h
     # The built-in ILauncherProvider implementations.
     include/PhosphorShellLauncher/ActionsProvider.h
     include/PhosphorShellLauncher/AppsProvider.h
@@ -95,6 +96,10 @@ set(phosphorshelllauncher_SRCS
     src/windowsprovider.cpp
     src/launchhelpers.cpp
     src/launchhelpers_p.h
+    src/lookupthread.cpp
+    src/lookupthread_p.h
+    src/preparedstart.cpp
+    src/preparedstart_p.h
 )
 
 if(NOT COMMAND phosphor_install_targets)
