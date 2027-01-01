@@ -97,7 +97,6 @@ DesktopIcons {
         id: iconMenu
         anchors.fill: parent
         canPaste: root.clipboardHasFiles
-        hasArchiver: root.hasArchiver
         onRenameRequested: view.renameSelected()
         // Empty text for a source with no role `fileId`.
         function trashSelected() {
@@ -313,8 +312,8 @@ each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
 `IconMenu.openFor(selection, position)` reads the roles `kind`, `label`, `isSymlink` and `mayLaunch` of the selected
 icons at that moment, and shows the menu for them. Each signal asks the app for one action on `selection.names`.
 
-- **What is possible:** `apps`, `appActions`, `canPaste`, `hasArchiver`, `pinned` and `trashIsEmpty`. The app sets them
-  for the present selection. Without `hasArchiver`, "Pack into an archive" is absent.
+- **What is possible:** `apps`, `appActions`, `canPaste`, `pinned` and `trashIsEmpty`. The app sets them for the present
+  selection.
 - **The names** in `apps` and `appActions` come from other programs. They must be safe to show, as `label`.
 - **An app that the user did not allow** has a dim "Open", and so do its actions. With one in the selection, "Open all"
   is dim too. "Allow launching" gives `launchingRequested(true)`. The app then shows the command and asks, because the
@@ -365,6 +364,21 @@ The app puts a dialog in the middle of the monitor on which the user started the
 `FileTasks` is a card for the place of the notifications. The app gives plain values in `tasks`, and the card makes each
 sentence from them. The comment in `FileTasks.qml` lists the values.
 
+- **A new archive** is a task with `archive`, the name that the app gave to `pack()`. The file can get a number. While
+  it works, the card says for example "Pack Projects into Projects.zip" or "Pack 3 items into Archive.zip". A good end
+  shows nothing. A failure has one `cause` for all of it, because there is no archive then: "The disk is full.
+  Archive.zip is not made." Each value comes from the result of `FileActions::pack()` in phosphor-service-files. Give
+  these at the end:
+
+  | Value | From | The card says |
+  | --- | --- | --- |
+  | `cause` | The error of the failure, or that of the result when `failures` is empty. `"canceled"` for a stop by the user. Empty for a good end. | The sentence of the cause. For `"specialFile"`, it is "A pipe, a socket or a device cannot be packed." |
+  | `cause` `"nameNotPackable"`, `refusedLabel` | `NameNotPackable` and `displayText()` of `refusedName` | "An archive cannot hold the name back\slash.txt." |
+  | `newLabel` | `displayText()` of the `newName` of the failure | "Archive.zip can be on the desktop.", and not that it is not made. There is no "Try again" then, and no sentence for `hiddenRest`. |
+  | `hiddenRest` | the first one of `hiddenNames` | After the other sentences, "A hidden part of it stays on the desktop." This is so after a stop by the user too. Without a `cause`, it says nothing. |
+  | `targetFolder` | `targetFolder` of the failure, as for a copy | For example "The desktop folder was moved. Archive.zip is not made. A hidden part of Archive.zip stays in it." With `"moved"` and `"deleted"`, there is no "Try again". |
+
+  "Try again" gives `retried()` with all of `fileNames`, because the archive needs each item.
 - **A new link that failed** is a task with only `id`, `link` ("app" or "location"), `label` and `cause`. For example,
   the card says "The disk is full. The link to Studio server is not made." A new link that works is no task. The user
   can type or paste any text as the name, so the app makes `label` safe to show, as each other name.
@@ -379,7 +393,7 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   says for example "Another program changed the files. The rename of notes.txt is not undone." or "Another program
   changed the files. 1 of 3 items is changed back." It has no "Try again", because the step of the undo is gone. An old
   name that is taken now has the cause `"changed"`. The cause `"missing"` has the same sentence. When it is the new
-  file, copy, folder or link that is gone, no other sentence follows.
+  file, copy, folder, link or archive that is gone, no other sentence follows.
 - **Each undo that failed** needs a new `id`. Thus a screen reader hears each of them.
 - **An undo that did all of it** shows no card, also with a `cause`.
 - **An undo that brought an item back with a loss** is not a good end. Give the names of such items as `partial`. The
@@ -415,10 +429,10 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   lost files or has a hidden name. For example, "The move of Projects is not undone. The one in Work has only a part of
   its files." When `failures` is empty and the undo has an error, give `cause` from the error of the result.
 - **An undo and the trash.** `inTrash` tells what the app knows. Give `"seen"` only when the item was seen in the trash
-  after the failure. The card then says "notes.txt is still in the trash." Give `"maybe"` only when an undo of a copy or
-  a new file began to move it to the trash, and nobody can see where it is. The card then says "The copy of notes.txt
-  can be in the trash." Without a value, the card says only that the action is not undone. For several items, the card
-  tells only the count.
+  after the failure. The card then says "notes.txt is still in the trash." Give `"maybe"` only when an undo of a copy, a
+  new file or a new archive began to move it to the trash, and nobody can see where it is. For an archive,
+  `canBeInTrash` of the failure tells that. The card then says "The copy of notes.txt can be in the trash." Without a
+  value, the card says only that the action is not undone. For several items, the card tells only the count.
 - **An undo of a "Replace" that changed nothing.** The replaced file was not in the trash any more, nobody could see it
   there, or the library cannot use that trash. The card then says "The copy of Projects is not undone. The old Projects
   is not in the trash any more." or "The move of Projects is not undone. The old Projects can be in the trash." Give the

@@ -6,9 +6,9 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies and moves of the desktop, and what failed of the new links, renames, undos and the emptied trash, as a
-// card at the place of the notifications. It takes no keyboard focus when it shows. A task shows while it runs, and
-// after its end only when it has something to tell.
+// The copies, the moves and the new archives of the desktop, and what failed of the new links, renames, undos and the
+// emptied trash, as a card at the place of the notifications. It takes no keyboard focus when it shows. A task shows
+// while it runs, and after its end only when it has something to tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
 // second click does not stop the task that is there now, and does not close a message that the user did not read.
@@ -49,6 +49,16 @@ import "transfertexts.js" as Texts
 //                  after the failure, "maybe" when nobody could look there, "gone" when it is not there any more.
 //                  Else empty.
 //
+// A new archive has `id`, `count`, `label`, `current`, `value`, `rate` and `isEnded` as above, and these values:
+//
+//   archive        the name that the app asked for, such as "Projects.zip", safe to show. The file can get a number.
+//   cause          after the end: as in `failures`, or "nameNotPackable". Empty for a good end.
+//   refusedLabel   with "nameNotPackable": the name that no archive can hold, safe to show
+//   newLabel       the disk did not show if the complete archive is there. Its name, safe to show. Else empty.
+//   hiddenRest     the hidden name of a part that could not be removed
+//   targetFolder   as in `failures`, for the desktop folder
+//   fileNames      the names of all items as the app gave them, for a second try
+//
 // A new link that failed has only these values. The app removes the task when the user tries again in the dialog:
 //
 //   id             as above, and another one for each try
@@ -66,14 +76,15 @@ import "transfertexts.js" as Texts
 // An undo that failed has only these values:
 //
 //   id             as above, and another one for each undo that failed
-//   undo           what the user wanted to undo: "rename", "move", "trash", "copy", "newFile", "newFolder" or "newLink"
+//   undo           what the user wanted to undo: "rename", "move", "trash", "copy", "newFile", "newFolder", "newLink"
+//                  or "newArchive"
 //   label          the name of the one item, safe to show
 //   count, done    for more than one item: how many there are, and how many of them are changed back
 //   cause          as in `failures`, of the first item that is not back. "missing" has the sentence of "changed".
 //                  "oldMissing" has no sentence: the undo changed nothing, because the replaced file did not come out
 //                  of the trash, and `oldInTrash` tells it.
 //   inTrash        for one item: "seen" when the item of "trash" was seen in the trash after the failure. "maybe" when
-//                  the item of "copy" or "newFile" can be in the trash and nobody can see it. Else empty.
+//                  the item of "copy", "newFile" or "newArchive" can be in the trash and nobody can see it. Else empty.
 //   partial        for "trash", and for the undo of a "Replace": the names of the items that are back from the trash
 //                  with only a part of their files, safe to show.
 //                  `done` counts them too, and `cause` is the first one of the other failures.
@@ -111,7 +122,7 @@ Rectangle {
     property var tasks: []
 
     signal stopped(var id)
-    // "Try again". `fileNames` has only what failed.
+    // "Try again". `fileNames` has only what failed. For a new archive, it has all items.
     signal retried(var id, var fileNames)
     signal dismissed(var id)
 
@@ -250,7 +261,7 @@ Rectangle {
                 Component.onCompleted: _tell()
 
                 width: column.width
-                iconName: _task.isMove === true ? "folder" : "copy"
+                iconName: _task.archive ? "package" : _task.isMove === true ? "folder" : "copy"
                 text: Texts.transferTitle(_task)
                 status: _isOver ? "failed" : "working"
                 value: _task.value ?? -1

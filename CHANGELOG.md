@@ -159,6 +159,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   values that the app gives and asks for each action with a signal. `PopupMenu` shows any list of entries at a
   position. Each menu and submenu is a popup window, so it can show in front of the windows.
   (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `FileTasks` shows a new archive. A task with `archive` has the name of the archive, and a
+  failure has one `cause` for all of it. The undo of it is `"newArchive"`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `IconMenu` is the menu of the selected icons: a file, a picture, a folder, a link to an app or
   to a location, the trash, or several icons. It opens no app that the user did not allow, and it asks the app for each
   action with a signal. (phosphorworks/workspace#287)

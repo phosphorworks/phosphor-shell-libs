@@ -72,7 +72,6 @@ constexpr auto kQml = R"(
                 appActions: [{ id: "new-window", name: "Neues Fenster" },
                              { id: "new-private-window", name: "Neues privates Fenster" }]
                 canPaste: true
-                hasArchiver: true
                 trashIsEmpty: false
                 onClosed: ++root.closedCount
 
@@ -289,19 +288,12 @@ private Q_SLOTS:
     {
         IconScene s({icon("a", IconKind::Folder)});
         s.menu->setProperty("canPaste", false);
-        s.menu->setProperty("hasArchiver", false);
         s.openMenu();
         const QStringList rows = MenuScene::rows(s.main);
         QVERIFY(rows.contains(u"~Paste into the folder"_s));
-        QVERIFY(!rows.contains(u"Pack into an archive"_s));
         s.click(s.main, u"Paste into the folder"_s);
         QCOMPARE(s.asked(), QStringList());
         QVERIFY(s.isShown());
-
-        IconScene several({kFile, icon("b", IconKind::File)});
-        several.menu->setProperty("hasArchiver", false);
-        several.openMenu();
-        QVERIFY(!MenuScene::rows(several.main).contains(u"Pack into an archive"_s));
 
         IconScene trash({icon("a", IconKind::Trash)});
         trash.menu->setProperty("trashIsEmpty", true);
