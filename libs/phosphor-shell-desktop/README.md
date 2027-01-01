@@ -287,7 +287,8 @@ The model of the files has these roles for the view:
   approval, so the app looks at `mayLaunch`, asks the user first, and starts nothing before the answer.
 - **`problem`** shows a message in place of the icons, for a desktop folder that does not exist or cannot be read.
   `folderRequested()` asks the app to make the folder.
-- **A preview** loads in another thread and in a small size. The icon of the kind shows until then, or when it fails.
+- **A preview** loads in another thread and in a small size. The icon of the kind shows until then, or when
+  a new content does not load. When only the name is new and the load fails, the old picture stays.
 
 ## The menu of the desktop
 

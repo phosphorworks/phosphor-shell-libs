@@ -891,8 +891,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   more after the icons had the focus. (phosphorworks/workspace#287)
 - phosphor-service-files, phosphor-shell-desktop: a desktop icon shows the preview of a picture whose file was away for
   a moment while it loaded. Before, the icon kept the symbol of a picture file. When the content of a picture changes,
-  the old preview stays until the new one is there. `DesktopFolderModel` has the new role `changed`, and a source of
-  `DesktopIcons` must have it. (phosphorworks/workspace#287)
+  the old preview stays until the new one is there. It also stays when a rename is undone while the picture loads.
+  `DesktopFolderModel` has the new role `changed`, and a source of `DesktopIcons` must have it.
+  (phosphorworks/workspace#287, phosphorworks/workspace#387)
 - phosphor-shell-widgets: a `ShellSurface` that goes away takes the item of its shadow with it. Before, each surface left
   one behind.
 - phosphor-shell-widgets: a `ShellIcon` that changes or goes while its drawing loads no longer leaves the picture
