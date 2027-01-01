@@ -6,8 +6,9 @@ import Phosphor.Design
 
 // The content of a picture file. It loads in another thread, and in a small size.
 //
-// While the same file loads again for a new content or a new name, the old picture stays. It goes when the load
-// fails, and at once when the item gets another file or another size. The icon shows its symbol while `ready` is false.
+// While the same file loads again for a new content or a new name, the old picture stays. It goes when the load of a
+// new content fails, and at once when the item gets another file or another size. The icon shows its symbol while
+// `ready` is false.
 Artwork {
     id: root
 
@@ -29,6 +30,8 @@ Artwork {
     property real _loadedModified
     // The picture that shows. `next` has it too, so it comes from the cache.
     property url _shown
+    // The time of the content that shows.
+    property real _shownModified
 
     function _isSame(): bool {
         return fileId === _loadedId && path === _loadedPath && modified === _loadedModified;
@@ -58,8 +61,11 @@ Artwork {
             return;
         if (next.status === Image.Ready) {
             _shown = next.source;
+            _shownModified = _loadedModified;
         } else if (next.status === Image.Error) {
-            _shown = "";
+            // Only the name of the file is new, and the file can have its old name again. So the picture is still right.
+            if (_loadedModified !== _shownModified)
+                _shown = "";
             // The file changed during the load.
             if (_loadedUrl !== _wanted)
                 Qt.callLater(_load);

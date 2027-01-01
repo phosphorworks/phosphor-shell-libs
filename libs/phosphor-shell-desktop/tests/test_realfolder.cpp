@@ -604,6 +604,61 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings.filter(QRegularExpression(u"[ab]\\.png"_s)), QStringList());
     }
 
+    /// The load of the new name fails, because the file has its old name again or is broken. The view
+    /// cannot tell which of the two it is until the model looks at the folder.
+    void aNewNameThatFails_data()
+    {
+        QTest::addColumn<bool>("isBroken");
+        QTest::addColumn<QColor>("after");
+        QTest::newRow("the old name comes back") << false << QColor(Qt::red);
+        QTest::newRow("a broken content") << true << QColor();
+    }
+    void aNewNameThatFails()
+    {
+        QFETCH(const bool, isBroken);
+        QFETCH(const QColor, after);
+        const DesktopHome home;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        const QString oldPath = home.folder + u"/a.png"_s;
+        const QString newPath = home.folder + u"/b.png"_s;
+        Files::DesktopFolderModel files;
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        const LoadCounter counter(scene.engine, scene.icon("a.png"));
+        PictureGate before(scene.engine, home.path(u"before.png"_s));
+        before.reach();
+        PictureGate last(scene.engine, home.path(u"last.png"_s));
+        QVERIFY(QFile::rename(oldPath, newPath));
+        scene.places->rename(QByteArray("a.png"), QByteArray("b.png"));
+        QTRY_COMPARE(counter.running(), QStringList{u"b.png"_s});
+
+        // No event comes to the view until the load has failed.
+        if (isBroken) {
+            home.add(u"b.png"_s, "text");
+        } else {
+            QVERIFY(QFile::rename(newPath, oldPath));
+            scene.places->rename(QByteArray("b.png"), QByteArray("a.png"));
+        }
+        before.open();
+        last.reach();
+        const QByteArray name = isBroken ? "b.png" : "a.png";
+        const auto isTold = [&scene, &name](const QStringList& running) {
+            return scene.warnings.filter(u"b.png"_s).size() == 1 && running == QStringList{QString::fromUtf8(name)};
+        };
+        QElapsedTimer timer;
+        timer.start();
+        while (!isTold(counter.running()) && timer.elapsed() < 5000) {
+            IconScene::settle();
+            QCOMPARE(colorOf(scene, name), QColor(Qt::red));
+        }
+        QVERIFY(isTold(counter.running())); // the load failed, and the next one waits
+        last.open();
+        QTRY_COMPARE(counter.running(), QStringList());
+        QTRY_COMPARE(colorOf(scene, name), after);
+        QCOMPARE(hasPictures(scene, {name}), !isBroken);
+        QCOMPARE(scene.warnings.filter(QRegularExpression(u"[ab]\\.png"_s)).size(), isBroken ? 2 : 1);
+    }
+
     /// Several changes come while a load runs.
     void theLastContentShows()
     {
