@@ -23,7 +23,7 @@ Rectangle {
         property date currentTime: new Date()
 
         anchors.centerIn: parent
-        text: Qt.formatDateTime(currentTime, "ddd MMM d  hh:mm:ss")
+        text: currentTime.toLocaleString(Qt.locale(), "ddd MMM d  hh:mm:ss")
         color: Theme.on_surface
         font.pixelSize: Tokens.font_size_body_m
         font.family: Tokens.font_family

@@ -115,7 +115,9 @@ FocusScope {
             Design.PanelHeader {
                 Layout.fillWidth: true
                 canGoBack: false
-                text: Qt.formatDate(root.displayedMonth, "MMMM yyyy")
+                // Some languages have a different form of the month when no day
+                // is with it.
+                text: Qt.locale().standaloneMonthName(root.displayedMonth.getMonth()) + " " + root.displayedMonth.toLocaleDateString(Qt.locale(), "yyyy")
                 Design.PushButton {
                     objectName: "calendarTodayButton"
                     visible: !root._onToday
@@ -181,7 +183,7 @@ FocusScope {
                         visible: index < root.weeks * 7
                         width: (parent.width - 6 * Design.Metrics.focusOffset) / 7
                         height: Appearance.compact ? 31 : 34
-                        Accessible.name: Qt.formatDate(dateValue, Qt.locale().dateFormat(Locale.LongFormat))
+                        Accessible.name: dateValue.toLocaleDateString(Qt.locale(), Locale.LongFormat)
                         Accessible.description: isToday ? qsTr("Today") : ""
                         Accessible.role: Accessible.Button
                         checkable: true

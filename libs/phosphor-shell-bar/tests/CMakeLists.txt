@@ -131,7 +131,8 @@ foreach(_locale C en_US)
     set_property(TEST ${_test} APPEND PROPERTY LABELS "phosphorshellbar")
 endforeach()
 
-# The dates of the clock and of the calendar west and east of UTC.
+# The dates of the clock and of the calendar west and east of UTC, and in
+# languages other than English.
 function(_phosphorshellbar_add_date_test name)
     set(_test test_phosphor_shell_bar_dates_${name})
     add_test(
@@ -140,6 +141,8 @@ function(_phosphorshellbar_add_date_test name)
                 BarChips::test_theClockNamesTheLocalDate
                 BarChips::test_theClockNamesTheDateAroundMidnight
                 CalendarNavigation::test_todayUsesTheLocalCalendarDate
+                CalendarNavigation::test_theHeadingHasTheLanguageOfTheLocale
+                CalendarNavigation::test_aDayHasTheLanguageOfTheLocale
     )
     if(_phosphorshellbar_have_isolation)
         phosphor_apply_test_isolation(test_phosphor_shell_bar ${_test})
@@ -155,3 +158,5 @@ endfunction()
 _phosphorshellbar_add_date_test(utc "TZ=UTC")
 _phosphorshellbar_add_date_test(west "TZ=America/Chicago")
 _phosphorshellbar_add_date_test(east "TZ=Asia/Tokyo")
+_phosphorshellbar_add_date_test(german "TZ=UTC" "LC_ALL=de_DE.UTF-8")
+_phosphorshellbar_add_date_test(polish "TZ=UTC" "LC_ALL=pl_PL.UTF-8")

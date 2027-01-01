@@ -212,6 +212,21 @@ TestCase {
         const matches = sample => view.today.getFullYear() === sample.getFullYear() && view.today.getMonth() === sample.getMonth() && view.today.getDate() === sample.getDate() && view.title === String(sample.getHours()).padStart(2, "0") + ":" + String(sample.getMinutes()).padStart(2, "0");
         verify(matches(before) || matches(after), `today=${view.today} title=${view.title} before=${before} after=${after}`);
     }
+    // CTest runs the next two tests again in German, and in Polish, where the
+    // month has a different form with a day and without one.
+    function test_theHeadingHasTheLanguageOfTheLocale() {
+        const view = createTemporaryObject(calendar, tests);
+        view.selectDate(new Date(2026, 9, 14));
+        const heading = FocusChecks.itemsUnder(view, node => node.canGoBack !== undefined && node.text !== undefined)[0];
+        compare(heading.text, Qt.locale().standaloneMonthName(9) + " 2026");
+    }
+    function test_aDayHasTheLanguageOfTheLocale() {
+        const view = createTemporaryObject(calendar, tests);
+        view.selectDate(new Date(2026, 9, 14));
+        const day = FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && view.sameDay(node.dateValue, view.selectedDate))[0];
+        const name = day.Accessible.name;
+        verify(name.includes(Qt.locale().dayName(3)) && name.includes(Qt.locale().monthName(9)), name);
+    }
     function test_keyboardNavigation() {
         const view = createTemporaryObject(calendar, tests);
         verify(view);
