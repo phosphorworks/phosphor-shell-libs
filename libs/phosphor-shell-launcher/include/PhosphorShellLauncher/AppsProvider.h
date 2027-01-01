@@ -6,8 +6,10 @@
 #include <PhosphorShellLauncher/AppCatalog.h>
 #include <PhosphorShellLauncher/DesktopEntry.h>
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
+#include <PhosphorShellLauncher/PreparedStart.h>
 #include <PhosphorShellLauncher/phosphorshelllauncher_export.h>
 
+#include <QFuture>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -151,6 +153,19 @@ public:
     [[nodiscard]] static std::expected<void, QString> start(const DesktopEntry& entry,
                                                             const LaunchOptions& options = {});
 
+    /// Looks up what `start()` needs, and starts nothing. A disk that does not
+    /// answer does not hold the interface in this look-up. After 16 of them that
+    /// hang, each other one fails at once. It reads the environment in the call,
+    /// and the files in another thread. The token of the options does not count,
+    /// because `PreparedStart::start()` takes one.
+    ///
+    /// The error is an English reason for a log. The future also ends with an
+    /// error when the application quits during the look-up. Call it only in the
+    /// thread of the application object. A continuation with no context object
+    /// can run in the other thread.
+    [[nodiscard]] static QFuture<std::expected<PreparedStart, QString>> prepare(const DesktopEntry& entry,
+                                                                                const LaunchOptions& options = {});
+
     /// Takes the start of an activated row in place of `launch()`. A host sets
     /// it to get an activation token first, and then calls `start()`. The entry
     /// lives only as long as the call, so a host that starts it later keeps a
@@ -166,6 +181,11 @@ private:
     // whether the initial walk runs inline or is posted to the event loop.
     AppsProvider(QStringList directories, QString locale, QStringList currentDesktop, bool deferFirstScan,
                  QObject* parent);
+
+    /// What finds the program of an entry. It takes the environment now, and it
+    /// can run in any thread.
+    static std::function<std::expected<PreparedStart, QString>()> lookUpOf(const DesktopEntry& entry,
+                                                                           const LaunchOptions& options);
 
     void recompute();
     // Add a watch for every configured directory that exists and is not

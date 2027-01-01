@@ -4,8 +4,11 @@
 #include <PhosphorShellLauncher/AppsProvider.h>
 
 #include "launchhelpers_p.h"
+#include "lookupthread_p.h"
+#include "preparedstart_p.h"
 
 #include <PhosphorDesktopLaunch/BusStart.h>
+#include <PhosphorDesktopLaunch/LaunchPlan.h>
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 
 #include <QCoreApplication>
@@ -19,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <memory_resource>
 #include <utility>
 
@@ -55,6 +59,12 @@ QString preferredLocaleName()
     const QString language = qEnvironmentVariable("LANGUAGE");
     const QStringList preferred = language.split(u':', Qt::SkipEmptyParts);
     return preferred.isEmpty() ? QLocale::system().name() : preferred.first();
+}
+
+/// True for an app that has no command, and that the session bus starts.
+bool isOnlyOnTheBus(const DesktopEntry& entry)
+{
+    return entry.exec.isEmpty() && entry.dbusActivatable;
 }
 } // namespace
 
@@ -301,21 +311,39 @@ void AppsProvider::setLaunchCallback(LaunchCallback callback)
     m_launchCallback = std::move(callback);
 }
 
+std::function<std::expected<PreparedStart, QString>()> AppsProvider::lookUpOf(const DesktopEntry& entry,
+                                                                              const LaunchOptions& options)
+{
+    return [entry, context = Private::launchContext(options)]() -> std::expected<PreparedStart, QString> {
+        PreparedStart::Data data{.context = context, .plan = {}, .busName = {}};
+        if (isOnlyOnTheBus(entry)) {
+            data.busName = PhosphorDesktopLaunch::busNameOf(entry.filePath);
+            if (data.busName.isEmpty()) {
+                return std::unexpected(QStringLiteral("The app has no command and no D-Bus name"));
+            }
+        } else {
+            auto plan = Private::planFor(entry, context);
+            if (!plan) {
+                return std::unexpected(std::move(plan.error()));
+            }
+            data.plan = *std::move(plan);
+        }
+        return PreparedStart(std::make_shared<const PreparedStart::Data>(std::move(data)));
+    };
+}
+
+QFuture<std::expected<PreparedStart, QString>> AppsProvider::prepare(const DesktopEntry& entry,
+                                                                     const LaunchOptions& options)
+{
+    auto lookUp = lookUpOf(entry, options);
+    // The name on the bus needs no file.
+    return isOnlyOnTheBus(entry) ? QtFuture::makeReadyValueFuture(lookUp()) : Private::runInAThread(std::move(lookUp));
+}
+
 std::expected<void, QString> AppsProvider::start(const DesktopEntry& entry, const LaunchOptions& options)
 {
-    if (entry.exec.isEmpty() && entry.dbusActivatable) {
-        return PhosphorDesktopLaunch::activateOverBus(PhosphorDesktopLaunch::busNameOf(entry.filePath),
-                                                      options.activationToken, QCoreApplication::instance());
-    }
-    const PhosphorDesktopLaunch::LaunchContext context = Private::launchContext(options);
-    const auto plan = Private::planFor(entry, context);
-    if (!plan) {
-        return std::unexpected(plan.error());
-    }
-    if (const auto started = PhosphorDesktopLaunch::startPlan(*plan, options.activationToken, context); !started) {
-        return std::unexpected(started.error().reason);
-    }
-    return {};
+    const auto prepared = lookUpOf(entry, options)();
+    return prepared ? prepared->start(options.activationToken) : std::unexpected(prepared.error());
 }
 
 bool AppsProvider::launch(const DesktopEntry& entry)

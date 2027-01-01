@@ -35,7 +35,8 @@ is the seam. A provider is a pure data source and owns no UI:
 | `DesktopEntry`        | Hand-written parser for a Desktop Entry group: locale fallback, list values, `\s` escapes, `TryExec`, `Exec` with its quotes and field codes. `DesktopEntryScanner` walks the applications directories. For each id, the first directory wins. |
 | `LauncherModel`       | The one model that the surface binds. It caches per-provider metadata, ranks rows within each provider, orders providers by their best row, and filters to one provider. It owns no providers. The host calls `addProvider()` for each. |
 | `ActionsProvider`     | The actions of the shell. The host gives the list, and the provider reports the activated one through `triggered()`. The user finds an action by its name. |
-| `AppsProvider`        | Installed applications backed by `AppCatalog`, scanned again when an applications directory changes. `start()` starts one app, and `setLaunchCallback()` gives the start of a row to the host. For the same text, name matches rank above keyword and generic-name matches. |
+| `AppsProvider`        | Installed applications backed by `AppCatalog`, scanned again when an applications directory changes. `start()` starts one app, `prepare()` looks it up in another thread first, and `setLaunchCallback()` gives the start of a row to the host. For the same text, name matches rank above keyword and generic-name matches. |
+| `PreparedStart`       | An app that `prepare()` found. Its `start()` takes an activation token and starts the app, or gives the reason of a failure. |
 | `CalculatorProvider`  | A recursive-descent evaluator (`+ - * / % ^`, parentheses, `sqrt`, `abs`), not a JS engine. A bare number is not a calculation. Enter copies the answer. |
 | `CommandProvider`     | Runs the typed line through `/bin/sh -c`. It offers a row only when the first word resolves on `PATH`. Its score is the floor, so an app always ranks above it. Alt+Enter runs it in a terminal. |
 | `ClipboardProvider`   | History from `phosphor-service-clipboard`. It reaches the `history` model and `copy`/`remove` by name, so this library does not link the service. Rows are addressed by timestamp, not index. |
@@ -85,6 +86,11 @@ start fails. `launch()` writes it to the log.
 - **Activation token.** `LaunchOptions::activationToken` gets to the app, so that the compositor can focus its window.
   To get a token for a row, set `setLaunchCallback()`, ask the compositor, and then call `start()`. `AppStripModel` has
   the same callback. The app never gets the token that the shell got for its own start.
+- **Look-up.** `start()` looks for the program, the terminal and the folder on the disk, and a disk that does not answer
+  holds the interface. `AppsProvider::prepare()` does this look-up in another thread. Its future has a `PreparedStart`,
+  and `PreparedStart::start()` takes the token and starts the app. It gives the reason when the program is gone by then.
+  The future ends with an error when the application quits first. After 16 look-ups that hang, each other one fails at
+  once. `PreparedStart::start()` still waits for the disk when the system opens the program and the working folder.
 - **Environment.** The app does not get the variables that `LaunchOptions::removedVariables` names. It also does not get
   `WAYLAND_SOCKET` or the variables of the service manager.
 - **Terminal.** `Terminal=true` uses `LaunchOptions::terminalCommand`, or else `xdg-terminal-exec`, or else
