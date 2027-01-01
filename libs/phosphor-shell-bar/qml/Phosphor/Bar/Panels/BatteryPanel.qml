@@ -146,11 +146,12 @@ QuickDetailFrame {
         status: reading.charging ? i18n("Charging") : reading.low ? i18n("Low battery") : root.resolvedPowerService && root.resolvedPowerService.onBattery ? i18n("On battery") : i18n("Connected to power")
         iconColor: reading.low ? Design.Theme.warning : Design.Theme.muted
         Design.Meter {
+            objectName: "batteryChargeLevel"
             width: parent.width
             value: reading.percentage / 100
             color: reading.low ? Design.Theme.warning : reading.charging ? Design.Theme.success : Design.Theme.accent
             Accessible.role: Accessible.ProgressBar
-            Accessible.name: reading.validCharge ? i18n("Battery charge %1 percent").arg(reading.percentage) : i18n("Battery charge unknown")
+            Accessible.name: reading.validCharge ? i18np("Battery charge %n percent", "Battery charge %n percent", reading.percentage) : i18n("Battery charge unknown")
         }
         Column {
             width: parent.width

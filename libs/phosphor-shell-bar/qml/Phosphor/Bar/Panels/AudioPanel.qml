@@ -389,7 +389,7 @@ QuickDetailFrame {
                 value: root.audioProbe.listening && root.audioProbe.level > 0 ? Math.max(0, (20 * Math.log(root.audioProbe.level) / Math.LN10 + 60) / 60) : 0
                 color: Design.Theme.success
                 Accessible.role: Accessible.ProgressBar
-                Accessible.name: root.audioProbe.listening ? qsTr("Microphone signal %1 percent").arg(Math.round(root.audioProbe.level * 100)) : qsTr("Microphone test idle")
+                Accessible.name: root.audioProbe.listening ? qsTr("Microphone signal %n percent", "", Math.round(root.audioProbe.level * 100)) : qsTr("Microphone test idle")
             }
             Design.PushButton {
                 id: micTest
