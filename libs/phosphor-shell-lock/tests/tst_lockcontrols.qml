@@ -138,6 +138,9 @@ TestCase {
             }
         }
     }
+    function cleanup() {
+        pluralForms.drop();
+    }
     function init() {
         AppearanceStore.setValue("lockLayout", "split");
         AppearanceStore.setValue("lockMedia", false);
@@ -519,6 +522,19 @@ TestCase {
         // The check of the password starts below the pointer.
         field.state.phase = "authenticating";
         tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
+    }
+    function test_theNumberOfNotificationsHasItsPluralForm() {
+        const name = notificationCount => {
+            const screen = createTemporaryObject(screenComponent, testCase, {
+                notificationCount
+            });
+            return findChild(screen, "lockNotificationCount").Accessible.name;
+        };
+        compare(name(3), "3 notifications");
+        pluralForms.use("LockScreen");
+        compare(name(1), "1 notification");
+        compare(name(3), "few: 3 notifications");
+        compare(name(5), "many: 5 notifications");
     }
     function test_mediaIsOptInAndTransportRespectsCapabilities() {
         const player = createTemporaryObject(playerComponent, testCase);

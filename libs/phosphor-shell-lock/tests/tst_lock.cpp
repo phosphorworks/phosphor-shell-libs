@@ -6,6 +6,7 @@
 // add_test, and the offscreen QPA platform keeps the run headless.
 
 #include "../../../tests/HeldKey.h"
+#include "../../../tests/PluralForms.h"
 #include "../../../tests/QuickTestSetup.h"
 
 #include <QQmlContext>
@@ -20,10 +21,12 @@ public Q_SLOTS:
     void qmlEngineAvailable(QQmlEngine* engine)
     {
         engine->rootContext()->setContextProperty(QStringLiteral("heldKey"), &m_heldKey);
+        engine->rootContext()->setContextProperty(QStringLiteral("pluralForms"), &m_pluralForms);
     }
 
 private:
     HeldKey m_heldKey;
+    PluralForms m_pluralForms;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_lock, Setup)

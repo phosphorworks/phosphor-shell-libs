@@ -47,6 +47,7 @@ TestCase {
         savedSettings = JSON.parse(JSON.stringify(AppearanceStore.values));
     }
     function cleanup() {
+        pluralForms.drop();
         AppearanceStore.setValues(savedSettings);
         StatsModel.snapshot = Qt.binding(() => SystemStats.snapshot);
         SystemStats.paused = false;
@@ -415,6 +416,18 @@ TestCase {
             StatsModel.snapshot = {
                 cpu: {
                     name: "Chip",
+                    cores
+                }
+            };
+            compare(StatsModel.device("cpu"), text);
+        }
+    }
+
+    function test_the_number_of_cores_has_its_plural_form() {
+        pluralForms.use("StatsModel");
+        for (const [cores, text] of [[1, "1 core"], [4, "few: 4 cores"], [8, "many: 8 cores"]]) {
+            StatsModel.snapshot = {
+                cpu: {
                     cores
                 }
             };

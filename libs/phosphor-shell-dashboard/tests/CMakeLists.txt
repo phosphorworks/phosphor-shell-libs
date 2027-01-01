@@ -38,7 +38,7 @@ else()
     endfunction()
 endif()
 add_executable(test_phosphor_shell_dashboard tst_dashboard.cpp ../../../tests/HeldKey.h
-    ../../../tests/QuickTestSetup.h)
+    ../../../tests/PluralForms.h ../../../tests/QuickTestSetup.h)
 
 target_compile_features(test_phosphor_shell_dashboard PRIVATE cxx_std_23)
 

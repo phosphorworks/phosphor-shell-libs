@@ -154,6 +154,19 @@ Item {
             tile.attention = false;
             compare(tile.Accessible.name, "4 more apps");
         }
+        function test_theNumberOfMoreAppsHasItsPluralForm() {
+            pluralForms.use("TrayTile");
+            for (const [more, form] of [[2, "few"], [5, "many"]]) {
+                const tile = createTemporaryObject(tileComponent, root, {
+                    more
+                });
+                compare(tile.Accessible.name, `${form}: ${more} more apps`);
+                verify(hasText(tile, `${form}: ${more} more`));
+            }
+        }
+        function hasText(item, text): bool {
+            return item.text === text || Array.from(item.children).some(child => hasText(child, text));
+        }
         function initTestCase() {
             root.savedSettings = JSON.parse(JSON.stringify(AppearanceStore.values));
             verify(trayFixture.start());
@@ -180,6 +193,7 @@ Item {
         }
 
         function cleanup() {
+            pluralForms.drop();
             AppearanceStore.setValues(root.savedSettings);
         }
 
