@@ -37,7 +37,8 @@ inline constexpr qint64 kMimeBytes = 4096;
 [[nodiscard]] QString typeOfContent(const QMimeDatabase& types, const QByteArray& fileName, QByteArrayView head);
 
 /// `typeOfContent()` for a file in the open folder. It opens only a file whose
-/// name is not clear or is that of a program.
-[[nodiscard]] QString typeOfRegularFile(const QMimeDatabase& types, int folder, const QByteArray& fileName);
+/// name is not clear or is that of a program. `flags` are those of `openToRead()`.
+[[nodiscard]] QString typeOfRegularFile(const QMimeDatabase& types, int folder, const QByteArray& fileName,
+                                        int flags = 0);
 
 } // namespace PhosphorServiceFiles

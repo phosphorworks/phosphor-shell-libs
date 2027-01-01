@@ -35,6 +35,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
+| `PictureSize` | Reads how many pixels a picture has, for the properties. |
 | `LinkToAppDialog`, `LinkToLocationDialog` | The dialogs for a new link. |
 | `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File`, `Archive` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
@@ -350,6 +351,12 @@ The app puts a dialog in the middle of the monitor on which the user started the
 - **`PropertiesDialog`** shows a row only for a value that the app gives. Its switch never allows an app link itself.
   The app then shows `AllowLaunchDialog`, and the switch follows `mayLaunch`. Each text of `facts` must be safe to show,
   also `linkTarget`, `url` and the paths. A folder has a `size` only when the app counted all of it.
+- **The size of a picture** comes from `PictureSize.read(path)`. It reads in a thread of its own, and then
+  `sized(id, width, height)` comes. A photo that is turned has the size that the user sees. Most formats need only the
+  header, and some need the whole file, such as HEIF. It reads at most 8 MiB. There is no signal when a format needs
+  more, for a link, for a broken file, and for a drawing with no pixels such as an SVG or a PDF file. There can
+  be none for a raw photo of a camera that is a TIFF file, because its first picture can be a small preview. No signal
+  comes after `stop()` or a new `read()`. The app calls `stop()` when the dialog closes.
 - **`LinkToLocationDialog`** waits after `addRequested()`, and **`LinkToAppDialog`** after `picked()`, so a second press
   makes no second link. The app closes the dialog when the link is there. After each failure, it calls `showProblem()`,
   or else the dialog waits with no limit. "Add" then works again for a second try, and the data of the user stay.

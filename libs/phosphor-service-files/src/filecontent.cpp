@@ -11,9 +11,9 @@
 
 namespace PhosphorServiceFiles {
 
-std::expected<Descriptor, int> openToRead(int folder, const QByteArray& name)
+std::expected<Descriptor, int> openToRead(int folder, const QByteArray& name, int flags)
 {
-    Descriptor file(::openat(folder, name.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY));
+    Descriptor file(::openat(folder, name.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY | flags));
     if (!file.isValid()) {
         return std::unexpected(errno);
     }

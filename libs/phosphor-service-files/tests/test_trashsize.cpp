@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -321,6 +322,30 @@ private Q_SLOTS:
         QVERIFY(!result.isSizeKnown);
         QCOMPARE(result.size, quint64(0));
         QVERIFY(!isEntered);
+    }
+
+    /// The count does not mount a disk that the kernel mounts only on demand.
+    void noSizeWithADiskOnDemand()
+    {
+        QVERIFY(fill());
+        std::atomic<bool> canMount = false;
+        FileCalls::setStat([path = files("top/in/deep")](const QByteArray& seen, struct statx& info) {
+            if (seen == path) {
+                info.stx_attributes |= STATX_ATTR_AUTOMOUNT;
+            }
+        });
+        FileCalls::setHook([&](const Call& call) {
+            if (isCleaner() && call.from == "deep"
+                && (call.function == "openat" || (call.function == "statx" && (call.flags & AT_NO_AUTOMOUNT) == 0))) {
+                canMount = true;
+            }
+            return 0;
+        });
+        const FileActionResult result = list();
+        QCOMPARE(result.error, FileActionError::NoError);
+        QCOMPARE(result.count, quint64(2));
+        QVERIFY(!result.isSizeKnown);
+        QVERIFY(!canMount);
     }
 
     /// Each such trash can have files, but the list has none of them.

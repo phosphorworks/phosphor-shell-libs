@@ -201,6 +201,13 @@ extern "C" __attribute__((visibility("default"))) int openat(int folder, const c
     return file;
 }
 
+/// What openat() is with _FORTIFY_SOURCE, when the compiler does not know the flags. The mode keeps the header from
+/// making a call of this function again.
+extern "C" __attribute__((visibility("default"))) int __openat_2(int folder, const char* name, int flags)
+{
+    return openat(folder, name, flags, mode_t(0));
+}
+
 extern "C" __attribute__((visibility("default"))) ssize_t read(int file, void* data, size_t size)
 {
     static auto* const call = reinterpret_cast<ssize_t (*)(int, void*, size_t)>(::dlsym(RTLD_NEXT, "read"));

@@ -43,7 +43,8 @@ struct HeldIcon
     Node node;
 };
 /// Opens the entry `name` of the open folder `own` when it still has this id. It mounts no disk that is mounted only on
-/// demand. The problem is `ChangedSince` when the entry is another one or when there is no id.
+/// demand. The problem is `ChangedSince` when the entry is another one or when there is no id, and `SourceMissing` when
+/// it is gone.
 [[nodiscard]] std::expected<HeldIcon, ActionProblem> openEntryIn(const Descriptor& own, const QByteArray& name,
                                                                  const std::optional<NodeId>& id);
 

@@ -11,6 +11,7 @@
 #include <PhosphorServiceFiles/FileName.h>
 
 #include <cerrno>
+#include <functional>
 #include <utility>
 
 #include <fcntl.h>
@@ -85,6 +86,32 @@ ActionProblem openProblem(const QByteArray& name, int error)
     }
 }
 
+/// What an `errno` value means for the caller.
+using Problem = std::function<ActionProblem(int error)>;
+
+std::expected<HeldIcon, ActionProblem> openIcon(const Descriptor& own, const QByteArray& name,
+                                                const std::optional<NodeId>& id, const Problem& problemOf)
+{
+    if (auto valid = checkEntryName(name); !valid) {
+        return std::unexpected(std::move(valid.error()));
+    }
+    Descriptor entry(::openat(own.get(), name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    if (!entry.isValid()) {
+        return std::unexpected(problemOf(errno));
+    }
+    const auto node = nodeOf(entry.get());
+    if (!node) {
+        return std::unexpected(problemOf(node.error()));
+    }
+    if (node->id != id) {
+        const QString now = quotedName(name) + QLatin1String(" is another entry now");
+        const QString noId = QLatin1String("the id of ") + quotedName(name) + QLatin1String(" cannot be read");
+        return std::unexpected(ActionProblem{.error = FileActionError::ChangedSince,
+                                             .reason = QLatin1String("Nothing changed, because ") + (id ? now : noId)});
+    }
+    return HeldIcon{std::move(entry), *node};
+}
+
 } // namespace
 
 bool isAutomount(const Descriptor& folder)
@@ -109,30 +136,18 @@ std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path
 std::expected<HeldIcon, ActionProblem> openEntryIn(const Descriptor& own, const QByteArray& name,
                                                    const std::optional<NodeId>& id)
 {
-    if (auto valid = checkEntryName(name); !valid) {
-        return std::unexpected(std::move(valid.error()));
-    }
-    Descriptor entry(::openat(own.get(), name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
-    if (!entry.isValid()) {
-        return std::unexpected(openProblem(name, errno));
-    }
-    const auto node = nodeOf(entry.get());
-    if (!node) {
-        return std::unexpected(openProblem(name, node.error()));
-    }
-    if (node->id != id) {
-        const QString now = quotedName(name) + QLatin1String(" is another entry now");
-        const QString noId = QLatin1String("the id of ") + quotedName(name) + QLatin1String(" cannot be read");
-        return std::unexpected(ActionProblem{.error = FileActionError::ChangedSince,
-                                             .reason = QLatin1String("Nothing changed, because ") + (id ? now : noId)});
-    }
-    return HeldIcon{std::move(entry), *node};
+    return openIcon(own, name, id, [&](int error) {
+        return systemProblem(own, error, QLatin1String("Cannot read ") + quotedName(name));
+    });
 }
 
 std::expected<HeldFolder, ActionProblem> openFolderIn(const Descriptor& own, const QByteArray& name,
                                                       const std::optional<NodeId>& id)
 {
-    auto held = openEntryIn(own, name, id);
+    // The entry is the target here, so its problem is that of a folder.
+    auto held = openIcon(own, name, id, [&](int error) {
+        return openProblem(name, error);
+    });
     if (!held) {
         return std::unexpected(std::move(held.error()));
     }

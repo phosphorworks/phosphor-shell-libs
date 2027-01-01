@@ -20,14 +20,20 @@ struct Folder
     NodeId id;
 };
 
-/// What the removal of an entry that is no folder frees. A file with another name
-/// frees nothing, and nobody knows where that name is.
-std::optional<quint64> sizeOfFile(const Node& node)
+/// The size of an entry that is no folder. The removal of a file with another name frees
+/// nothing, and nobody knows where that name is. So it has no size without `linked`.
+std::optional<quint64> sizeOfFile(const Node& node, std::set<NodeId>* linked)
 {
     if (!S_ISREG(node.mode)) {
         return 0;
     }
-    return node.links > 1 ? std::nullopt : std::optional<quint64>(node.size);
+    if (node.links <= 1) {
+        return node.size;
+    }
+    if (!linked) {
+        return std::nullopt;
+    }
+    return linked->insert(node.id).second ? node.size : 0;
 }
 
 /// A folder on the way down.
@@ -41,9 +47,10 @@ struct Level
 class Count
 {
 public:
-    Count(const Node& start, const std::function<bool()>& shouldStop)
+    Count(const Node& start, const std::function<bool()>& shouldStop, std::set<NodeId>* linked)
         : m_start(start)
         , m_shouldStop(shouldStop)
+        , m_linked(linked)
     {
     }
 
@@ -109,14 +116,14 @@ private:
             return false;
         }
         while (const char* const name = nextName(listing)) {
-            const auto node = nodeAt(m_folder.get(), name);
-            if (!node || !isOnMount(*node, m_start)) {
+            const auto node = listedNodeAt(m_folder.get(), name);
+            if (!node || node->mountsOnUse || !isOnMount(*node, m_start)) {
                 return false;
             }
             if (S_ISDIR(node->mode)) {
                 level.folders.push_back({name, node->id});
             } else {
-                const auto more = sizeOfFile(*node);
+                const auto more = sizeOfFile(*node, m_linked);
                 const auto sum = more ? addSizes(m_size, *more) : std::nullopt;
                 if (!sum) {
                     return false;
@@ -132,6 +139,7 @@ private:
 
     const Node m_start;
     const std::function<bool()>& m_shouldStop;
+    std::set<NodeId>* const m_linked;
     Descriptor m_folder;
     std::vector<Level> m_levels;
     quint64 m_size = 0;
@@ -146,17 +154,17 @@ std::optional<quint64> addSizes(quint64 size, quint64 more)
 }
 
 std::optional<quint64> sizeOfTree(const Descriptor& parent, const QByteArray& name, const NodeId& expected,
-                                  const std::function<bool()>& shouldStop)
+                                  const std::function<bool()>& shouldStop, std::set<NodeId>* linked)
 {
     const auto start = nodeOf(parent.get());
-    const auto top = nodeAt(parent.get(), name);
-    if (!start || !top || top->id != expected || !isOnMount(*top, *start)) {
+    const auto top = listedNodeAt(parent.get(), name);
+    if (!start || !top || top->mountsOnUse || top->id != expected || !isOnMount(*top, *start)) {
         return std::nullopt;
     }
     if (!S_ISDIR(top->mode)) {
-        return sizeOfFile(*top);
+        return sizeOfFile(*top, linked);
     }
-    Count count(*start, shouldStop);
+    Count count(*start, shouldStop, linked);
     return count.run(parent, {name, expected}) ? std::optional(count.size()) : std::nullopt;
 }
 

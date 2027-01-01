@@ -28,6 +28,7 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Make a link to an app or to a location.
 - Tell which installed apps have a link on the desktop, and move these links to the trash.
 - Open the entries with the installed apps, list these apps, and change the default app of a type.
+- Tell the type, the rights and the size of entries for a dialog with their properties.
 
 Thumbnails and the places of the icons are not part of this library. The list of all installed apps comes from
 `phosphor-shell-launcher`.
@@ -43,6 +44,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
+| `FileProperties`, `FilePropertiesResult` | The type, the rights and the size of entries, for a dialog. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. |
 | `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. `canReplace` tells if "Replace" is possible. |
 | `FileTransferProgress` | How far a copy, a move or a `pack()` is: bytes, entries and the name of the present one. |
@@ -992,13 +994,13 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
 - **Empty in two steps.** `listTrash()` reads the trash of the home and that of the user on each other disk that is
   mounted now. Its result has the `count` for the question to the user. `emptyTrash(id)` deletes only the entries of
   that list. What came later stays. It has no undo, and it does not ask.
-- **Size.** The result of `listTrash()` also has the `size` of all files of the list, but only when `isSizeKnown`. There
-  is no size when a part or the list of the disks cannot be read, when a trash does not open, when another disk is
-  mounted in an entry, when a file has more than one hard link, or when the count takes longer than 2 s. So a size is
-  never that of only a part, and never too large because a file keeps another name. The count follows no link. What
-  other programs write into the trash during the count can be missing. A file that they move during the count can be
-  missing too, or count twice. The size is that of the files. A disk frees less when it compresses files or shares their
-  blocks, and for a file with holes.
+- **Size.** The result of `listTrash()` also has the `size` of all files of the list, but only when `isSizeKnown`.
+  There is no size when a part or the list of the disks cannot be read, when a trash does not open, when another disk
+  is mounted in an entry or would be mounted on demand, when a file has more than one hard link, or when the count
+  takes longer than 2 s. So a size is never that of only a part, and never too large because a file keeps another
+  name. The count follows no link. What other programs write into the trash during the count can be missing. A file
+  that they move during the count can be missing too, or count twice. The size is that of the files. A disk frees less
+  when it compresses files or shares their blocks, and for a file with holes.
 - **A trash that does not open.** With no right to open it, the trash of the home is in `failures`. A trash on another
   disk is not, and neither is a link in place of a trash, so only the missing size shows it. A disk that the user may
   not enter, such as `/boot`, counts as one with no trash.
@@ -1312,6 +1314,37 @@ These cases stay open:
 - A file that another program puts at the hidden name stays too. When it comes directly before the exchange, it becomes
   `mimeapps.list`, and the old list goes. When it comes directly before the removal of the hidden file, it is gone.
 - One command can hold about 2 MB. A selection that needs more gives `StartFailed`.
+
+## Properties
+
+`FileProperties` tells what the rows of the model do not have, for a dialog with the properties of one or several
+entries. It changes nothing.
+
+```qml
+FileProperties {
+    id: properties
+    folder: files.folder
+    onFound: result => dialog.showFacts(result)
+    onSized: (id, size) => dialog.showSize(size)
+}
+
+// At the start: properties.read([fileName, otherFileName], [fileId, otherFileId])
+// When the dialog closes: properties.stop()
+```
+
+- **Two signals.** The dialog shows no row for the size until `sized()` comes, because it can also stay away.
+  `found()` comes soon, with the name of the type and the rights. `sized()` comes when all files are counted, and for
+  a large folder that takes long.
+- **Only the newest read counts.** After `stop()`, a new `read()` or another `folder`, no signal of an older read comes.
+  This is so also for a signal that waits in the event loop, and for a read whose disk hangs.
+- **No wait.** Each read has a thread of its own. When four of them hang, the newest read waits until one ends.
+- **All or nothing.** When a name has another file now, the error is `ChangedSince` and there are no facts. With several
+  entries, the rights are the weakest ones, and `typeText` is empty when they have more than one type.
+- **The size is the sum of the files,** and not the space that they use on the disk. A file with several hard links
+  counts one time. There is no size at all when one part has none: a part that cannot be read, or one on another mount.
+  A disk that is mounted only on demand stays as it is.
+- **No link is followed.** A link in a folder counts as 0. A link that is an entry of the read itself has no type, no
+  size and no rights (`isAccessKnown`), so several entries with a link have no size and no rights either.
 
 ## Design notes
 

@@ -26,6 +26,8 @@
  *     links to apps and to locations.
  *   - `FileOpener`: opens the files with the installed apps, lists these apps,
  *     and changes the default app of a type.
+ *   - `FileProperties`: the type, the rights and the size of entries, for a
+ *     dialog.
  *   - `FileShare`: lets browsers in a sandbox read the files of a drag.
  *   - `FileEntry`: the plain data of one row.
  *   - `NodeId`: which file a row shows, for the actions.
@@ -42,6 +44,7 @@
 #include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileOpener.h>
+#include <PhosphorServiceFiles/FileProperties.h>
 #include <PhosphorServiceFiles/FileShare.h>
 #include <PhosphorServiceFiles/FileTransfer.h>
 #include <PhosphorServiceFiles/FileType.h>
