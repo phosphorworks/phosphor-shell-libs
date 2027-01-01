@@ -828,6 +828,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the calendar names the month and the days in the language of the locale. Before, the heading and
+  the names for a screen reader were always in English.
+  ([workspace#358](https://github.com/phosphorworks/workspace/issues/358))
 - phosphor-shell-bar: the clock names the right date in its tooltip and for a screen reader in a time zone west of UTC.
   Before, it named the day before. ([workspace#357](https://github.com/phosphorworks/workspace/issues/357))
 - Each library sets `QT_USE_QSTRINGBUILDER` for its own sources. Before, `phosphor-shell-widgets` did not compile in a
