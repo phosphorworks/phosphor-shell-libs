@@ -3,23 +3,17 @@
 
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
 
-#include "desktopfile.h"
 #include "entryorder.h"
-#include "folderworker.h"
+#include "folderscanner.h"
 #include "stalefolders.h"
-#include "workerthreads.h"
 
 #include <PhosphorNameOrder/NameCollator.h>
 
 #include <QDateTime>
-#include <QDir>
 #include <QHash>
-#include <QLoggingCategory>
-#include <QMutexLocker>
 #include <QStandardPaths>
 
 #include <algorithm>
-#include <atomic>
 #include <iterator>
 #include <numeric>
 #include <utility>
@@ -28,31 +22,18 @@ namespace PhosphorServiceFiles {
 
 namespace {
 
-Q_LOGGING_CATEGORY(lcDesktopFolder, "phosphor.service.files")
-
 /// A new order with more moves than this is one `layoutChanged`.
 constexpr qsizetype kMaxMoves = 32;
 
 } // namespace
 
-struct DesktopFolderModel::Scanner
-{
-    std::shared_ptr<FolderMailbox> mailbox = std::make_shared<FolderMailbox>();
-    /// Lives in `thread`, and is deleted there.
-    FolderWorker* worker = new FolderWorker(mailbox);
-    WorkerThread thread{worker, QStringLiteral("desktop-folder"),
-                        std::shared_ptr<std::atomic<bool>>(mailbox, &mailbox->canceled)};
-    /// The serial of the last request. Another result is out of date.
-    quint64 serial = 0;
-};
-
 DesktopFolderModel::DesktopFolderModel(QObject* parent)
     : QAbstractListModel(parent)
-    , m_scanner(std::make_unique<Scanner>())
+    , m_scanner(std::make_unique<FolderScanner>(QStandardPaths::DesktopLocation, QStringLiteral("desktop-folder")))
     , m_collator(PhosphorNameOrder::nameCollator())
 {
-    connect(m_scanner->worker, &FolderWorker::resultReady, this, &DesktopFolderModel::takeResult);
-    connect(m_scanner->worker, &FolderWorker::userDirsChanged, this, &DesktopFolderModel::refresh);
+    connect(m_scanner->worker(), &FolderWorker::resultReady, this, &DesktopFolderModel::takeResult);
+    connect(m_scanner->worker(), &FolderWorker::userDirsChanged, this, &DesktopFolderModel::refresh);
     connect(&StaleFolders::shared(), &StaleFolders::found, this, &DesktopFolderModel::refresh);
     refresh();
 }
@@ -178,31 +159,9 @@ QByteArrayList DesktopFolderModel::fileNamesOfApp(const QString& appId) const
 
 void DesktopFolderModel::refresh()
 {
-    // The environment is read here and not in the thread of the worker, because
-    // the program can change it.
-    FolderRequest request;
-    request.userDirsFile = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                                           + QLatin1String("/user-dirs.dirs"));
-    // Before Qt reads the file for the path of the folder.
-    request.userDirsStamp = stampOfPath(request.userDirsFile);
-    request.serial = ++m_scanner->serial;
-    request.folder = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
-    request.home = QDir::homePath();
-    request.languages = desktopFileLanguages();
-    request.appFolders = appFoldersFromEnvironment();
-    if (QDir::isAbsolutePath(m_approvalStore)) {
-        request.approvalStore = QDir::cleanPath(m_approvalStore);
-    }
-
-    const bool isOtherFolder = request.folder != m_folder;
-    m_folder = request.folder;
-    QMetaObject::invokeMethod(
-        m_scanner->worker,
-        [worker = m_scanner->worker, request = std::move(request)] {
-            worker->setRequest(request);
-        },
-        Qt::QueuedConnection);
-
+    const QString folder = m_scanner->start(m_approvalStore);
+    const bool isOtherFolder = folder != m_folder;
+    m_folder = folder;
     if (isOtherFolder) {
         // The rows are of the old folder.
         const bool stateChanges = m_state != FolderState::Loading;
@@ -219,19 +178,9 @@ void DesktopFolderModel::refresh()
 
 void DesktopFolderModel::takeResult()
 {
-    std::optional<FolderResult> result;
-    {
-        const QMutexLocker lock(&m_scanner->mailbox->mutex);
-        result = std::exchange(m_scanner->mailbox->result, std::nullopt);
-    }
+    std::optional<FolderResult> result = m_scanner->take();
     if (!result) {
-        return; // an earlier signal took it
-    }
-    if (!result->warning.isEmpty()) {
-        qCWarning(lcDesktopFolder).noquote() << result->warning;
-    }
-    if (result->serial != m_scanner->serial) {
-        return; // of an older request
+        return;
     }
     const bool stateChanges = m_state != result->state || m_reason != result->reason;
     m_state = result->state;

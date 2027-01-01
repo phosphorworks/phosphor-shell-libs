@@ -62,6 +62,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `FileProperties` tells the type, the rights and the size of one or several entries, for a
   dialog. `sized()` comes only for a complete size, and nothing comes after `stop()` or a new `read()`.
   (phosphorworks/workspace#287)
+- phosphor-service-files: `TemplateList` has the templates of the user (`XDG_TEMPLATES_DIR`), and
+  `FileActions::makeFromTemplate()` makes a new file from one. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `PictureSize` reads how many pixels a picture has.
   (phosphorworks/workspace#287)
 - phosphor-service-files: `FileClipboard` cuts, copies and pastes files, also between this library and other file

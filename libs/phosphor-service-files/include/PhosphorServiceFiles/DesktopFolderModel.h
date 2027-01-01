@@ -16,6 +16,8 @@
 
 namespace PhosphorServiceFiles {
 
+class FolderScanner;
+
 /// The entries of the desktop folder of the user (`XDG_DESKTOP_DIR`).
 ///
 /// The model starts to read when it is made, and it follows the changes of
@@ -142,7 +144,6 @@ Q_SIGNALS:
     void appIdsChanged();
 
 private:
-    struct Scanner;
     /// The work on the rows, the larger one last. `Sync` sorts too.
     enum class Update : quint8 {
         None,
@@ -157,7 +158,7 @@ private:
     void sortRows();
     void addRows(std::vector<FileEntry> added);
 
-    std::unique_ptr<Scanner> m_scanner;
+    std::unique_ptr<FolderScanner> m_scanner;
     /// Each entry of the last scan, hidden ones too, in the order of the scan.
     std::shared_ptr<const std::vector<FileEntry>> m_all = std::make_shared<const std::vector<FileEntry>>();
     /// The rows.

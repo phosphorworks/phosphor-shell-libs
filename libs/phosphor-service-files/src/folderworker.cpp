@@ -226,7 +226,7 @@ void FolderWorker::watchContent(const Descriptor& folder)
     }
     if (watch < 0) {
         if (!std::exchange(m_warned, true)) {
-            m_warning = QStringLiteral("The changes in the desktop folder %1 cannot be followed: %2")
+            m_warning = QStringLiteral("The changes in the folder %1 cannot be followed: %2")
                             .arg(m_request.folder, QString::fromLocal8Bit(std::strerror(errno)));
         }
     } else {

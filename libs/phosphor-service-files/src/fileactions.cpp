@@ -151,6 +151,16 @@ quint64 FileActions::makeTextFile(const QString& baseName)
     return start(FileAction::NewTextFile, {}, baseName);
 }
 
+quint64 FileActions::makeFromTemplate(const QByteArray& path, const QString& fileId)
+{
+    TransferRequest request;
+    request.action = FileAction::NewTextFile;
+    request.entries = {path};
+    request.arePaths = true;
+    request.ids = knownIds({path}, {fileId});
+    return startTransfer(std::move(request));
+}
+
 quint64 FileActions::rename(const QByteArray& fileName, const QString& fileId, const QString& newName)
 {
     return start(FileAction::Rename, {fileName}, newName, {.ids = knownIds({fileName}, {fileId})});

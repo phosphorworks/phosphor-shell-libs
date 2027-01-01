@@ -4,6 +4,7 @@
 #include "transferjobs.h"
 
 #include "packtask.h"
+#include "templatetask.h"
 #include "undotask.h"
 
 #include <utility>
@@ -45,6 +46,9 @@ void TransferJobs::makeTransfer(Job& job)
     make(job, [&job](TransferStop stop) -> TransferTask* {
         if (job.request.action == FileAction::Pack) {
             return new PackTask(std::move(job.request), std::move(stop));
+        }
+        if (job.request.action == FileAction::NewTextFile) {
+            return new TemplateTask(std::move(job.request), std::move(stop));
         }
         return new TransferWorker(std::move(job.request), std::move(stop));
     });

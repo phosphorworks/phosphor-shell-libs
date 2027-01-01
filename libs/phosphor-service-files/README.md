@@ -16,8 +16,8 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Show no entry when the desktop folder is the home folder, is missing or cannot be read, and tell why.
 - Give plain data for each entry, with the name, icon and URL of a `.desktop` file.
 - Give file names in a form that is safe to show, and check a new name.
-- Make a folder, an empty text file or a link, rename one entry or several, move entries to the trash, and undo these
-  actions.
+- Make a folder, an empty text file, a file from a template or a link, rename one entry or several, move entries to
+  the trash, and undo these actions.
 - Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, replace the
   old file on request, tell the progress, stop, and undo.
 - Pack entries into a new zip archive.
@@ -47,12 +47,13 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileProperties`, `FilePropertiesResult` | The type, the rights and the size of entries, for a dialog. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. |
 | `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. `canReplace` tells if "Replace" is possible. |
-| `FileTransferProgress` | How far a copy, a move or a `pack()` is: bytes, entries and the name of the present one. |
+| `FileTransferProgress` | How far a copy, a move, a `pack()` or a `makeFromTemplate()` is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
 | `ClipboardFiles`, `readClipboardFiles()`, `writeClipboardFiles()` | The files on a clipboard, and their formats. |
 | `FileShare` | Lets browsers in a sandbox, and programs built on them, read the files of a drag. |
 | `SameDiskFolders` | The `names` of the folder icons on the disk of the desktop, for `sameDiskFolders` of the view. |
+| `TemplateList` | The templates of the user for new files: `labels`, `paths` and `fileIds`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
 | `NodeId` | Which file a row shows: device, inode and time of birth. `toText()` gives the text of the role `fileId`, and `nodeIdFromText()` reads it. |
@@ -135,6 +136,7 @@ FileActions {
 // actions.copyTo([fileName], "/home/maya/Documents")
 // actions.duplicate([fileName])
 // actions.pack([fileName, otherFileName], [fileId, otherFileId], "Archive.zip")
+// actions.makeFromTemplate(templates.paths[index], templates.fileIds[index]), with a `TemplateList`
 // actions.moveHere(paths) and actions.moveTo([fileName], [fileId], "/home/maya/Documents")
 // actions.copyInto([fileName], folderName, folderId), for a drop onto a folder icon
 // The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
@@ -244,11 +246,12 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 ## Actions
 
 - **The file that the user saw.** `rename()`, `renameAll()`, `moveToTrash()`, `moveTo()` and `moveInto()` take the
-  `fileId` of each row. When the name has another file now, that entry gives `ChangedSince` and nothing of it changes.
-  The next try can use the new id. The user can still want that, so do not try again without the user.
-- **The view after a refusal.** Each `DesktopFolderModel` of the process reads its folder again after `ChangedSince`,
-  `SourceMissing` and `SourceKept`. The scan begins after `finished()`, so a slot of that signal still sees the old
-  `fileId`.
+  `fileId` of each row, and `makeFromTemplate()` takes that of the template. When the name has another file now, that
+  entry gives `ChangedSince` and nothing of it changes. The next try can use the new id. The user can still want that,
+  so do not try again without the user.
+- **The view after a refusal.** Each `DesktopFolderModel` and each `TemplateList` of the process reads its folder again
+  after `ChangedSince`, `SourceMissing` and `SourceKept`. The scan begins after `finished()`, so a slot of that signal
+  still sees the old `fileId`.
 - **An editor that saves.** Many editors save with a new file in the place of the old one. The model reads the folder
   again after that, and the row has the new `fileId`. So an action refuses only when the view does not show the new file
   yet, or when the save came while the entry waited for its turn, for an answer or for its copy to another disk.
@@ -301,8 +304,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **Undo.** `undo()` takes back the last 50 actions, in memory only. It works in the folder of the action. There is no
   redo. An undo that fails takes its step away, so the next `undo()` takes the action before it.
 - **What undo refuses.** Undo acts only on the entry that the action made, renamed or moved: the same device, inode and
-  time of birth. A new folder must be empty. A new text file must be empty with no write since then. A new right or an
-  extended attribute does not count as a change.
+  time of birth. A new folder must be empty. A new text file must be empty with no write since then. A file from a
+  template must have the size and the time that it had then. A new right or an extended attribute does not count as a
+  change.
 - **Undo of a text file.** The file goes to the trash and is not deleted. Another program can have it open, or can be
   about to open it. The text that it writes is then in the trash. Without a trash, the undo gives `NoTrash` and the
   file stays.
@@ -322,10 +326,10 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   inode number. There, only `rename()`, `renameAll()` and their undo can know that. Another action fails, and its entry
   can have its new place or a hidden name. A disk can also stop between the two names, or refuse the look. The action
   fails then, and what has a hidden name gets its old name again. When a hidden name stays, the result tells it.
-- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()`, each copy, each move and
-  each `pack()` have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
-  actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
-  moves nothing.
+- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()`, each copy, each move,
+  each `pack()` and each `makeFromTemplate()` have another thread. The destructor and `std::exit()` wait 500 ms at
+  most for all threads together. The actions behind the one that runs do not start. A `moveAppLinksToTrash()` that
+  still reads the installed apps then moves nothing.
 
 An action works with the name of an entry, and other programs can change the folder at the same time. These cases stay
 open:
@@ -513,6 +517,44 @@ These cases stay open:
 - **Large files.** The archive uses zip64 for a file of more than 4 GiB and for more than 65535 entries.
 - **Undo.** The archive goes to the trash. When another program changed it, it stays, with `ChangedSince`.
 - **Progress and stop.** They are as for a copy. A file with a hole counts with its full size.
+
+## New files from templates
+
+`TemplateList` has the files in the folder of the templates (`XDG_TEMPLATES_DIR`), for the entries of a menu.
+`makeFromTemplate()` makes a new file from one of them.
+
+```qml
+TemplateList {
+    id: templates
+}
+
+Repeater {
+    model: templates.labels
+    delegate: MenuItem {
+        required property int index
+        required property string modelData
+        text: modelData
+        onTriggered: actions.makeFromTemplate(templates.paths[index], templates.fileIds[index])
+    }
+}
+```
+
+- **The list** has the plain files in the order of their names, 100 at most, and follows the changes of other programs.
+  It is empty when the folder is missing, and when it is the home folder. That is how `user-dirs.dirs` turns the
+  templates off.
+- **The labels** have no extension: "Letter" for "Letter.odt". Where two labels would be equal, both show the full name.
+  They are safe to show. Two names can still look equal when they differ only in characters that are not safe to show.
+- **Limits.** Folders, links, `.desktop` files, and hidden and backup files are left out. So templates in a subfolder do
+  not show, and a folder cannot be a template.
+- **The new file** keeps the full name of the template, with the next free number when the name is taken. It has the
+  present time and no right to execute, and its owner can write into it. The others get no right that the template file
+  does not give them. A folder above the template that is closed for them does not count. Extended attributes do not go
+  in.
+- **All or nothing.** It has a hidden name until it is complete, as an archive of `pack()`. When another program changes
+  the template during the work, the call ends with `ChangedSince`.
+- **The result and the undo** are those of `makeTextFile()`. `failures` is empty. The undo moves the file to the trash,
+  and leaves a file that the user changed. A disk can report an error for the last step and refuse the look at the name.
+  `fileName` then has the name that the file can have, and the call has no undo step.
 
 ## Moves
 
@@ -1348,15 +1390,15 @@ FileProperties {
 
 ## Design notes
 
-- **One thread for each copy, for each move, for each `pack()` and for each undo of them.** So a question or a slow disk
-  stops only its own action. The thread does not wait at a question. It goes back to its event loop, and the answer
-  starts it again.
-- **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks`, `FileOpener` and
-  `FileShare` have a thread of their own. `SameDiskFolders` starts one when it looks, and one more after each icon that
-  hangs. The thread does each call into the folder, so a slow disk does not stop the interface. The destructor waits 500
-  ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns. `std::exit()` ends the
-  work of all threads, and waits 500 ms for all of them together. A thread whose owner still lives sleeps then until the
-  program has ended, because the owner can be in a call into it.
+- **One thread for each copy, for each move, for each `pack()` and `makeFromTemplate()`, and for each undo of the
+  first three.** So a question or a slow disk stops only its own action. The thread does not wait at a question. It
+  goes back to its event loop, and the answer starts it again.
+- **One thread for each object.** `DesktopFolderModel`, `TemplateList`, `FileActions`, `TrashState`, `AppLinks`,
+  `FileOpener` and `FileShare` have a thread of their own. `SameDiskFolders` starts one when it looks, and one more
+  after each icon that hangs. The thread does each call into the folder, so a slow disk does not stop the interface.
+  The destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call
+  returns. `std::exit()` ends the work of all threads, and waits 500 ms for all of them together. A thread whose owner
+  still lives sleeps then until the program has ended, because the owner can be in a call into it.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
 - **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder and the store of the approvals.

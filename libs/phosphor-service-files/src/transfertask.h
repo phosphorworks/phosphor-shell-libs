@@ -34,8 +34,8 @@ struct TransferStop
 };
 
 /// The base of the calls that have a thread of their own, because they can be
-/// long: a copy, a move, a new archive, and the undo of these. It has the progress and the
-/// stop.
+/// long: a copy, a move, a new archive, a file from a template, and the undo of a copy, a move
+/// and an archive. It has the progress and the stop.
 class TransferTask : public QObject
 {
     Q_OBJECT

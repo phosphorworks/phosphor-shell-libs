@@ -33,7 +33,7 @@ struct FolderRequest
     quint64 serial = 0;
     QString folder;
     QString home;
-    /// The file that names the desktop folder.
+    /// The file that names the folder.
     QString userDirsFile;
     /// The stamp of that file from before the model read it.
     NodeStamp userDirsStamp;
@@ -87,7 +87,7 @@ public:
 Q_SIGNALS:
     /// The mailbox has a result.
     void resultReady();
-    /// The file that names the desktop folder changed.
+    /// The file that names the folder changed.
     void userDirsChanged();
 
 private:
