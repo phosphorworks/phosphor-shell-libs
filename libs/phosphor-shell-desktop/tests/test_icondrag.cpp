@@ -804,6 +804,69 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    // Each enter and each move that the desktop accepts tells the compositor one time that only a copy is possible.
+    void theCompositorHearsOnlyCopy_data()
+    {
+        QTest::addColumn<int>("modifiers");
+        QTest::addColumn<QByteArray>("target");
+        QTest::newRow("no key") << 0 << QByteArray();
+        QTest::newRow("Shift") << int(Qt::ShiftModifier) << QByteArray();
+        QTest::newRow("Ctrl") << int(Qt::ControlModifier) << QByteArray();
+        QTest::newRow("Shift onto a folder") << int(Qt::ShiftModifier) << "Projects"_ba;
+    }
+    void theCompositorHearsOnlyCopy()
+    {
+        QFETCH(const int, modifiers);
+        QFETCH(const QByteArray, target);
+        const Qt::KeyboardModifiers keys = Qt::KeyboardModifiers::fromInt(modifiers);
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.takeForeign();
+        // The enter is accepted, and the move after it is not.
+        QVERIFY(!scene.moveTo(DragScene::kHere, keys));
+        QCOMPARE(scene.lists->onlyCopies, 1);
+        scene.give("file:///d/a\r\n");
+        QVERIFY(!scene.moveTo(DragScene::kHere, keys));
+        QCOMPARE(scene.lists->onlyCopies, 1);
+        scene.answerWith(scene.requests().last(), {"/d/a"}, u"a"_s);
+        QCOMPARE(scene.lists->onlyCopies, 1);
+        const QPoint at = target.isEmpty() ? DragScene::kHere : IconScene::centerOf(scene.icon(target));
+        QVERIFY(scene.moveTo(at, keys));
+        QCOMPARE(scene.lists->onlyCopies, 2);
+        // The pointer rests, and Qt sends its own answer again.
+        QVERIFY(scene.moveTo(at, keys));
+        QCOMPARE(scene.lists->onlyCopies, 3);
+        QVERIFY(!scene.moveTo("Trash", keys));
+        QCOMPARE(scene.lists->onlyCopies, 3);
+        QVERIFY(scene.moveTo(at, keys));
+        QCOMPARE(scene.lists->onlyCopies, 4);
+        QVERIFY(scene.drop(at, keys));
+        QCOMPARE(scene.lists->onlyCopies, 4);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The icons of the desktop can move. A new drag that came with no enter has no read.
+    void onlyTheDragOfTheReadIsACopy()
+    {
+        IconFilesModel files(sampleFiles());
+        DragScene scene(files);
+        scene.takeForeign();
+        scene.take({"Notes.txt"});
+        QVERIFY(scene.moveTo(QPoint(300, 300)));
+        QVERIFY(scene.moveTo("Projects", Qt::ShiftModifier));
+        QCOMPARE(scene.answer, Qt::MoveAction);
+        scene.leave();
+        QCOMPARE(scene.lists->onlyCopies, 0);
+
+        scene.bring({"/d/a"}, u"a"_s);
+        QVERIFY(!QTest::currentTestFailed());
+        QVERIFY(scene.moveTo(DragScene::kHere));
+        QCOMPARE(scene.lists->onlyCopies, 2);
+        const std::unique_ptr<QMimeData> old = std::exchange(scene.data, std::make_unique<ForeignData>());
+        QVERIFY(!scene.moveTo(DragScene::kHere, Qt::ShiftModifier));
+        QCOMPARE(scene.lists->onlyCopies, 2);
+    }
+
     // The keys change while the drag is there. Each new motion has a new text.
     void theTextFollowsShift()
     {
@@ -904,6 +967,8 @@ private Q_SLOTS:
         QCOMPARE(scene.drops(), QVariantList());
         // One read and one line in the log for one drag.
         QCOMPARE(scene.lists->reads, fault == u"move only"_s ? 0 : 1);
+        // Only the enter of a drag that can be read is accepted.
+        QCOMPARE(scene.lists->onlyCopies, fault == u"move only"_s || fault == u"unsupported"_s ? 0 : 1);
         QCOMPARE(log.count(), lines);
         QCOMPARE(scene.warnings, QStringList());
     }
@@ -1283,7 +1348,11 @@ private Q_SLOTS:
         if (QTest::currentDataTag() == "no reader"_ba) {
             scene.secondLists->refusal = u"no reader"_s;
         }
+        const int firstCopies = scene.lists->onlyCopies;
         QCOMPARE(scene.moveTo(QPoint(800, 200), Qt::ShiftModifier), isTaken);
+        // No move follows such an enter, so this is the only answer.
+        QCOMPARE(scene.secondLists->onlyCopies, isTaken ? 1 : 0);
+        QCOMPARE(scene.lists->onlyCopies, firstCopies);
         QCOMPARE(scene.answer, isTaken ? Qt::CopyAction : Qt::IgnoreAction);
         QCOMPARE(scene.text(), QString());
         // The source heard "copy", so it gets the same answer for the drop. Nothing happens.

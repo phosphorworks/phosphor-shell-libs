@@ -146,7 +146,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   (phosphorworks/workspace#287)
 - phosphor-shell-desktop: The user can drag files from other programs onto the free desktop or onto a folder icon, which
   copies them, or moves them with Shift. The app reads the list after `dragListRead()`, answers with `setDragList()` or
-  `refuseDragList()`, and does the work after `filesDropped()` or `filesDroppedInto()`. (phosphorworks/workspace#287)
+  `refuseDragList()`, and does the work after `filesDropped()` or `filesDroppedInto()`. The desktop tells the compositor
+  that only a copy is possible, so that the other program deletes no file with Shift. The README tells about a very
+  short gap in this. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopMenu` is the menu of the empty desktop, with New, View and Sort by. It shows the
   values that the app gives and asks for each action with a signal. `PopupMenu` shows any list of entries at a
   position. Each menu and submenu is a popup window, so it can show in front of the windows.

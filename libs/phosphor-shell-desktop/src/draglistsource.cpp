@@ -36,6 +36,10 @@ public:
     {
         m_reader.cancel();
     }
+    void answerOnlyCopy(const QDropEvent& event) override
+    {
+        m_reader.answerOnlyCopy(event);
+    }
 
 private:
     DragOfferReader m_reader;

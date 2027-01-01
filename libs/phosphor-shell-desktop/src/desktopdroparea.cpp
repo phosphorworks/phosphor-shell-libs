@@ -148,6 +148,7 @@ void DesktopDropArea::dragEnterEvent(QDragEnterEvent* event)
     event->accept();
     if (m_drag->files) {
         m_drag->files->isAccepted = true;
+        m_lists->answerOnlyCopy(*event);
     }
 }
 
@@ -356,6 +357,9 @@ void DesktopDropArea::follow(QDragMoveEvent* event)
     event->setAccepted(m_shown.action != DropAction::Refuse);
     if (m_drag->files) {
         m_drag->files->isAccepted = event->isAccepted();
+        if (event->isAccepted()) {
+            m_lists->answerOnlyCopy(*event);
+        }
     }
 }
 
