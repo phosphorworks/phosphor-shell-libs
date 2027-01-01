@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-bar: `Clock.clock` is the source of the time, as in `CalendarPanel`.
 - phosphor-shell-widgets: `KeyedRepeater` shows a JavaScript list that a service makes again at each change. Each row
   has a key, and keeps its open parts and its focus. `ListRows.sync()` does this for a `ListModel`.
 - phosphor-shell-widgets: `NameOrder.compare(a, b)` compares two names in the order that a person expects, for the
@@ -827,6 +828,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the clock names the right date in its tooltip and for a screen reader in a time zone west of UTC.
+  Before, it named the day before. ([workspace#357](https://github.com/phosphorworks/workspace/issues/357))
 - Each library sets `QT_USE_QSTRINGBUILDER` for its own sources. Before, `phosphor-shell-widgets` did not compile in a
   program without it. ([workspace#345](https://github.com/phosphorworks/workspace/issues/345))
 - phosphor-service-sni: a tray app that starts after the host took over `org.kde.StatusNotifierWatcher` from a different

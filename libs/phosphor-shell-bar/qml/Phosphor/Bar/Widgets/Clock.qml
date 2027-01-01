@@ -9,8 +9,11 @@ Design.BarChip {
     id: root
 
     property bool expanded: false
+    property var clock: systemClock
     readonly property string timeText: String(clock.hours).padStart(2, "0") + ":" + String(clock.minutes).padStart(2, "0")
-    readonly property string dateText: clock.date.toLocaleDateString(Qt.locale(), Locale.LongFormat)
+    // JavaScript gets a QDate as 00:00 UTC, which is the day before in a zone
+    // west of UTC. Qt.formatDate() keeps the day.
+    readonly property string dateText: Qt.formatDate(clock.date, Qt.locale(), Locale.LongFormat)
 
     signal activated
 
@@ -20,7 +23,7 @@ Design.BarChip {
     onClicked: activated()
 
     SystemClock {
-        id: clock
+        id: systemClock
 
         precision: SystemClock.Minutes
     }
