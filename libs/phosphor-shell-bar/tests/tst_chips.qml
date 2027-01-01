@@ -80,6 +80,8 @@ Item {
         // The whole date, in the zone of the process. CTest runs this test again
         // west and east of UTC.
         function test_theClockNamesTheLocalDate() {
+            if (expectedUtcOffset !== "")
+                compare(-new Date(2027, 0, 1).getTimezoneOffset(), Number(expectedUtcOffset), "the offset of the zone");
             const longDate = date => date.toLocaleDateString(Qt.locale(), Locale.LongFormat);
             const before = longDate(new Date());
             const clock = createTemporaryObject(clockComp, root);
