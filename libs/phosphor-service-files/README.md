@@ -422,8 +422,11 @@ open:
   a socket or a device (`SpecialFile`), which is never opened. A folder with another disk mounted in it (`OtherMount`).
   The top folder of a disk can be copied.
 - **A source that changes.** When the size or the time of a file changes while it is read, its copy fails with
-  `ChangedSince`. The copy reads a file only up to its size at the start, so a log that grows has an end. A file with
-  the size 0 can still have content, as in `/proc`. More than 64 MiB of it give `TooLarge`.
+  `ChangedSince`. The copy reads a file only up to its size at the start, so a log that grows has an end. The copy
+  reads the list of each folder, and then its files. When another program deletes a file between the two, the error is
+  `ChangedSince` too, and `SourceMissing` when the entry itself is gone. A file that goes before the read of that list
+  is not in the copy, and a file that goes after its own read is in it. A file with the size 0 can still have content,
+  as in `/proc`. More than 64 MiB of it give `TooLarge`.
 - **Rights.** A copy belongs to the user. It keeps the rights of the source and its time, but never setuid or setgid.
   When its group is another one than before, the group and the others get only the rights that both had. A source with
   an access list gives rights only to the user. The rights are read before and after the content, and the copy gets only
