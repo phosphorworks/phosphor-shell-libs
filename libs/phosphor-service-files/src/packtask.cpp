@@ -111,8 +111,13 @@ std::expected<void, ActionProblem> PackTask::open()
 
 std::unexpected<PackTask::Failure> PackTask::failure(const CopyFault& fault, const QByteArray& entry) const
 {
+    CopyFault told = fault;
+    // Only a file in the entry is gone, so a second try can work.
+    if (fault.kind == Kind::Source && fault.error == ENOENT && !entry.isEmpty() && canBeThere(m_folder.get(), entry)) {
+        told.kind = Kind::Changed;
+    }
     return std::unexpected(
-        Failure{entry.isEmpty() ? m_name : entry, packProblem(m_folder, fault, m_name), fault.kind == Kind::Replaced});
+        Failure{entry.isEmpty() ? m_name : entry, packProblem(m_folder, told, m_name), told.kind == Kind::Replaced});
 }
 
 std::optional<PackTask::Failure> PackTask::idFailure(const QByteArray& entry, const Node& now) const
@@ -141,6 +146,10 @@ PackTask::Result<CopiedEntry> PackTask::pack()
     for (const QByteArray& name : left) {
         tellHidden(failed.problem, name);
     }
+    if (hidden.unseen() || !left.isEmpty()) {
+        // The archive or its part goes with its folder, and another program can have moved that.
+        failed.problem.targetFolder = placeOf(target);
+    }
     if (const auto& unseen = hidden.unseen()) {
         failed.problem.newName = unseen->name;
         failed.problem.reason +=
@@ -148,9 +157,6 @@ PackTask::Result<CopiedEntry> PackTask::pack()
     } else if (left.isEmpty()) {
         // An entry of another program can have the name of the archive now.
         failed.problem.reason += QLatin1String(failed.isReplaced ? "" : ". Nothing changed");
-    } else {
-        // The part goes with its folder, and another program can have moved that.
-        failed.problem.targetFolder = placeOf(target);
     }
     return std::unexpected(std::move(failed));
 }

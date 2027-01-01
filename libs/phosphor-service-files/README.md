@@ -486,8 +486,10 @@ These cases stay open:
   `nameError` of the result tell the fault then.
 - **A file that changes.** When a file gets shorter, longer or a new time while it is read, the call ends with
   `ChangedSince`. The times of a disk have steps, so a second change in one step stays unseen when the size is the same.
-  So does a write into a mapped file that has no new time yet. A file that comes into a folder after the read of its
-  list is not in the archive.
+  So does a write into a mapped file that has no new time yet. The archive reads the list of each folder, and then
+  its files. A file that goes away between the two gives `ChangedSince` too. `SourceMissing` tells that an entry of the
+  call itself is gone. A file that goes before the read of that list, or comes after it, is not in the archive. A file
+  that goes after its own read is in the archive. The count before the work does not matter here.
 - **Names.** The archive has the exact bytes of each name, and tells that they are UTF-8. `NameNotPackable` refuses a
   name that is not UTF-8 and a name with a backslash, which some programs take for a slash. It also refuses a path of
   more than 65534 bytes. `refusedName` has the name. The files are counted first, so the call finds this before it
