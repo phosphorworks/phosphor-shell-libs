@@ -19,7 +19,8 @@
 # As a subproject the app's top level has already set up ECM, the KDE settings,
 # Qt and the compile definitions below. Each of those steps here is either
 # idempotent or runs only at the top level, so the app's settings are the ones
-# in force.
+# in force. The definitions that the sources need are the exception: each library
+# sets them itself (cmake/PhosphorShellLibsDefinitions.cmake).
 
 # 3.24: the phosphor-components tree added below asks for it (find_package with
 # GLOBAL). The presets (CMakePresets.json) need 3.25.
@@ -198,6 +199,19 @@ add_subdirectory(libs/phosphor-service-clipboard)     # Wayland clipboard histor
 add_subdirectory(libs/phosphor-service-lock)          # PAM auth + ext-session-lock-v1 coordination
 add_subdirectory(libs/phosphor-service-session)       # logind session/power actions + inhibitors
 add_subdirectory(libs/phosphor-service-nightlight)    # night light over wlr-gamma-control (compositor-neutral)
+
+# The KDE settings of this build set the same definitions, so a library that does
+# not set them itself compiles here and fails in a program without the settings.
+if(PHOSPHOR_SHELL_LIBS_TOP_LEVEL)
+    file(GLOB _psl_library_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/libs/*/CMakeLists.txt")
+    foreach(_psl_library_file IN LISTS _psl_library_files)
+        file(STRINGS "${_psl_library_file}" _psl_definitions_line
+            REGEX "^include\\(.*/cmake/PhosphorShellLibsDefinitions\\.cmake\"\\)$")
+        if(NOT _psl_definitions_line)
+            message(FATAL_ERROR "${_psl_library_file} does not include cmake/PhosphorShellLibsDefinitions.cmake.")
+        endif()
+    endforeach()
+endif()
 
 # A program outside the tree that links the installed STATIC QML modules, built
 # against an install of this build.
