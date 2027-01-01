@@ -132,8 +132,10 @@ foreach(_locale C en_US)
 endforeach()
 
 # The dates of the clock and of the calendar west and east of UTC, and in
-# languages other than English.
-function(_phosphorshellbar_add_date_test name)
+# languages other than English. A zone that the system does not know becomes UTC
+# without a message. So the zones are POSIX rules, which need no zone data, and
+# the test compares the offset in January, in minutes east of UTC.
+function(_phosphorshellbar_add_date_test name zone offset)
     set(_test test_phosphor_shell_bar_dates_${name})
     add_test(
         NAME ${_test}
@@ -152,11 +154,12 @@ function(_phosphorshellbar_add_date_test name)
             "PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_test}-placement.sock")
     endif()
     set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen" "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none" ${ARGN})
+        "QT_QPA_PLATFORM=offscreen" "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none"
+        "TZ=${zone}" "PHOSPHOR_TEST_UTC_OFFSET=${offset}" ${ARGN})
     set_property(TEST ${_test} APPEND PROPERTY LABELS "phosphorshellbar")
 endfunction()
-_phosphorshellbar_add_date_test(utc "TZ=UTC")
-_phosphorshellbar_add_date_test(west "TZ=America/Chicago")
-_phosphorshellbar_add_date_test(east "TZ=Asia/Tokyo")
-_phosphorshellbar_add_date_test(german "TZ=UTC" "LC_ALL=de_DE.UTF-8")
-_phosphorshellbar_add_date_test(polish "TZ=UTC" "LC_ALL=pl_PL.UTF-8")
+_phosphorshellbar_add_date_test(utc UTC0 0)
+_phosphorshellbar_add_date_test(west "CST6CDT,M3.2.0,M11.1.0" -360)
+_phosphorshellbar_add_date_test(east JST-9 540)
+_phosphorshellbar_add_date_test(german UTC0 0 "LC_ALL=de_DE.UTF-8")
+_phosphorshellbar_add_date_test(polish UTC0 0 "LC_ALL=pl_PL.UTF-8")
