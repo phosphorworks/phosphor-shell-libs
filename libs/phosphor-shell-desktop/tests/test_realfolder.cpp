@@ -592,7 +592,9 @@ private Q_SLOTS:
         IconScene::settle();
         QCOMPARE(scene.icon("b.png"), icon);
         QCOMPARE(colorOf(scene, "b.png"), QColor(Qt::red));
+        QVERIFY(!hasPictures(scene, {"b.png"})); // it is the picture of the old name
         gate.open();
+        QTRY_VERIFY(hasPictures(scene, {"b.png"}));
         QTRY_COMPARE(counter.loads(), 1);
         for (int i = 0; i < 5; ++i) {
             IconScene::settle();
@@ -761,17 +763,20 @@ private Q_SLOTS:
         twin.fileName = "b.png";
         IconFilesModel files({file, twin});
         const IconScene scene(&files);
-        QTRY_VERIFY(hasPictures(scene, {"a.png", "b.png"}));
+        const auto hasBoth = [&scene] {
+            return showsPicture(scene, "a.png", "a.png") && showsPicture(scene, "b.png", "a.png");
+        };
+        QTRY_VERIFY(hasBoth());
         for (const int size : {2, 1, 0, 1, 2}) {
             scene.first->setProperty("iconSize", size);
-            QTRY_VERIFY(hasPictures(scene, {"a.png", "b.png"}));
+            QTRY_VERIFY(hasBoth());
             QCOMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
             QCOMPARE(colorOf(scene, "b.png"), QColor(Qt::red));
         }
         // Two sizes in one step end with the size that already shows.
         scene.first->setProperty("iconSize", 0);
         scene.first->setProperty("iconSize", 2);
-        QTRY_VERIFY(hasPictures(scene, {"a.png", "b.png"}));
+        QTRY_VERIFY(hasBoth());
     }
 
     /// The picture shows, and then nobody can read its file any more.
@@ -1166,12 +1171,19 @@ private:
         const LoadCounter counter(scene.engine, scene.icon(name));
         return !counter.running().isEmpty();
     }
+    /// The icon `name` shows the picture of `file`. While a file loads again under a new name, the
+    /// icon is ready too, with the picture that it loaded under the old name.
+    static bool showsPicture(const IconScene& scene, const QByteArray& name, const QByteArray& file)
+    {
+        QQuickItem* const icon = scene.icon(name);
+        const QQuickItem* const preview = icon ? IconScene::part(icon, u"preview"_s) : nullptr;
+        return preview && preview->property("ready").toBool()
+            && preview->property("source").toUrl().fileName(QUrl::FullyDecoded) == QFile::decodeName(file);
+    }
     static bool hasPictures(const IconScene& scene, const QByteArrayList& names)
     {
         return std::ranges::all_of(names, [&scene](const QByteArray& name) {
-            QQuickItem* const icon = scene.icon(name);
-            const QQuickItem* const preview = icon ? IconScene::part(icon, u"preview"_s) : nullptr;
-            return preview && preview->property("ready").toBool();
+            return showsPicture(scene, name, name);
         });
     }
     static QString glyph(const IconScene& scene, const QByteArray& name)
