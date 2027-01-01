@@ -307,7 +307,8 @@ private:
                     if (text.at(start) != u'<') {
                         return svg;
                     }
-                    result += QStringView(text).sliced(copied, start - copied) + u'<' + prefix + QLatin1String("defs>");
+                    result += QStringView(text).sliced(copied, start - copied) + QLatin1String("<") + prefix
+                        + QLatin1String("defs>");
                     copied = start;
                 }
             } else {
