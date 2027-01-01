@@ -15,6 +15,8 @@
 
 cmake_minimum_required(VERSION 3.20)
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/PhosphorShellLibsDefinitions.cmake")
+
 set(PHOSPHORSHELLCONTROLCENTER_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)

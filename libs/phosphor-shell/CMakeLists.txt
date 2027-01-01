@@ -8,6 +8,8 @@
 
 cmake_minimum_required(VERSION 3.20)
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/PhosphorShellLibsDefinitions.cmake")
+
 set(PHOSPHORSHELL_VERSION "0.1.0")
 
 # The Qt floor this library requires AND advertises in its generated

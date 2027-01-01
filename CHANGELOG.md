@@ -824,6 +824,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- Each library sets `QT_USE_QSTRINGBUILDER` for its own sources. Before, `phosphor-shell-widgets` did not compile in a
+  program without it. ([workspace#345](https://github.com/phosphorworks/workspace/issues/345))
 - phosphor-service-sni: a tray app that starts after the host took over `org.kde.StatusNotifierWatcher` from a different
   shell shows its item. The host did not register with its own watcher then. Thus the watcher told that there is no
   host, and some apps, such as Chromium, waited for one.
