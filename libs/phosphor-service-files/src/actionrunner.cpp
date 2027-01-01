@@ -102,7 +102,7 @@ std::expected<LinkSource, ActionProblem> linkSource(const ActionRequest& request
 }
 
 /// True while the entry is what the action made. A folder must be empty, and a
-/// text file must be empty with no write since then.
+/// file must have no write since then.
 bool isAsMade(const Descriptor& folder, const QByteArray& name, const Node& now, const MadeEntry& made)
 {
     if (now.id != made.node.id || (now.mode & S_IFMT) != (made.node.mode & S_IFMT)) {
@@ -115,7 +115,7 @@ bool isAsMade(const Descriptor& folder, const QByteArray& name, const Node& now,
     if (S_ISLNK(now.mode)) {
         return readLink(folder, name) == made.linkTarget;
     }
-    return now.size == 0 && now.modified == made.node.modified;
+    return now.size == made.node.size && now.modified == made.node.modified;
 }
 
 ActionProblem moveProblem(const Descriptor& folder, const MoveProblem& move, const QByteArray& name,

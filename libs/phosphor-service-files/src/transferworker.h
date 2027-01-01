@@ -31,11 +31,11 @@ struct FolderIcon
     std::optional<NodeId> id;
 };
 
-/// One call that copies or moves entries, or packs them into an archive.
+/// One call that copies or moves entries, packs them into an archive, or makes a file from a template.
 struct TransferRequest
 {
     quint64 id = 0;
-    /// `Copy`, `Duplicate`, `Move` or `Pack`.
+    /// `Copy`, `Duplicate`, `Move`, `Pack`, or `NewTextFile` for a template.
     FileAction action = FileAction::Copy;
     /// The folder of the `FileActions`.
     QString folder;

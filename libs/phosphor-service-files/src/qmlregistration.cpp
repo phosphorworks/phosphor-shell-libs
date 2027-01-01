@@ -12,6 +12,7 @@
 #include <PhosphorServiceFiles/FileProperties.h>
 #include <PhosphorServiceFiles/FileShare.h>
 #include <PhosphorServiceFiles/SameDiskFolders.h>
+#include <PhosphorServiceFiles/TemplateList.h>
 #include <PhosphorServiceFiles/TrashState.h>
 
 #include <QQmlEngine>
@@ -36,6 +37,7 @@ void registerQmlTypes()
         qmlRegisterType<FileActions>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileActions");
         qmlRegisterType<FileClipboard>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileClipboard");
         qmlRegisterType<SameDiskFolders>(kModule, kModuleVersionMajor, kModuleVersionMinor, "SameDiskFolders");
+        qmlRegisterType<TemplateList>(kModule, kModuleVersionMajor, kModuleVersionMinor, "TemplateList");
         qmlRegisterType<TrashState>(kModule, kModuleVersionMajor, kModuleVersionMinor, "TrashState");
         qmlRegisterType<AppLinks>(kModule, kModuleVersionMajor, kModuleVersionMinor, "AppLinks");
         qmlRegisterType<FileOpener>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileOpener");

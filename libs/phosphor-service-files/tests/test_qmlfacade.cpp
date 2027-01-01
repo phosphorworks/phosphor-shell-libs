@@ -472,6 +472,47 @@ QtObject {
         QVERIFY(::unlink(name.constData()) == 0);
     }
 
+    void templatesFromQml()
+    {
+        registerQmlTypes();
+        const QByteArray home = QFile::encodeName(QDir::homePath());
+        const QByteArray name = home + "/Templates/seen\xE9.txt";
+        QVERIFY(QDir::home().mkpath(QStringLiteral("Templates")));
+        std::FILE* const file = std::fopen(name.constData(), "w");
+        QVERIFY(file);
+        std::fputs("text", file);
+        QCOMPARE(std::fclose(file), 0);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+import QtQml
+import Phosphor.Service.Files
+QtObject {
+    id: root
+    property string seen
+    property DesktopFolderModel files: DesktopFolderModel {}
+    property FileActions actions: FileActions {
+        folder: root.files.folder
+        onFinished: result => root.seen = [result.error === Files.NoError, result.action === Files.NewTextFile,
+            result.fileName.byteLength].join("|")
+    }
+    property TemplateList templates: TemplateList {
+        onChanged: {
+            if (labels.length === 1)
+                root.actions.makeFromTemplate(paths[0], fileIds[0]);
+        }
+    }
+}
+)",
+                          QUrl(QStringLiteral("qrc:/test_templates.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("seen").toString(), QStringLiteral("true|true|9"), 30000);
+        QCOMPARE(::unlink(QByteArray(home + "/Desktop/seen\xE9.txt").constData()), 0);
+        QCOMPARE(::unlink(name.constData()), 0);
+        QVERIFY(QDir::home().rmdir(QStringLiteral("Templates")));
+    }
+
     void installedAppsFromQml()
     {
         registerQmlTypes();

@@ -120,7 +120,7 @@ enum class FileActionError : quint8 {
     /// alone. For `moveAppLinksToTrash()`, the entry is no link to the app, or
     /// the app is not installed.
     ChangedSince,
-    /// The disk has no links, or no rename that never replaces a file.
+    /// The disk has no links, or no rename that never replaces a file. Or the template is not a plain file.
     NotSupported,
     NothingToUndo,
     /// The place of the entry has no trash that the user can use. The entry

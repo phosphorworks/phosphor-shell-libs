@@ -70,6 +70,7 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileType.h
     include/PhosphorServiceFiles/NodeId.h
     include/PhosphorServiceFiles/SameDiskFolders.h
+    include/PhosphorServiceFiles/TemplateList.h
     include/PhosphorServiceFiles/TrashState.h
 )
 
@@ -138,6 +139,8 @@ set(phosphorservicefiles_SRCS
     src/folderplace.h
     src/folderscan.cpp
     src/folderscan.h
+    src/folderscanner.cpp
+    src/folderscanner.h
     src/folderworker.cpp
     src/folderworker.h
     src/hiddenentry.cpp
@@ -159,6 +162,8 @@ set(phosphorservicefiles_SRCS
     src/moveplaces.h
     src/nametext.cpp
     src/nametext.h
+    src/newfiletask.cpp
+    src/newfiletask.h
     src/newfolder.cpp
     src/newfolder.h
     src/nodeid.cpp
@@ -189,6 +194,9 @@ set(phosphorservicefiles_SRCS
     src/stalefolders.h
     src/systemapps.cpp
     src/systemapps.h
+    src/templatelist.cpp
+    src/templatetask.cpp
+    src/templatetask.h
     src/transferjobs.cpp
     src/transferjobs.h
     src/transferstep.h

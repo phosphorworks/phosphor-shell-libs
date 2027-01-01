@@ -101,10 +101,14 @@ void TrashTest::clear(const QByteArray& path)
 QByteArray TrashTest::content(const QByteArray& path)
 {
     const int file = ::open(checked(path).constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    QByteArray text(128 * 1024, Qt::Uninitialized);
-    const ssize_t length = ::read(file, text.data(), size_t(text.size()));
+    QByteArray part(128 * 1024, Qt::Uninitialized);
+    QByteArray text;
+    ssize_t length = 0;
+    while ((length = ::read(file, part.data(), size_t(part.size()))) > 0) {
+        text.append(part.constData(), length);
+    }
     ::close(file);
-    return length < 0 ? QByteArray("(no file)") : text.first(length);
+    return length < 0 ? QByteArray("(no file)") : text;
 }
 
 QByteArray TrashTest::linkText(const QByteArray& path)
