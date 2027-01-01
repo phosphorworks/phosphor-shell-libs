@@ -56,18 +56,18 @@ set(PHOSPHOR_SHELL_LIBS_DEPS phosphor-libs phosphor-components)
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # the shell libraries build against. A commit, not a release, so VERSION is the
 # commit hash.
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_VERSION "6bbf84fb44abeba799e6bfe979ce4084a048e03c")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/6bbf84fb44abeba799e6bfe979ce4084a048e03c.tar.gz")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-6bbf84fb44abeba799e6bfe979ce4084a048e03c.tar.gz")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_SHA256 "975cca92460fa2e1f878462e120cc17bee301e32450826a98a82c801072c9230")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_VERSION "780e047f9c8d6c47c18ad8d4eb3323d1eb6a47da")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/780e047f9c8d6c47c18ad8d4eb3323d1eb6a47da.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-780e047f9c8d6c47c18ad8d4eb3323d1eb6a47da.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_SHA256 "d647ad7b2d81a216de451cbf67cfc66bc15b58cd1cd90f494527877a00fdd78a")
 
 # The phosphor-components commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-components) providing Phosphor.Design and Phosphor.Style for the
 # phosphor-shell-* QML surfaces. Its phosphor-libs pin matches the one above.
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION "d417a8e468c3aab39b5562838356bf8a61dd78cc")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/d417a8e468c3aab39b5562838356bf8a61dd78cc.tar.gz")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_FILE "phosphor-components-d417a8e468c3aab39b5562838356bf8a61dd78cc.tar.gz")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256 "f036cffcdf1de719d94814250587110cdfb5c0d128414b038b8b7de9e8a312f1")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION "6b99ebac85c5752cf836b414fa0c4027188fff9b")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/6b99ebac85c5752cf836b414fa0c4027188fff9b.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_FILE "phosphor-components-6b99ebac85c5752cf836b414fa0c4027188fff9b.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256 "a30858961a64d28affda6fedceee185b59bce0be94db8613efcfff10b635ed4c")
 
 # CPM.cmake itself, the same release phosphor-libs pins, so that tree uses
 # this copy.
