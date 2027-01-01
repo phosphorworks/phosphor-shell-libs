@@ -130,3 +130,28 @@ foreach(_locale C en_US)
         "QT_QPA_PLATFORM=offscreen" "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none" "LC_ALL=${_locale}.UTF-8")
     set_property(TEST ${_test} APPEND PROPERTY LABELS "phosphorshellbar")
 endforeach()
+
+# The dates of the clock and of the calendar west and east of UTC.
+function(_phosphorshellbar_add_date_test name)
+    set(_test test_phosphor_shell_bar_dates_${name})
+    add_test(
+        NAME ${_test}
+        COMMAND test_phosphor_shell_bar -input ${CMAKE_CURRENT_SOURCE_DIR}
+                BarChips::test_theClockNamesTheLocalDate
+                BarChips::test_theClockNamesTheDateAroundMidnight
+                CalendarNavigation::test_todayUsesTheLocalCalendarDate
+    )
+    if(_phosphorshellbar_have_isolation)
+        phosphor_apply_test_isolation(test_phosphor_shell_bar ${_test})
+    else()
+        set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT
+            "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_test}-appearance.sock"
+            "PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_test}-placement.sock")
+    endif()
+    set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen" "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none" ${ARGN})
+    set_property(TEST ${_test} APPEND PROPERTY LABELS "phosphorshellbar")
+endfunction()
+_phosphorshellbar_add_date_test(utc "TZ=UTC")
+_phosphorshellbar_add_date_test(west "TZ=America/Chicago")
+_phosphorshellbar_add_date_test(east "TZ=Asia/Tokyo")

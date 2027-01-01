@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Design as Design
+import Phosphor.Shell
 import Phosphor.Theme
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
@@ -19,6 +20,11 @@ Item {
         id: clockComp
 
         Clock {}
+    }
+    Component {
+        id: systemClockComp
+
+        SystemClock {}
     }
     Component {
         id: launcherComp
@@ -64,12 +70,54 @@ Item {
         function test_theClockShowsTheTime() {
             const clock = createTemporaryObject(clockComp, root);
             verify(/^\d\d:\d\d$/.test(clock.label), clock.label);
-            verify(clock.dateText.includes(String(new Date().getFullYear())), clock.dateText);
             verify(clock.Accessible.name.includes(clock.dateText));
             verify(clock.Accessible.name.includes(clock.timeText));
             verify(!clock.active);
             clock.expanded = true;
             verify(clock.active);
+        }
+
+        // The whole date, in the zone of the process. CTest runs this test again
+        // west and east of UTC.
+        function test_theClockNamesTheLocalDate() {
+            const longDate = date => date.toLocaleDateString(Qt.locale(), Locale.LongFormat);
+            const before = longDate(new Date());
+            const clock = createTemporaryObject(clockComp, root);
+            const after = longDate(new Date());
+            verify(clock.dateText === before || clock.dateText === after, `"${clock.dateText}" is not "${after}"`);
+        }
+
+        function test_theClockNamesTheDateAroundMidnight_data() {
+            return [
+                {
+                    tag: "before",
+                    hours: 23,
+                    minutes: 59,
+                    time: "23:59",
+                    day: [2026, 11, 31]
+                },
+                {
+                    tag: "after",
+                    hours: 0,
+                    minutes: 0,
+                    time: "00:00",
+                    day: [2027, 0, 1]
+                }
+            ];
+        }
+        function test_theClockNamesTheDateAroundMidnight(data) {
+            // A QDate reaches QML as 00:00 UTC of its day, in each zone.
+            const real = createTemporaryObject(systemClockComp, root);
+            compare(real.date.getTime() % 86400000, 0);
+            const clock = createTemporaryObject(clockComp, root, {
+                clock: {
+                    hours: data.hours,
+                    minutes: data.minutes,
+                    date: new Date(Date.UTC(...data.day))
+                }
+            });
+            compare(clock.timeText, data.time);
+            compare(clock.dateText, new Date(...data.day, 12).toLocaleDateString(Qt.locale(), Locale.LongFormat));
         }
 
         // BAR-05: one icon with one value, the processor.

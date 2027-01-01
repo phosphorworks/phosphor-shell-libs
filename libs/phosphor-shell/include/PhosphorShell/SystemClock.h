@@ -31,6 +31,11 @@ namespace PhosphorShell {
 ///         precision: SystemClock.Minutes
 ///     }
 ///     Text { text: clock.hours + ":" + clock.minutes }
+///     Text { text: Qt.formatDate(clock.date, Qt.locale(), Locale.LongFormat) }
+///
+/// JavaScript gets `date` as 00:00 UTC of the day. Do not use the local
+/// functions of `Date` on it, such as `toLocaleDateString()` and `getDate()`:
+/// west of UTC they give the day before. `Qt.formatDate()` keeps the day.
 class PHOSPHORSHELL_EXPORT SystemClock : public QObject
 {
     Q_OBJECT
