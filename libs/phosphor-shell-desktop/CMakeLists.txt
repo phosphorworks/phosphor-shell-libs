@@ -76,6 +76,7 @@ set(_phosphor_desktop_public_headers
     include/PhosphorShellDesktop/IconKind.h
     include/PhosphorShellDesktop/IconSelection.h
     include/PhosphorShellDesktop/MonitorIconsModel.h
+    include/PhosphorShellDesktop/PictureSize.h
 )
 
 set(_phosphor_desktop_qml_files
@@ -159,6 +160,9 @@ qt_add_qml_module(PhosphorShellDesktopQml
         src/layout.h
         src/monitoriconsmodel.cpp
         src/phosphorshelldesktop_qml_plugin.cpp
+        src/pictureheader.cpp
+        src/pictureheader.h
+        src/picturesize.cpp
         src/placefile.cpp
         src/placefile.h
         src/placewriter.cpp
@@ -169,6 +173,14 @@ qt_add_qml_module(PhosphorShellDesktopQml
 )
 
 add_library(PhosphorShellDesktop::PhosphorShellDesktopQml ALIAS PhosphorShellDesktopQml)
+
+# The reader of a picture can ask for more memory than there is, and Qt throws
+# then. KDECompilerSettings turns exceptions off for the other files.
+set_source_files_properties(src/pictureheader.cpp PROPERTIES
+    COMPILE_OPTIONS "-fexceptions"
+    SKIP_UNITY_BUILD_INCLUSION ON
+    SKIP_PRECOMPILE_HEADERS ON
+)
 
 target_compile_features(PhosphorShellDesktopQml PUBLIC cxx_std_23)
 

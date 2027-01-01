@@ -59,6 +59,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
   (phosphorworks/workspace#287)
+- phosphor-service-files: `FileProperties` tells the type, the rights and the size of one or several entries, for a
+  dialog. `sized()` comes only for a complete size, and nothing comes after `stop()` or a new `read()`.
+  (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `PictureSize` reads how many pixels a picture has.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: `FileClipboard` cuts, copies and pastes files, also between this library and other file
   managers. `readClipboardFiles()` and `writeClipboardFiles()` know the formats of GNOME and KDE and `text/uri-list`.
   A paste is an action of `FileActions`. A cut works once, and after a failure or a stop, only the files that stayed can

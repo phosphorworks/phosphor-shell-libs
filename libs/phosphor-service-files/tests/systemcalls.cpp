@@ -244,6 +244,13 @@ FAKE int openat(int folder, const char* name, int flags, ...)
     return file;
 }
 
+/// What openat() is with _FORTIFY_SOURCE, when the compiler does not know the flags. The mode keeps the header from
+/// making a call of this function again.
+FAKE int __openat_2(int folder, const char* name, int flags)
+{
+    return openat(folder, name, flags, mode_t(0));
+}
+
 FAKE ssize_t write(int file, const void* data, size_t size)
 {
     static auto* const call = real<ssize_t(int, const void*, size_t)>("write");

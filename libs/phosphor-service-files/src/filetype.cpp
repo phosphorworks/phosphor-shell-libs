@@ -150,13 +150,13 @@ QString typeOfContent(const QMimeDatabase& types, const QByteArray& fileName, QB
     return type.name();
 }
 
-QString typeOfRegularFile(const QMimeDatabase& types, int folder, const QByteArray& fileName)
+QString typeOfRegularFile(const QMimeDatabase& types, int folder, const QByteArray& fileName, int flags)
 {
     const QList<QMimeType> byName = types.mimeTypesForFileName(decodeUtf8(fileName));
     if (byName.size() == 1 && !isProgramType(byName.constFirst())) {
         return byName.constFirst().name();
     }
-    const auto file = openToRead(folder, fileName);
+    const auto file = openToRead(folder, fileName, flags);
     if (const auto head = file ? readContent(*file, kMimeBytes, Limit::Truncate) : std::unexpected(file.error())) {
         return typeOfContent(types, fileName, *head);
     }

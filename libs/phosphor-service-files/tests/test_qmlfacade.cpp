@@ -430,6 +430,48 @@ QtObject {
         QVERIFY(::rmdir(name.constData()) == 0);
     }
 
+    void propertiesFromQml()
+    {
+        registerQmlTypes();
+        const QByteArray name = QFile::encodeName(QDir::homePath()) + "/Desktop/seen\xE9";
+        std::FILE* const file = std::fopen(name.constData(), "w");
+        QVERIFY(file);
+        std::fputs("text", file);
+        QCOMPARE(std::fclose(file), 0);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+import QtQml
+import Phosphor.Service.Files
+QtObject {
+    id: root
+    property int lastId
+    property string seen
+    property DesktopFolderModel files: DesktopFolderModel {}
+    property FileProperties properties: FileProperties {
+        folder: root.files.folder
+        onFound: result => root.seen += [result.id === root.lastId, result.error === Files.NoError,
+            result.typeText !== "", result.isAccessKnown, result.canRead, result.canChange].join("|")
+        onSized: (id, size) => root.seen += "|" + (id === root.lastId) + "|" + size
+    }
+    property Instantiator rows: Instantiator {
+        model: root.files
+        delegate: QtObject {
+            required property var fileName
+            required property string fileId
+        }
+        onObjectAdded: (index, row) => root.lastId = root.properties.read([row.fileName], [row.fileId])
+    }
+}
+)",
+                          QUrl(QStringLiteral("qrc:/test_properties.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("seen").toString(),
+                                  QStringLiteral("true|true|true|true|true|true|true|4"), 30000);
+        QVERIFY(::unlink(name.constData()) == 0);
+    }
+
     void installedAppsFromQml()
     {
         registerQmlTypes();

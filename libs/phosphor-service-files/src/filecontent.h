@@ -23,8 +23,9 @@ enum class Limit : quint8 {
 
 /// Opens a file of the open folder, through a link too. It works with the
 /// exact bytes of the name, which a path in a QString can lose. It never waits
-/// for a FIFO that took the place of the file. The error is an `errno` value.
-[[nodiscard]] std::expected<Descriptor, int> openToRead(int folder, const QByteArray& name);
+/// for a FIFO that took the place of the file. `flags` can add `O_NOFOLLOW`. The
+/// error is an `errno` value.
+[[nodiscard]] std::expected<Descriptor, int> openToRead(int folder, const QByteArray& name, int flags = 0);
 
 /// Reads an open file from its start. The error is an `errno` value, and
 /// `EINVAL` tells that it is no regular file.

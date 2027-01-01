@@ -4,6 +4,7 @@
 #include "testhome.h"
 
 #include <QGuiApplication>
+#include <QImage>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QTest>
@@ -74,6 +75,33 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(root.get(), "moveFirst", Q_RETURN_ARG(bool, isMoved)));
         QVERIFY(isMoved);
         QCOMPARE(seen("File A"), QStringLiteral("File A 6,5"));
+    }
+
+    void theSizeOfAPicture()
+    {
+        const TestHome home;
+        QImage image(31, 17, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        const QString path = home.path(QStringLiteral("a.png"));
+        QVERIFY(image.save(path));
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQml
+            import Phosphor.Desktop
+
+            PictureSize {
+                required property string path
+                property int lastId
+                property string seen
+                onSized: (id, width, height) => seen += (id === lastId) + " " + width + "x" + height
+                Component.onCompleted: lastId = read(path)
+            }
+        )",
+                          QUrl());
+        const std::unique_ptr<QObject> root(component.createWithInitialProperties({{QStringLiteral("path"), path}}));
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("seen").toString(), QStringLiteral("true 31x17"), 30000);
     }
 };
 

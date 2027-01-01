@@ -378,7 +378,7 @@ bool FileCalls::isBusy()
         const QByteArray name = threadStatus(id, "Name");
         if (id != ::getpid()
             && (name == process || name == "file-actions" || name == "empty-trash" || name == "trash-state"
-                || name == "file-transfer" || name == "disk-look")) {
+                || name == "file-transfer" || name == "disk-look" || name == "file-properties")) {
             return true;
         }
     }
@@ -628,6 +628,13 @@ FAKE openat(int folder, const char* name, int flags, ...)
         isForgotten(pathOf(folder, name), before.st_ino);
     }
     return call(folder, makes ? name : found(folder, name).c_str(), flags, mode);
+}
+
+/// What openat() is with _FORTIFY_SOURCE, when the compiler does not know the flags. The mode keeps the header from
+/// making a call of this function again.
+FAKE __openat_2(int folder, const char* name, int flags)
+{
+    return openat(folder, name, flags, mode_t(0));
 }
 
 FAKE renameat(int oldFolder, const char* from, int newFolder, const char* to) noexcept

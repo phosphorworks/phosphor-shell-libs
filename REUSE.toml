@@ -14,7 +14,11 @@ SPDX-License-Identifier = "CC0-1.0"
 # Test fixtures: JSON has no comment syntax, and some fixtures are files
 # that a test reads by name only.
 [[annotations]]
-path = ["libs/phosphor-shell-picker/tests/fixtures/**", "libs/phosphor-theme/tests/fixtures/*.json"]
+path = [
+    "libs/phosphor-shell-desktop/tests/hangingpicture.json",
+    "libs/phosphor-shell-picker/tests/fixtures/**",
+    "libs/phosphor-theme/tests/fixtures/*.json",
+]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
