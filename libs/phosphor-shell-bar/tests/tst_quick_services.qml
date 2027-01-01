@@ -148,6 +148,10 @@ TestCase {
         BluetoothPanel {}
     }
 
+    function cleanup() {
+        pluralForms.drop();
+    }
+
     function init() {
         mockController.nightLightAvailable = true;
         mockController.nightLightScheduleAvailable = true;
@@ -1998,6 +2002,19 @@ TestCase {
     Component {
         id: soundPanelComponent
         AudioPanel {}
+    }
+
+    function test_the_number_of_channels_has_its_plural_form() {
+        const page = createTemporaryObject(soundPanelComponent, testCase.parent);
+        const meta = channelCount => page.deviceMeta({
+                name: "alsa.speakers",
+                channelCount
+            });
+        compare(meta(6), "Audio device · 6 channels");
+        pluralForms.use("AudioPanel");
+        compare(meta(2), "Audio device · Stereo");
+        compare(meta(4), "Audio device · few: 4 channels");
+        compare(meta(6), "Audio device · many: 6 channels");
     }
 
     // The sound page: the outputs with their choice and test, the inputs with

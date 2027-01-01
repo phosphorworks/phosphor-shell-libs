@@ -20,6 +20,12 @@ Item {
     ThemeSync {}
 
     Component {
+        id: entryComponent
+        ShortcutEntry {
+            familyHeader: true
+        }
+    }
+    Component {
         id: keysComponent
         ShortcutKeys {
             width: 90
@@ -105,6 +111,7 @@ Item {
             releaseSpy.clear();
         }
         function cleanup() {
+            pluralForms.drop();
             closeSpy.target = null;
             retrySpy.target = null;
             releaseSpy.target = null;
@@ -623,6 +630,24 @@ Item {
             tryCompare(child(sheet, "shortcutRecover"), "visible", false);
         }
 
+        function hasText(item, text): bool {
+            return item.text === text || Array.from(item.children).some(child => hasText(child, text));
+        }
+        function test_theNumberOfBindingsHasItsPluralForm() {
+            const shows = (count, text) => hasText(createTemporaryObject(entryComponent, root, {
+                    entry: {
+                        id: "family",
+                        label: "Family",
+                        children: new Array(count).fill({
+                            assigned: true
+                        })
+                    }
+                }), text);
+            verify(shows(4, "4 bindings"));
+            pluralForms.use("ShortcutEntry");
+            verify(shows(4, "few: 4 bindings"));
+            verify(shows(5, "many: 5 bindings"));
+        }
         function test_familyExpansionDetailsAndLiveCatalogUpdate() {
             const sheet = scene({}, catalog().slice(0, 4));
             const familyId = "family:focus_zone";

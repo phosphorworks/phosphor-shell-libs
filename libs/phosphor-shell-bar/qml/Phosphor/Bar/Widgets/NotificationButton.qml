@@ -20,7 +20,7 @@ Item {
         id: chip
 
         anchors.centerIn: parent
-        text: root.quiet ? qsTr("Notifications, Do Not Disturb") : (root.unreadCount > 0 ? qsTr("Notifications, %1 unread").arg(root.unreadCount) : qsTr("Notifications"))
+        text: root.quiet ? qsTr("Notifications, Do Not Disturb") : (root.unreadCount > 0 ? qsTr("Notifications, %n unread", "", root.unreadCount) : qsTr("Notifications"))
         icons: [root.quiet ? "bellOff" : "bell"]
         alert: root.unreadCount > 0 && !root.quiet
         active: root.expanded

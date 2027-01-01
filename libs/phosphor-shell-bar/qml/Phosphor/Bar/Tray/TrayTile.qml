@@ -21,7 +21,7 @@ T.AbstractButton {
     implicitHeight: Math.round(76 * Math.max(1, Design.Metrics.textScale))
     scale: down ? Design.Metrics.pressScale : 1
     objectName: more > 0 ? "trayMore" : "trayApp-" + entry.preferenceKey
-    Accessible.name: more > 0 ? qsTr("%1 more apps").arg(more) : TrayModel.title(entry)
+    Accessible.name: more > 0 ? qsTr("%n more apps", "", more) : TrayModel.title(entry)
     Accessible.description: more > 0 ? (attention ? qsTr("Needs attention") : "") : TrayModel.status(entry)
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
@@ -92,7 +92,7 @@ T.AbstractButton {
             x: Design.Metrics.space4
             width: parent.width - Design.Metrics.space8
             horizontalAlignment: Text.AlignHCenter
-            text: root.more > 0 ? qsTr("%1 more").arg(root.more) : TrayModel.title(root.entry)
+            text: root.more > 0 ? qsTr("%n more", "", root.more) : TrayModel.title(root.entry)
             muted: true
             size: Design.Metrics.textCaption
             maximumLineCount: 1

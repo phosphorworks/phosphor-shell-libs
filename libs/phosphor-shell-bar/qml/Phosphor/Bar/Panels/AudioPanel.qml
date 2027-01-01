@@ -87,7 +87,7 @@ QuickDetailFrame {
         if (!node)
             return "";
         const connection = node.name.startsWith("bluez") ? qsTr("Bluetooth") : node.name.includes("usb") ? qsTr("USB audio") : qsTr("Audio device");
-        return connection + (node.channelCount ? " · " + (node.channelCount === 1 ? qsTr("Mono") : node.channelCount === 2 ? qsTr("Stereo") : qsTr("%1 channels").arg(node.channelCount)) : "");
+        return connection + (node.channelCount ? " · " + (node.channelCount === 1 ? qsTr("Mono") : node.channelCount === 2 ? qsTr("Stereo") : qsTr("%n channels", "", node.channelCount)) : "");
     }
     function outputIcon(node): string {
         return node ? DesignIcons.named([node.iconName, node.name, root.deviceName(node)].join(" "), "volume") : "volume";

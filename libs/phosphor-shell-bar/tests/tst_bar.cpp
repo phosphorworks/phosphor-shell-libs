@@ -9,6 +9,7 @@
 // fixture, on the test runner's isolated session bus.
 
 #include "../../../tests/HeardText.h"
+#include "../../../tests/PluralForms.h"
 #include "../../../tests/ShellTestSetup.h"
 
 #include <PhosphorControl/LocalizedContext.h>
@@ -191,6 +192,7 @@ public Q_SLOTS:
         engine->rootContext()->setContextProperty(QStringLiteral("trayFixture"), &m_trayFixture);
         engine->rootContext()->setContextProperty(QStringLiteral("screenReader"), &m_screenReader);
         engine->rootContext()->setContextProperty(QStringLiteral("heardText"), &m_heardText);
+        engine->rootContext()->setContextProperty(QStringLiteral("pluralForms"), &m_pluralForms);
         // The UTC offset in January that CTest expects, in minutes. It is empty in a run with the zone of the machine.
         engine->rootContext()->setContextProperty(QStringLiteral("expectedUtcOffset"),
                                                   qEnvironmentVariable("PHOSPHOR_TEST_UTC_OFFSET"));
@@ -204,6 +206,7 @@ private:
     TrayFixture m_trayFixture;
     ScreenReader m_screenReader;
     HeardText m_heardText;
+    PluralForms m_pluralForms;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_bar, Setup)

@@ -78,7 +78,7 @@ Column {
                 horizontalAlignment: Text.AlignRight
                 muted: true
                 size: Design.Metrics.textLabel
-                text: root.familyHeader ? ((root.entry.children || []).some(row => row.assigned) ? qsTr("%1 bindings").arg(root.entry.children.length) : qsTr("Unassigned")) : root.entry.external ? qsTr("Set in compositor") : qsTr("Unassigned")
+                text: root.familyHeader ? ((root.entry.children || []).some(row => row.assigned) ? qsTr("%n bindings", "", root.entry.children.length) : qsTr("Unassigned")) : root.entry.external ? qsTr("Set in compositor") : qsTr("Unassigned")
             }
         }
     }

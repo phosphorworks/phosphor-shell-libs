@@ -412,7 +412,7 @@ function _undoCount(done, count) {
 }
 
 function _moreParts(count) {
-    return Texts.fill(count === 1 ? qsTr("%1 more item has only a part of its files.") : qsTr("%1 more items have only a part of their files."), count);
+    return count === 1 ? qsTr("1 more item has only a part of its files.") : qsTr("%n more items have only a part of their files.", "", count);
 }
 
 // The kinds of an item after the undo of a move. The first one is there again, with its old name or another one.
@@ -573,7 +573,7 @@ function _backEnds(task) {
 }
 
 function _moreChecks(count) {
-    return Texts.fill(count === 1 ? qsTr("Check %1 more item.") : qsTr("Check %1 more items."), count);
+    return count === 1 ? qsTr("Check 1 more item.") : qsTr("Check %n more items.", "", count);
 }
 
 // Empty after a stop by the user, and when each item is changed back. But a loss of files is always news.

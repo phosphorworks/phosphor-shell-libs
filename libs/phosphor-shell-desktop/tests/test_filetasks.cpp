@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include "../../../tests/PluralForms.h"
 #include "dialogscene.h"
 #include "testhome.h"
 
@@ -1482,6 +1483,45 @@ private Q_SLOTS:
         s.click(u"Close "_s + title);
         QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
         QCOMPARE(s.warnings, QStringList());
+    }
+
+    void aCountHasItsPluralForm_data()
+    {
+        QTest::addColumn<int>("items");
+        QTest::addColumn<QString>("parts");
+        QTest::addColumn<QString>("checks");
+        // The first three items have their names in the text.
+        QTest::newRow("1") << 4 << u" 1 more item has only a part of its files."_s << u" Check 1 more item."_s;
+        QTest::newRow("2") << 5 << u" few: 2 more items have only a part of their files."_s
+                           << u" few: Check 2 more items."_s;
+        QTest::newRow("5") << 8 << u" many: 5 more items have only a part of their files."_s
+                           << u" many: Check 5 more items."_s;
+    }
+
+    void aCountHasItsPluralForm()
+    {
+        QFETCH(const int, items);
+        QFETCH(const QString, parts);
+        QFETCH(const QString, checks);
+        PluralForms forms;
+        forms.use(u"transfertexts"_s);
+        QStringList names;
+        QVariantList faults;
+        for (int i = 0; i < items; ++i) {
+            names.append(QString(QChar(u'a' + i)));
+            faults.append(failure("other", names.constLast().toLatin1(), with(kDoubt, kFault)));
+        }
+        const auto textOf = [](const QVariantMap& task) {
+            DialogScene s(kTasks);
+            s.set("tasks", QVariantList{task});
+            s.settle();
+            return s.texts().join(u' ');
+        };
+        const QString undo =
+            textOf(failedUndo(u"trash"_s, {}, {{u"count"_s, items}, {u"done"_s, items}, {u"partial"_s, names}}));
+        QVERIFY2(undo.endsWith(parts), qPrintable(undo));
+        const QString move = textOf(ended(true, items, items, faults));
+        QVERIFY2(move.endsWith(checks), qPrintable(move));
     }
 
     void anUndoOfAMove_data()

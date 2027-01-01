@@ -70,7 +70,7 @@ set(_phosphorshelllock_test_libs
 )
 
 add_executable(test_phosphor_shell_lock tst_lock.cpp ../../../tests/HeldKey.h
-    ../../../tests/QuickTestSetup.h)
+    ../../../tests/PluralForms.h ../../../tests/QuickTestSetup.h)
 target_compile_features(test_phosphor_shell_lock PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_shell_lock
     PRIVATE

@@ -31,7 +31,7 @@ else()
 endif()
 
 add_executable(test_phosphor_shell_bar tst_bar.cpp ../../../tests/HeardText.h ../../../tests/HeldKey.h
-    ../../../tests/QuickTestSetup.h ../../../tests/ShellTestSetup.h)
+    ../../../tests/PluralForms.h ../../../tests/QuickTestSetup.h ../../../tests/ShellTestSetup.h)
 
 target_compile_features(test_phosphor_shell_bar PRIVATE cxx_std_23)
 target_compile_definitions(test_phosphor_shell_bar PRIVATE

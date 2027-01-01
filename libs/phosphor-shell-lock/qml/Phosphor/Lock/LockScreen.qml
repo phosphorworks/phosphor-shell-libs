@@ -145,7 +145,7 @@ FocusScope {
             visible: root.showNotifications
             spacing: Design.Metrics.space8
             Accessible.role: Accessible.StaticText
-            Accessible.name: root.notificationCount === 1 ? qsTr("1 notification") : qsTr("%1 notifications").arg(root.notificationCount)
+            Accessible.name: root.notificationCount === 1 ? qsTr("1 notification") : qsTr("%n notifications", "", root.notificationCount)
             Design.Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "bell"

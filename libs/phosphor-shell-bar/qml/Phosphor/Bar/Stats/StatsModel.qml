@@ -140,7 +140,7 @@ QtObject {
     function device(metric: string): string {
         switch (metric) {
         case "cpu":
-            return [cpu.name || "", number(cpu.cores) === 1 ? qsTr("1 core") : number(cpu.cores) > 0 ? qsTr("%1 cores").arg(cpu.cores) : ""].filter(part => part !== "").join(", ");
+            return [cpu.name || "", number(cpu.cores) === 1 ? qsTr("1 core") : number(cpu.cores) > 0 ? qsTr("%n cores", "", number(cpu.cores)) : ""].filter(part => part !== "").join(", ");
         case "memory":
             return number(memory.cached) < 0 || number(memory.free) < 0 ? "" : qsTr("%1 free, %2 reclaimable").arg(bytes(memory.free)).arg(bytes(memory.cached));
         case "gpu":
