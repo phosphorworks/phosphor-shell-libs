@@ -72,6 +72,18 @@ QVariantMap failedUndo(const QString& undo, const QString& cause = u"changed"_s,
     return with({{u"id"_s, 7}, {u"undo"_s, undo}, {u"label"_s, u"notes.txt"_s}, {u"cause"_s, cause}}, more);
 }
 
+/// A new archive of several items, which failed for this cause.
+QVariantMap failedPack(const QString& cause, const QVariantMap& more = {})
+{
+    return with({{u"id"_s, 7},
+                 {u"archive"_s, u"Archive.zip"_s},
+                 {u"count"_s, 3},
+                 {u"isEnded"_s, true},
+                 {u"cause"_s, cause},
+                 {u"fileNames"_s, QStringList{u"a"_s, u"b"_s, u"c"_s}}},
+                more);
+}
+
 /// A new link that failed.
 QVariantMap failedLink(const QString& link, const QString& cause, const QString& name)
 {
@@ -1221,6 +1233,118 @@ private Q_SLOTS:
         checkEnd(hasRetry);
     }
 
+    void anArchiveWhileItWorks()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks",
+              QVariantList{with(working(1, "Projects"), {{u"archive"_s, u"Projects.zip"_s}}),
+                           with(working(2, ""), {{u"archive"_s, u"Archive.zip"_s}, {u"count"_s, 3}})});
+        QCOMPARE(s.texts(),
+                 (QStringList{u"Pack Projects into Projects.zip"_s, u"North coast.mov"_s, u"118 MB/s"_s,
+                              u"Pack 3 items into Archive.zip"_s, u"North coast.mov"_s, u"118 MB/s"_s}));
+        QStringList symbols;
+        for (const QQuickItem* const item : DialogScene::items(s.dialog)) {
+            if (item->property("detail").isValid()) {
+                symbols.append(item->property("iconName").toString());
+            }
+        }
+        QCOMPARE(symbols, (QStringList{u"package"_s, u"package"_s}));
+        s.click(u"Stop Pack Projects into Projects.zip"_s);
+        QCOMPARE(s.asked(), QStringList{u"stop 1"_s});
+        // A good end shows nothing.
+        s.set("tasks", QVariantList{failedPack(u"canceled"_s)});
+        QVERIFY(!s.dialog->isVisible());
+        s.set("tasks", QVariantList{failedPack({}, kHidden)});
+        QVERIFY(!s.dialog->isVisible());
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void anArchiveThatFailed_data()
+    {
+        QTest::addColumn<QVariantMap>("task");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("hasRetry");
+        const auto row = [](const char* tag, const QVariantMap& task, const char* text, bool hasRetry) {
+            QTest::newRow(tag) << task << QString::fromLatin1(text) << hasRetry;
+        };
+        const auto cause = [&row](const char* name, const char* text, bool hasRetry) {
+            const QByteArray all = text + QByteArray(" Archive.zip is not made.");
+            row(name, failedPack(QLatin1String(name)), all.constData(), hasRetry);
+        };
+        cause("diskFull", "The disk is full.", true);
+        cause("readOnlyDisk", "The disk is read-only.", true);
+        cause("noPermission", "You do not have permission.", true);
+        cause("changed", "Another program changed the files.", true);
+        cause("folderUnusable", "The folder is not available.", true);
+        cause("other", "An error occurred.", true);
+        cause("new cause", "An error occurred.", true);
+        cause("missing", "The original does not exist.", false);
+        cause("specialFile", "A pipe, a socket or a device cannot be packed.", false);
+        cause("otherMount", "Another disk is mounted in the folder.", false);
+        cause("intoItself", "A folder cannot go into itself.", false);
+        cause("tooLarge", "The file is too large for the disk.", false);
+        cause("invalidName", "The disk does not accept the name.", false);
+        cause("notSupported", "The disk has no safe way to do this.", false);
+        cause("nameNotPackable", "An error occurred.", false); // the app gave no name
+        const QString refused = u"nameNotPackable"_s;
+        row("a name", failedPack(refused, {{u"refusedLabel"_s, u"back\\slash.txt"_s}}),
+            "An archive cannot hold the name back\\slash.txt. Archive.zip is not made.", false);
+        row("names are data", failedPack(refused, {{u"refusedLabel"_s, u"%2 $&"_s}, {u"archive"_s, u"%1.zip"_s}}),
+            "An archive cannot hold the name %2 $&. %1.zip is not made.", false);
+        row("a hidden part", failedPack(u"diskFull"_s, kHidden),
+            "The disk is full. Archive.zip is not made. A hidden part of it stays on the desktop.", true);
+        row("a hidden part after a stop", failedPack(u"canceled"_s, kHidden),
+            "Archive.zip is not made. A hidden part of it stays on the desktop.", false);
+        const QVariantMap deleted{{u"targetFolder"_s, u"deleted"_s}};
+        const QVariantMap notFound{{u"targetFolder"_s, u"notFound"_s}};
+        const QString folder = u"folderUnusable"_s;
+        row("a moved folder", failedPack(folder, kMoved), "The desktop folder was moved. Archive.zip is not made.",
+            false);
+        row("a deleted folder", failedPack(folder, deleted),
+            "The desktop folder is not available. Archive.zip is not made.", false);
+        row("a folder that is not found", failedPack(folder, notFound),
+            "The desktop folder is not available. Archive.zip is not made.", true);
+        row("a hidden part in a moved folder", failedPack(u"diskFull"_s, with(kMoved, kHidden)),
+            "The disk is full. The desktop folder was moved. Archive.zip is not made. A hidden part of Archive.zip "
+            "stays in it.",
+            false);
+        row("a hidden part in a folder that is not found", failedPack(u"diskFull"_s, with(notFound, kHidden)),
+            "The disk is full. The desktop folder is not available. Archive.zip is not made. A hidden part of "
+            "Archive.zip was in it.",
+            true);
+        row("a name and a moved folder", failedPack(refused, with(kMoved, {{u"refusedLabel"_s, u"a"_s}})),
+            "An archive cannot hold the name a. The desktop folder was moved. Archive.zip is not made.", false);
+        row("it can be there, in a moved folder",
+            failedPack(u"other"_s, with(kMoved, {{u"newLabel"_s, u"Archive.zip"_s}})),
+            "The desktop folder was moved. Archive.zip can be in it.", false);
+        row("it can be there, with a hidden name",
+            failedPack(u"other"_s, with(kHidden, {{u"newLabel"_s, u"Archive.zip"_s}})),
+            "An error occurred. Archive.zip can be on the desktop.", false);
+        row("it can be there", failedPack(u"other"_s, {{u"newLabel"_s, u"Archive 2.zip"_s}}),
+            "An error occurred. Archive 2.zip can be on the desktop.", false);
+    }
+
+    void anArchiveThatFailed()
+    {
+        QFETCH(const QVariantMap, task);
+        QFETCH(const QString, text);
+        QFETCH(const bool, hasRetry);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{task});
+        s.settle();
+        const QString title = u"Pack 3 items into "_s + task[u"archive"_s].toString();
+        QCOMPARE(s.texts(), (QStringList{title, text}));
+        QCOMPARE(Listener::heard, QStringList{title + u". "_s + text});
+        QCOMPARE(s.button(u"Try again"_s) != nullptr, hasRetry);
+        if (hasRetry) {
+            // The archive needs each item again.
+            s.click(u"Try again"_s);
+            QCOMPARE(s.asked(), QStringList{u"retry 7 a|b|c"_s});
+        }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     void aLinkThatIsNotMade_data()
     {
         QTest::addColumn<QString>("cause");
@@ -1384,6 +1508,13 @@ private Q_SLOTS:
             "Another program changed the files. The new folder Projects is not removed.");
         row("new link", failedUndo(u"newLink"_s, u"changed"_s, label("Studio server")), "Undo new link",
             "Another program changed the files. The new link Studio server is not removed.");
+        row("new archive", failedUndo(u"newArchive"_s, u"changed"_s, label("Archive.zip")), "Undo new archive",
+            "Another program changed the files. The new archive Archive.zip is not removed.");
+        row("new archive, maybe in the trash",
+            failedUndo(u"newArchive"_s, u"other"_s, with(label("Archive.zip"), maybe)), "Undo new archive",
+            "An error occurred. The new archive Archive.zip can be in the trash.");
+        row("the new archive is gone", failedUndo(u"newArchive"_s, u"missing"_s), "Undo new archive",
+            "Another program changed the files.");
         row("0 of 3", failedUndo(u"rename"_s, u"changed"_s, several(0, 3)), "Undo rename",
             "Another program changed the files. 0 of 3 items are changed back.");
         row("1 of 3", failedUndo(u"rename"_s, u"changed"_s, several(1, 3)), "Undo rename",

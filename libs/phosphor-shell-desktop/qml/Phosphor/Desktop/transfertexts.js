@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The texts of a copy, a move, a rename, a new link or an undo from plain values. Each sentence about its end is made
-// here.
+// The texts of a copy, a move, a new archive, a rename, a new link or an undo from plain values. Each sentence about
+// its end is made here.
 .pragma library
 .import "texts.js" as Texts
 
@@ -21,6 +21,8 @@ function transferTitle(task) {
     if (task.undo)
         return _undoTitle(task.undo);
     const what = (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count);
+    if (task.archive)
+        return Texts.fill(qsTr("Pack %1 into %2"), what, task.archive);
     if (task.place)
         return Texts.fill(task.isMove ? qsTr("Move %1 to %2") : qsTr("Copy %1 to %2"), what, task.place);
     return Texts.fill(task.isMove ? qsTr("Move %1 to the desktop") : qsTr("Copy %1 to the desktop"), what);
@@ -70,7 +72,7 @@ function _cause(cause, label = "") {
 }
 
 // A second try gives the same error, or the user stopped the task. The others can go away.
-const _notAgain = ["canceled", "missing", "intoItself", "insideReplaced", "trashInReplaced", "needsReplaced", "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported"];
+const _notAgain = ["canceled", "missing", "intoItself", "insideReplaced", "trashInReplaced", "needsReplaced", "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported", "nameNotPackable"];
 
 // The new one can have a number, when another entry has the name of the original.
 function _newName(failure) {
@@ -82,8 +84,10 @@ function _hasFolderNews(failure) {
     return ["moved", "deleted", "notFound"].includes(failure.targetFolder);
 }
 
-// One task has one target folder, so the newest value counts for all of its entries.
+// One task has one target folder, so the newest value counts for all of its entries. A new archive has the value itself.
 function _targetFolder(task) {
+    if (task.archive)
+        return _hasFolderNews(task) ? task.targetFolder : "";
     return _failures(task).filter(_hasFolderNews).pop()?.targetFolder ?? "";
 }
 
@@ -338,6 +342,34 @@ function _countText(task) {
     return Texts.fill(done === 1 ? qsTr("%1 of %2 items is on the desktop.") : qsTr("%1 of %2 items are on the desktop."), done, task.count);
 }
 
+// All of it or nothing, so there is no count. No cause is a good end. After a stop by the user, only what is still
+// there is news.
+function _packEnd(task) {
+    if (!task.cause || (task.cause === "canceled" && !task.hiddenRest && !task.newLabel))
+        return "";
+    const texts = [_packCause(task)];
+    if (task.newLabel) {
+        // The hidden name can be an old one of this archive, so the card does not tell of a part.
+        texts.push(_hasFolderText(task) ? _inIt(Texts.fill(qsTr("%1 can be in it."), task.newLabel)) : Texts.fill(qsTr("%1 can be on the desktop."), task.newLabel));
+        return _joined(task, texts);
+    }
+    const missed = Texts.fill(qsTr("%1 is not made."), task.archive);
+    texts.push(_hasFolderText(task) ? _inIt(missed) : missed);
+    if (task.hiddenRest)
+        texts.push(_hasFolderText(task) ? _hiddenPart(task, {
+            label: task.archive
+        }) : qsTr("A hidden part of it stays on the desktop."));
+    return _joined(task, texts);
+}
+
+function _packCause(task) {
+    if (task.cause === "specialFile")
+        return qsTr("A pipe, a socket or a device cannot be packed.");
+    if (task.cause === "nameNotPackable" && task.refusedLabel)
+        return Texts.fill(qsTr("An archive cannot hold the name %1."), task.refusedLabel);
+    return _isFromFolder(task, task) ? "" : _cause(task.cause);
+}
+
 function _linkText(cause, name) {
     return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
 }
@@ -371,6 +403,8 @@ function _undoTitle(undo) {
         return qsTr("Undo new folder");
     case "newLink":
         return qsTr("Undo new link");
+    case "newArchive":
+        return qsTr("Undo new archive");
     default:
         return "";
     }
@@ -379,7 +413,7 @@ function _undoTitle(undo) {
 // What is still there after an undo of one item that failed. Empty when another program took the new one away.
 function _undoText(task) {
     const name = task.label ?? "";
-    if (task.cause === "missing" && ["copy", "newFile", "newFolder", "newLink"].includes(task.undo))
+    if (task.cause === "missing" && ["copy", "newFile", "newFolder", "newLink", "newArchive"].includes(task.undo))
         return "";
     switch (task.undo) {
     case "rename":
@@ -402,6 +436,10 @@ function _undoText(task) {
         return Texts.fill(qsTr("The new folder %1 is not removed."), name);
     case "newLink":
         return Texts.fill(qsTr("The new link %1 is not removed."), name);
+    case "newArchive":
+        if (task.inTrash === "maybe")
+            return Texts.fill(qsTr("The new archive %1 can be in the trash."), name);
+        return Texts.fill(qsTr("The new archive %1 is not removed."), name);
     default:
         return "";
     }
@@ -733,6 +771,8 @@ function transferEnd(task) {
         return _trashEnd(task);
     if (task.undo)
         return _undoEnd(task);
+    if (task.archive)
+        return _packEnd(task);
     const gone = _gone(task);
     const kept = _kept(task);
     const missed = _failures(task).filter(_isMissed);
@@ -761,9 +801,12 @@ function transferEnd(task) {
 
 // The names for a second try: only what failed, and never an entry whose original is gone or that
 // has its new name. A folder that was moved or deleted is not at its place again after a click. The step of an undo is
-// gone, and the list of the trash too.
+// gone, and the list of the trash too. A new archive needs all of its items again, and never when it can be there.
 function retryNames(task) {
-    if (task.undo || task.isEmptyTrash || ["moved", "deleted"].includes(_targetFolder(task)))
+    const isAway = ["moved", "deleted"].includes(_targetFolder(task));
+    if (task.archive)
+        return isAway || task.newLabel || _notAgain.includes(task.cause) ? [] : Array.from(task.fileNames ?? []);
+    if (task.undo || task.isEmptyTrash || isAway)
         return [];
     return _failures(task).filter(failure => _isMissed(failure) && !_notAgain.includes(failure.cause)).map(failure => failure.fileName);
 }

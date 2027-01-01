@@ -11,7 +11,6 @@ import QtQuick
 //       IconMenu {
 //           id: menu
 //           anchors.fill: parent
-//           hasArchiver: root.hasArchiver
 //           onTrashRequested: root.trashSelected()
 //           onRemoveRequested: root.trashSelected()
 //       }
@@ -37,8 +36,6 @@ EntryMenu {
     // The actions of the app link, each with `id` and `name`.
     property var appActions: []
     property bool canPaste: false
-    // A program that makes archives is installed.
-    property bool hasArchiver: false
     property bool pinned: false
     property bool trashIsEmpty: true
 
@@ -135,7 +132,7 @@ EntryMenu {
     }
 
     function _archive(): var {
-        return hasArchiver ? [_entry(qsTr("Pack into an archive"), "package", () => root.archiveRequested())] : [];
+        return _entry(qsTr("Pack into an archive"), "package", () => root.archiveRequested());
     }
 
     function _openWithEntries(): var {
@@ -166,7 +163,7 @@ EntryMenu {
             list.push(_entry(qsTr("Paste into the folder"), "paste", () => root.pasteRequested(), {
                 "enabled": canPaste
             }));
-        list.push(_copyPath(qsTr("Copy the path")), _duplicate(), _entry(qsTr("Make a link"), "link", () => root.linkRequested()), _line, _rename(), ..._archive(), _toTrash(), _line, _properties());
+        list.push(_copyPath(qsTr("Copy the path")), _duplicate(), _entry(qsTr("Make a link"), "link", () => root.linkRequested()), _line, _rename(), _archive(), _toTrash(), _line, _properties());
         return list;
     }
 
@@ -202,7 +199,7 @@ EntryMenu {
         if (hasTrash)
             list.push(_properties());
         else if (!hasApp)
-            list.push(..._cutAndCopy(), _copyPath(qsTr("Copy the paths")), _duplicate(), _line, _entry(qsTr("Move to a new folder"), "folder", () => root.newFolderRequested()), _rename(), ..._archive(), _toTrash(), _line, _properties());
+            list.push(..._cutAndCopy(), _copyPath(qsTr("Copy the paths")), _duplicate(), _line, _entry(qsTr("Move to a new folder"), "folder", () => root.newFolderRequested()), _rename(), _archive(), _toTrash(), _line, _properties());
         else
             list.push(kinds.every(kind => kind === IconKind.AppLink) ? _remove() : _toTrash(), _line, _properties());
         return list;
