@@ -37,6 +37,10 @@ public:
     /// True when the read `id` is the last one, and `event` belongs to its drag.
     [[nodiscard]] virtual bool isReadOf(quint64 id, const QDropEvent& event) const = 0;
     virtual void cancel() = 0;
+    /// Tells the compositor that the desktop can only copy. Call it last in the handler of each enter and each move
+    /// that the desktop accepts for the drag of the last read. Without it, the other program can hear "move" with
+    /// Shift, and delete its files.
+    virtual void answerOnlyCopy(const QDropEvent& event) = 0;
 
     /// The source for the drags over a window.
     [[nodiscard]] static std::unique_ptr<DragListSource> make(QWindow* window);

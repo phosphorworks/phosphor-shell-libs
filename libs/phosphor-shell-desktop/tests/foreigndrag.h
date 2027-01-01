@@ -40,10 +40,18 @@ public:
     {
         ++cancels;
     }
+    void answerOnlyCopy(const QDropEvent& event) override
+    {
+        ++onlyCopies;
+        QVERIFY2(event.isAccepted() && event.dropAction() == Qt::CopyAction, "the event is not accepted as a copy");
+        QVERIFY2(isReadOf(last, event), "the event is not of the drag that was read");
+    }
 
     QString refusal;
     int reads = 0;
     int cancels = 0;
+    /// How often the compositor heard that only a copy is possible.
+    int onlyCopies = 0;
     quint64 last = 0;
     const QMimeData* drag = nullptr;
 };

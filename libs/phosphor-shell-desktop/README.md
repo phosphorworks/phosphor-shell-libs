@@ -221,9 +221,12 @@ The model of the files has these roles for the view:
   no line end, because such a list can be cut in the middle of a path. The app removes the originals itself, after a
   complete copy. For the desktop folder, `moveHere()` of phosphor-service-files does that.
 - **The view answers "copy" to the other program, also for a move,** so that this program deletes nothing. The
-  compositor decides what the other program hears. The move with Shift is safe only on a compositor that follows the
-  preferred action of the target. On one that chooses the action from the keys, the other program can hear "move" with
-  Shift. It can then delete its files before the copy or the move of the app is complete.
+  compositor decides what the other program hears. So after each enter and each motion that the view accepts, it tells
+  the compositor with `answerOnlyCopy()` of `DragOfferReader` that only a copy is possible.
+- **A very short gap stays in that answer.** Qt sends its own answer first, and that one allows all actions of the other
+  program. A release between the two with Shift can still give "move", on a compositor that looks at the keys first. The
+  other program can then delete its files before the copy or the move of the app is complete. A compositor that follows
+  the preferred action of the target has no such gap.
 - **The desktop refuses files from another program** in these cases:
   - They are above the trash, or above a folder in `refusedFolders`.
   - The other program allows only a move.
