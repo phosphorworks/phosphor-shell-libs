@@ -8,7 +8,7 @@
 
 // Each of the others is a task only when something failed.
 function isOver(task) {
-    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || task.isTrash === true || !!task.make || !!task.link || !!task.undo || !!task.open;
+    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || task.isTrash === true || task.isWallpaper === true || !!task.make || !!task.link || !!task.undo || !!task.open;
 }
 
 function transferTitle(task) {
@@ -16,6 +16,8 @@ function transferTitle(task) {
         return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
     if (task.make)
         return _makeTitle(task.make);
+    if (task.isWallpaper)
+        return qsTr("Set as wallpaper");
     if (task.open)
         return _openTitle(task);
     if (task.isTrash)
@@ -487,6 +489,18 @@ function _openText(task) {
     return (needsName ? one + " " + reason : reason) + " " + count;
 }
 
+function _wallpaperText(task) {
+    const name = task.label ?? "";
+    let reason = "";
+    if (task.cause === "notShown")
+        reason = Texts.fill(qsTr("%1 cannot be shown as a wallpaper."), name);
+    else if (task.cause === "missing")
+        reason = Texts.fill(qsTr("%1 does not exist any more."), name);
+    else
+        reason = _cause(task.cause);
+    return reason + " " + qsTr("The wallpaper is not changed.");
+}
+
 // The cause for a rename, a move to the trash or an undo. Another program took the file away, and the text of "missing" is about an original.
 function _changeCause(cause) {
     return _cause(cause === "missing" ? "changed" : cause);
@@ -880,6 +894,8 @@ function transferEnd(task) {
         return _linkText(_cause(task.cause), task.label ?? "");
     if (task.make)
         return _makeText(task);
+    if (task.isWallpaper)
+        return _wallpaperText(task);
     if (task.open)
         return _openText(task);
     if (task.isTrash)

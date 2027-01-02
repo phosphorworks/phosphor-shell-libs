@@ -31,6 +31,8 @@
 #include <cmath>
 #include <cstdint>
 #include <utility>
+#include <cerrno>
+#include <unistd.h>
 
 namespace PhosphorTheme {
 namespace {
@@ -1378,6 +1380,7 @@ std::optional<QVariantMap> AppearanceStore::write(const QVariantMap& values)
 }
 bool AppearanceStore::takeFileChanges()
 {
+    m_saveProblem = SaveProblem::NoProblem;
     // A preview takes the changes of the file when it is applied or ends.
     if (m_editing || (!m_unreadable && !m_watcher))
         return true;
@@ -1507,6 +1510,31 @@ void AppearanceStore::onFileMistake(const PhosphorFsLoader::SettingsFileMistake&
     failUnreadable(m_mistake);
     Q_EMIT fileMistake(message);
 }
+namespace {
+/// Why `path` was not written. `systemError` is the `errno` after the try, because Qt tells no full quota, and no disk
+/// that has no place for one more file.
+AppearanceStore::SaveProblem saveProblemOf(const QString& path, int systemError)
+{
+    using Problem = AppearanceStore::SaveProblem;
+    if (systemError == ENOSPC || systemError == EDQUOT)
+        return Problem::DiskFull;
+    // For a link, Qt writes in the folder of its target.
+    const QString target = QFileInfo(path).canonicalFilePath();
+    const QString file = target.isEmpty() ? path : target;
+    QString folder = QFileInfo(file).absolutePath();
+    while (!QFileInfo::exists(folder) && folder != QLatin1String("/"))
+        folder = QFileInfo(folder).absolutePath();
+    for (const auto& [place, mode] : {std::pair(folder, W_OK | X_OK), std::pair(file, W_OK)}) {
+        if (::access(QFile::encodeName(place).constData(), mode) == 0)
+            continue;
+        if (errno == EROFS)
+            return Problem::ReadOnlyDisk;
+        if (errno == EACCES || errno == EPERM)
+            return Problem::NoPermission;
+    }
+    return Problem::OtherProblem;
+}
+} // namespace
 QByteArray AppearanceStore::documentOf(const QVariantMap& values)
 {
     return QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
@@ -1520,11 +1548,16 @@ bool AppearanceStore::writeDocument(const QString& path, const QByteArray& docum
     // the values, so that a handler of errorChanged reads them.
     if (m_path.isEmpty())
         return true;
-    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+    errno = 0;
+    if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+        m_saveProblem = saveProblemOf(path, errno);
         return fail(tr("Cannot create the appearance settings directory."));
+    }
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(document) != document.size() || !file.commit())
+    if (!file.open(QIODevice::WriteOnly) || file.write(document) != document.size() || !file.commit()) {
+        m_saveProblem = saveProblemOf(path, file.error() == QFileDevice::ResourceError ? ENOSPC : errno);
         return fail(file.errorString());
+    }
     return true;
 }
 void AppearanceStore::publish(const QVariantMap& values)
@@ -1602,6 +1635,7 @@ bool AppearanceStore::dirty() const
 }
 bool AppearanceStore::commit(const QVariantMap& values)
 {
+    m_saveProblem = SaveProblem::NoProblem;
     QVariantMap validated;
     if (!validate(values, validated))
         return fail(whyInvalid(values));
@@ -1667,6 +1701,7 @@ bool AppearanceStore::saveProgramChange()
 }
 bool AppearanceStore::savePreview(bool isApply)
 {
+    m_saveProblem = SaveProblem::NoProblem;
     if (!m_editing)
         return fail(tr("No preview is open."));
     const QString before = notice();
@@ -1691,6 +1726,8 @@ bool AppearanceStore::savePreview(bool isApply)
     m_saved = *written;
     if (*written != m_values)
         writeDocument(m_path + QStringLiteral(".preview"), documentOf(*written));
+    // The draft does not count: the settings are in the file.
+    m_saveProblem = SaveProblem::NoProblem;
     publish(*written);
     Q_EMIT changed();
     fail(QString());
@@ -1744,6 +1781,7 @@ void AppearanceStore::endPreview()
     const QString before = notice();
     bool isWritten = false;
     if (std::exchange(m_derivedUnwritten, false)) {
+        m_saveProblem = SaveProblem::NoProblem;
         if (const auto written = write(m_saved)) {
             m_saved = *written;
             isWritten = true;

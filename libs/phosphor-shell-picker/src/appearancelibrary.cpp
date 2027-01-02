@@ -29,7 +29,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <utility>
+
+#include <unistd.h>
 
 namespace PhosphorShellPicker {
 namespace {
@@ -58,6 +61,13 @@ QString unreadableImageMessage()
 {
     return AppearanceLibrary::tr(
         "This image could not be opened. Choose an image up to 64 MB and 16384 × 16384 pixels.");
+}
+WallpaperError notAnImage(const QString& path)
+{
+    // Not in a folder that the user may not search: the picture can be there.
+    const bool isMissing =
+        ::access(QFile::encodeName(path).constData(), F_OK) != 0 && (errno == ENOENT || errno == ENOTDIR);
+    return {.problem = WallpaperProblem::NotAnImage, .message = unreadableImageMessage(), .isMissing = isMissing};
 }
 WallpaperError replacedChoice()
 {
@@ -568,7 +578,7 @@ bool AppearanceLibrary::startChoice(const QString& wallpaperPath, const QString&
     if (!acceptedImage(path)) {
         fail(unreadableImageMessage());
         if (done)
-            done(std::unexpected(WallpaperError{WallpaperProblem::NotAnImage, unreadableImageMessage()}));
+            done(std::unexpected(notAnImage(path)));
         return false;
     }
     const auto generation = ++m_choiceGeneration;
@@ -595,7 +605,7 @@ bool AppearanceLibrary::startChoice(const QString& wallpaperPath, const QString&
                 guard->setWork(false, guard->m_importing);
                 if (details.isEmpty()) {
                     guard->fail(unreadableImageMessage());
-                    end(std::unexpected(WallpaperError{WallpaperProblem::NotAnImage, unreadableImageMessage()}));
+                    end(std::unexpected(notAnImage(path)));
                     return;
                 }
                 auto next = guard->m_store->values();
@@ -613,7 +623,9 @@ bool AppearanceLibrary::startChoice(const QString& wallpaperPath, const QString&
                                     {QStringLiteral("luminanceLow"), details.value(QStringLiteral("luminanceLow"))},
                                     {QStringLiteral("luminanceHigh"), details.value(QStringLiteral("luminanceHigh"))}};
                 if (!guard->m_store->setValues(next)) {
-                    end(std::unexpected(WallpaperError{WallpaperProblem::NotSaved, guard->m_store->error()}));
+                    end(std::unexpected(WallpaperError{.problem = WallpaperProblem::NotSaved,
+                                                       .message = guard->m_store->error(),
+                                                       .saveProblem = guard->m_store->saveProblem()}));
                     return;
                 }
                 for (auto& value : guard->m_wallpapers) {

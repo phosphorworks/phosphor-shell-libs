@@ -1626,7 +1626,38 @@ private Q_SLOTS:
             problem = result.error().problem;
         });
         QTRY_COMPARE(problem, WallpaperProblem::NotSaved);
+        // A file that is gone is told apart from one that is no image.
+        QList<bool> isMissing;
+        for (const QString& path : {notAnImage, dir.filePath(QStringLiteral("gone.png"))}) {
+            library.chooseWallpaper(path, QString(), QStringLiteral("fill"), [&isMissing](const auto& result) {
+                QVERIFY(!result && result.error().problem == WallpaperProblem::NotAnImage);
+                isMissing.append(result.error().isMissing);
+            });
+        }
+        QCOMPARE(isMissing, (QList<bool>{false, true}));
         QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
+    void aWallpaperThatIsNotSavedTellsWhy()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const QString folder = dir.filePath(QStringLiteral("config"));
+        QVERIFY(QDir().mkpath(folder));
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        AppearanceStore store(folder + QStringLiteral("/appearance.json"));
+        AppearanceLibrary library(&store, QString());
+        ReadOnlyFolder locked(folder);
+        QVERIFY(locked.isSet());
+        std::optional<PhosphorShellPicker::WallpaperError> error;
+        library.chooseWallpaper(red, QString(), QStringLiteral("fill"), [&error](const auto& result) {
+            QVERIFY(!result);
+            error = result.error();
+        });
+        QTRY_VERIFY(error);
+        QCOMPARE(error->problem, WallpaperProblem::NotSaved);
+        QCOMPARE(error->saveProblem, AppearanceStore::SaveProblem::NoPermission);
     }
 
     // Without `replace`, no look and no file that exists changes. With it, a look keeps its ID.

@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog` | The question when a name is taken. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new folders, files and links, the renames, undos, opens and moves to the trash that failed, and a trash that is not empty. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new folders, files and links, the renames, undos, opens and moves to the trash that failed, a trash that is not empty, and a picture that did not become the wallpaper. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -315,8 +315,8 @@ each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
 `IconMenu.openFor(selection, position)` reads the roles `kind`, `label`, `isSymlink` and `mayLaunch` of the selected
 icons at that moment, and shows the menu for them. Each signal asks the app for one action on `selection.names`.
 
-- **What is possible:** `apps`, `appActions`, `canPaste`, `pinned`, `canPin` and `trashIsEmpty`. The app sets them for the present
-  selection.
+- **What is possible:** `apps`, `appActions`, `canPaste`, `pinned`, `canPin` and `trashIsEmpty`. The app sets them for the
+  present selection. With `canPin` false, a pinned app can still be unpinned.
 - **The names** in `apps` and `appActions` come from other programs. They must be safe to show, as `label`.
 - **An app that the user did not allow** has a dim "Open", and so do its actions. With one in the selection, "Open all"
   is dim too. "Allow launching" gives `launchingRequested(true)`. The app then shows the command and asks, because the
@@ -418,9 +418,14 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   opened. Kate is not installed." or "Kate is not started. Its program is not installed." For several items it has one
   reason, that of the first one, and then "2 of 3 items are not opened." The sentence with the name stays before a
   reason with "It" or "Its". The card has no "Try again", because the user opens the item again on the desktop.
-- **A terminal that did not open** in the desktop folder is a task with only `id`, `open`, `appName` and `cause`. `open`
-  is `"terminal"`, and `appName` is the program that did not start. The card has the title "Open a terminal here", and
-  says for example "No terminal is set up."
+- **A terminal that did not open** is a task with only `id`, `open`, `appName`, `cause` and, for a folder icon, `label`.
+  `open` is `"terminal"`, and `appName` is the program that did not start. `label` is the name of the folder icon. The
+  card has the title "Open a terminal here", and says for example "No terminal is set up." or "The folder Projects is
+  not available."
+- **A picture that did not become the wallpaper** is a task with only `id`, `isWallpaper`, `label` and `cause`. `cause`
+  is `"notShown"` for a picture that the wallpaper cannot show, `"missing"`, or the reason why the setting is not
+  saved: `"diskFull"`, `"readOnlyDisk"`, `"noPermission"` or `"other"`. The card says for example "notes.png cannot be
+  shown as a wallpaper. The wallpaper is not changed." It has no "Try again".
 - **A link to open that leads to no file** is still on the desktop, so its cause is `"targetMissing"` and not
   `"missing"`. In phosphor-service-files, both have the error `FileMissing`. Look if the entry is in the folder.
 - **A type that no app opens** is no failure for the card. The app asks which app to use, and does not count this item
