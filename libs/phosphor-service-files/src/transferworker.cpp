@@ -259,7 +259,8 @@ void TransferWorker::goOn()
         if (!m_decision.isForAll) {
             m_decision.answer.reset();
         }
-        tellProgress();
+        // At once, because the next entry can take long. After the last one, the end tells it.
+        tellProgress(m_progress.firstNewName != before.firstNewName && m_next < m_entries.size());
     }
     if (!isEnding()) {
         end();
@@ -467,7 +468,7 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
     TrashMove trash(m_target, m_request.trash);
     auto done = transferEntry(plan, trash, calls);
     if (done) {
-        keep(entry, std::move(*done));
+        keep(entry, std::move(*done), old != nullptr);
         return Outcome::Done;
     }
     TransferFailure& failure = done.error();
@@ -486,10 +487,13 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
     return Outcome::Done;
 }
 
-void TransferWorker::keep(const Entry& entry, Transferred done)
+void TransferWorker::keep(const Entry& entry, Transferred done, bool isReplacement)
 {
     if (done.isNewThere) {
         m_result.fileNames.append(done.entry.name);
+        if (!isReplacement && m_progress.firstNewName.isEmpty()) {
+            m_progress.firstNewName = done.entry.name;
+        }
         m_notes += leftNotes(done.entry);
         m_result.hiddenNames += done.entry.left;
     } else {

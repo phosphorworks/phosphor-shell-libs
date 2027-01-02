@@ -328,6 +328,7 @@ private Q_SLOTS:
         QVERIFY2(undone.error == expected, qPrintable(undone.reason));
         QCOMPARE(undone.fileNames, List());
         QCOMPARE(undone.undoNames, List{"a"});
+        QCOMPARE(undone.undoFolder, desktop());
         QVERIFY(m_actions->conflicts.isEmpty());
         QCOMPARE(names(desktop()), fault == "missing" ? List() : List{"a"});
         QCOMPARE(names(from()), fault == "taken" ? List{"a"} : List());

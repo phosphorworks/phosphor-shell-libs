@@ -260,6 +260,7 @@ private Q_SLOTS:
     {
         const mode_t before = ::umask(027);
         const FileActionResult made = wait(m_actions->makeFolder(QStringLiteral("New folder")));
+        QCOMPARE(made.fileIds, QStringList{FileCalls::idAt(at("New folder"))});
         ::umask(before);
         QVERIFY2(made.error == FileActionError::NoError, qPrintable(made.reason));
         QCOMPARE(made.action, FileAction::NewFolder);

@@ -6,6 +6,8 @@
 
 #include "replacetest.h"
 
+#include <PhosphorServiceFiles/DesktopFolderModel.h>
+
 #include <QCoreApplication>
 #include <QFile>
 
@@ -119,6 +121,38 @@ private Q_SLOTS:
         QVERIFY(is(kinds[0], at("a"), "old"));
         QVERIFY(is(kinds[1], from("a"), "new"));
         QCOMPARE(names(trash() + "/files").size(), isMove ? 0 : 1);
+    }
+
+    /// A scan between the two renames shows no file with the name. So the name comes back as a new row, and the
+    /// progress must not tell it as a new one.
+    void nameIsGoneForAMoment()
+    {
+        QVERIFY(put(at("a"), "old") && put(from("a"), "new") && put(from("b"), "new"));
+        DesktopFolderModel model;
+        QTRY_VERIFY_WITH_TIMEOUT(model.rowOf("a") >= 0, kTimeoutMs);
+        QSignalSpy progress(m_desk.operator->(), &FileActions::transferProgress);
+        Gate gate;
+        gate.hold(givesTheName);
+        const quint64 id = m_desk.start(false, {"a", "b"});
+        m_desk->answer(m_desk.conflict(id).question, FileConflictAnswer::Replace);
+        const bool isReached = waitFor(gate.reached);
+        const bool isGone = QTest::qWaitFor(
+            [&model] {
+                return model.rowOf("a") < 0;
+            },
+            kTimeoutMs);
+        gate.goOn.release();
+        QVERIFY(isReached && isGone);
+        ENDS(m_desk.wait(id), NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(model.rowOf("a") >= 0 && model.rowOf("b") >= 0, kTimeoutMs);
+        List told;
+        for (const QList<QVariant>& signal : std::as_const(progress)) {
+            const QByteArray name = signal.at(0).value<FileTransferProgress>().firstNewName;
+            if (!name.isEmpty() && !told.contains(name)) {
+                told.append(name);
+            }
+        }
+        QCOMPARE(told, List{"b"});
     }
 
     void answerForAll()

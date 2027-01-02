@@ -29,6 +29,7 @@ UndoTask::UndoTask(quint64 id, FileAction action, Transfers transfers, TrashEnvi
     m_result.action = action;
     m_result.isUndo = true;
     m_result.count = quint64(m_transfers.entries.size());
+    m_result.undoFolder = m_transfers.folder;
     for (const TransferredEntry& entry : m_transfers.entries) {
         m_result.undoNames.append(entry.entry.name);
     }
