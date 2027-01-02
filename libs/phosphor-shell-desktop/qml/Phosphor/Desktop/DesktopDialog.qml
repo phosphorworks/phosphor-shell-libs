@@ -28,14 +28,23 @@ DialogCard {
         return isNew;
     }
 
+    // The card takes the keyboard from `holder`, an item in it. It shows the focus ring when `holder` showed one.
+    // Not forceActiveFocus(): it would take the keyboard from another item, and an inactive window would keep it at the
+    // button.
+    function _takeKeyboard(holder: Item): void {
+        // The rows that scroll have no `visualFocus`. They show a ring each time that they have the keyboard.
+        const ring = holder.visualFocus ?? holder.activeFocus;
+        root.focus = true;
+        if (ring)
+            root.focusReason = Qt.TabFocusReason;
+    }
+
     // A question with new data. The keyboard goes from the buttons back to the card.
     function _ask(): void {
         _wait();
         const holder = Focus.holder(root);
-        // Not forceActiveFocus(): it would take the keyboard from another item, and an inactive window would keep it at
-        // the button.
         if (holder !== null && holder !== root)
-            root.focus = true;
+            _takeKeyboard(holder);
     }
 
     width: 420

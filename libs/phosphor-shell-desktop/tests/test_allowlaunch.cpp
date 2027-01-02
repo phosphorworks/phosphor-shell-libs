@@ -328,6 +328,10 @@ private Q_SLOTS:
         s.key(Qt::Key_End);
         const QQuickItem* const rows = s.named(u"rows"_s);
         QCOMPARE(rows->property("contentY").toReal(), rows->property("contentHeight").toReal() - rows->height());
+        // The rows showed the focus ring. New data gives the keyboard to the card, and the card shows the ring.
+        s.set("info", info({{u"commandText"_s, QString(u"/bin/b --word "_s).repeated(290)}}));
+        QVERIFY(s.dialog->hasActiveFocus());
+        QVERIFY(s.dialog->property("visualFocus").toBool());
     }
 
     /// Letters that go from right to left do not change the order of the words.

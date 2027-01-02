@@ -100,8 +100,11 @@ DesktopDialog {
             visible: root._kind === IconKind.AppLink && !root._isSeveral && typeof root.facts?.mayLaunch === "boolean"
             label: qsTr("Allow launching")
             checked: root.facts?.mayLaunch === true
-            onVisibleChanged: if (!visible && Focus.holder(launching) !== null)
-                root.focus = true
+            onVisibleChanged: {
+                const holder = Focus.holder(launching);
+                if (!visible && holder !== null)
+                    root._takeKeyboard(holder);
+            }
             onToggled: {
                 const allow = checked;
                 checked = Qt.binding(() => root.facts?.mayLaunch === true);

@@ -344,6 +344,13 @@ TestCase {
         verify(findChild(message, "accept").activeFocus);
         ending.onlyApps = false;
         verify(message.activeFocus);
+        verify(message.visualFocus);
+        // Without a ring on the button, the card shows none.
+        ending.onlyApps = true;
+        findChild(message, "accept").forceActiveFocus(Qt.MouseFocusReason);
+        ending.onlyApps = false;
+        verify(message.activeFocus);
+        verify(!message.visualFocus);
         keyClick(Qt.Key_Return);
         compare(ending.goesOn, 0);
         compare(ending.cancels, 1);

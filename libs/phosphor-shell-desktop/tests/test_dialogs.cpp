@@ -232,6 +232,22 @@ private Q_SLOTS:
         QCOMPARE(s.asked(), QStringList{u"keep 6 false"_s});
     }
 
+    /// A new question takes the keyboard from a button, with the focus ring that the button had.
+    void aNewQuestionKeepsTheRing()
+    {
+        DialogScene s(kConflict);
+        QVariantMap next = conflict();
+        s.set("conflict", next);
+        for (const Qt::FocusReason reason : {Qt::TabFocusReason, Qt::MouseFocusReason}) {
+            s.named(u"reject"_s)->forceActiveFocus(reason);
+            QVERIFY(!s.dialog->hasActiveFocus());
+            next[u"question"_s] = 100 + int(reason);
+            s.set("conflict", next);
+            QVERIFY(s.dialog->hasActiveFocus());
+            QCOMPARE(s.dialog->property("visualFocus").toBool(), reason == Qt::TabFocusReason);
+        }
+    }
+
     /// A dialog that the user does not use takes the keyboard from no other item.
     void aNewQuestionTakesNoFocus()
     {
