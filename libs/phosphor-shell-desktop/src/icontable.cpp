@@ -90,6 +90,31 @@ bool IconTable::isTaken(const Placement& place) const
     });
 }
 
+void IconTable::giveBack(const Placement& place)
+{
+    if (!place.isSet()) {
+        return;
+    }
+    const auto isThere = [&place](int monitor, const Cell& cell) {
+        return monitor == place.monitor && wholeCell(cell) == wholeCell(place.cell);
+    };
+    for (Entry& entry : entries) {
+        if (!isThere(entry.place.monitor, entry.place.cell)) {
+            continue;
+        }
+        const auto saved = book.places.constFind(entry.name);
+        const bool isGuest =
+            saved == book.places.cend() || !isThere(findMonitor(book.monitors, saved->monitor, monitors), saved->cell);
+        if (isGuest) {
+            entry.place = {};
+        } else if (entry.isInFirstFree && !entry.newUntil.hasExpired()) {
+            book.places.erase(saved);
+            bookChanged = true;
+            entry.place = {};
+        }
+    }
+}
+
 void IconTable::renumber()
 {
     indexOf.clear();
@@ -163,6 +188,7 @@ void IconTable::carry(const QByteArray& from, const QByteArray& to)
     const Left last = left.take(from);
     if (source >= 0 && target >= 0) {
         entries[target].place = entries[source].place;
+        entries[target].isInFirstFree = false;
         entries.erase(entries.begin() + source);
         renumber();
     } else if (source >= 0) {
@@ -172,6 +198,8 @@ void IconTable::carry(const QByteArray& from, const QByteArray& to)
     } else if (target >= 0 && (wasSaved || last.place.isSet())) {
         // The new name is there already and got a place of its own.
         entries[target].place = {};
+        entries[target].isInFirstFree = false;
+        giveBack(last.place);
         if (last.place.isSet() && !isTaken(last.place)) {
             entries[target].place = last.place;
         }
@@ -357,15 +385,22 @@ void IconTable::takeEntries(const std::vector<SourceRow>& rows, bool isComplete)
         if (saved != book.places.end()) {
             markGone(*saved, number);
         }
-        left.insert(entry.name, {entry.place, QDeadlineTimer(patience)});
+        left.insert(entry.name, {entry.place, QDeadlineTimer(patience), entry.isInFirstFree});
     }
     entries = std::move(now);
     indexOf = std::move(numbers);
 
     for (const int entry : back) {
         const Left last = left.take(entries[entry].name);
+        giveBack(last.place);
         if (last.place.isSet() && !isTaken(last.place)) {
             entries[entry].place = last.place;
+            entries[entry].isInFirstFree = last.isInFirstFree;
+            // The icon that left the cell first owns it, so a later one does not get it back.
+            left.removeIf([&last](const auto& other) {
+                return other->place.monitor == last.place.monitor
+                    && wholeCell(other->place.cell) == wholeCell(last.place.cell) && last.deadline < other->deadline;
+            });
         }
     }
     if (!bookIsChecked) {
@@ -416,6 +451,7 @@ void IconTable::placeAll(bool gridsChanged)
         entries[i].place = layout.places[i];
     }
     for (const int entry : layout.toSave) {
+        entries[entry].isInFirstFree = true;
         savePlace(entries[entry]);
     }
 }
@@ -450,6 +486,7 @@ bool IconTable::move(const QByteArrayList& names, Placement target, bool onlyFro
         if (entry.place != moved[number]) {
             entry.place = moved[number];
             entry.newUntil = {};
+            entry.isInFirstFree = false;
             savePlace(entry);
             changed.push_back(number);
         }
@@ -470,6 +507,7 @@ void IconTable::sortOnce()
     for (std::size_t i = 0; i < entries.size(); ++i) {
         if (ordered[i].isSet()) {
             entries[i].place = ordered[i];
+            entries[i].isInFirstFree = false;
             savePlace(entries[i]);
         }
     }
@@ -579,6 +617,7 @@ void IconTable::want(const QByteArray& name, const Expected& wanted)
     }
     Entry& entry = entries[known];
     entry.newUntil = {};
+    entry.isInFirstFree = false;
     if (saveExpected(name, wanted)) {
         entry.place = {};
     }

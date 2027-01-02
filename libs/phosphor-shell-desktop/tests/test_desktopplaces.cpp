@@ -671,6 +671,134 @@ private Q_SLOTS:
         QCOMPARE(bookIn(path).places.value("a").goneNumber, 0);
     }
 
+    /// During a "Replace", the old file is away for a moment, and another new file can come just then.
+    void aNewFileGivesTheCellBack()
+    {
+        const QString path = newPath();
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop}, path);
+        files.remove("b");
+        files.add("new");
+        Desk::settle();
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 1}));
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 3}));
+        QVERIFY(desk.save());
+        QCOMPARE(bookIn(path).places.value("b").cell, (Cell{0, 1}));
+        QCOMPARE(bookIn(path).places.value("new").cell, (Cell{0, 3}));
+
+        // The user put this one there, so it stays.
+        files.remove("b");
+        files.add("moved");
+        Desk::settle();
+        QVERIFY(desk.move({"moved"}, kLaptopName, 3, 3));
+        QVERIFY(desk.move({"moved"}, kLaptopName, 0, 1));
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(desk.at("moved"), (Spot{kLaptopName, 0, 1}));
+    }
+
+    /// The cell that the app wanted is taken, so the new file is only a guest in the cell beside it.
+    void aGuestGivesTheCellBack()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop});
+        files.remove("b");
+        desk.places->expect(QStringLiteral("new"), kLaptopName, 0, 2);
+        files.add("new");
+        Desk::settle();
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 1}));
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 3}));
+    }
+
+    /// A new file that waits for its monitor in the cell still goes home.
+    void aGuestKeepsItsOwnPlace()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop, kScreen});
+        QVERIFY(desk.move({"b"}, kScreenName, 0, 1));
+        files.add("new");
+        Desk::settle();
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+        // Without its place, the new file would go to the cell that gets free here.
+        QVERIFY(desk.move({"a"}, kLaptopName, 3, 3));
+        // One update brings both changes.
+        files.remove("b");
+        desk.places->setMonitors({kScreen});
+        Desk::settle();
+        QCOMPARE(desk.at("new"), (Spot{kScreenName, 0, 1}));
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(desk.at("b"), (Spot{kScreenName, 0, 1}));
+        desk.setMonitors({kLaptop, kScreen});
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+    }
+
+    /// The new file is away for a moment too.
+    void aNewFileThatComesBackGivesTheCellBack()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop});
+        files.remove("b");
+        files.add("new");
+        Desk::settle();
+        files.remove("new");
+        Desk::settle();
+        files.add("new");
+        Desk::settle();
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 1}));
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 3}));
+    }
+
+    /// The new file had the cell last, but it is not the one that left it first.
+    void theFirstOwnerKeepsTheCell()
+    {
+        for (const bool isOneUpdate : {false, true}) {
+            FilesModel files({"a", "b", "c"});
+            const Desk desk(&files, {kLaptop});
+            files.remove("b");
+            files.add("new");
+            Desk::settle();
+            QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+            files.remove("new");
+            Desk::settle();
+            files.add("b");
+            if (!isOneUpdate) {
+                Desk::settle();
+                QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 1}));
+            }
+            files.add("new");
+            Desk::settle();
+            QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 1}));
+            // The free cell that is nearest to its old one.
+            QCOMPARE(desk.at("new"), (Spot{kLaptopName, 1, 1}));
+        }
+    }
+
+    /// The source shows the new name and a new file before the rename is told.
+    void aLateRenameGetsTheCellBack()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop});
+        files.remove("b");
+        files.add("new");
+        files.add("y");
+        Desk::settle();
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 1}));
+        desk.places->rename(QByteArray("b"), QByteArray("y"));
+        Desk::settle();
+        QCOMPARE(desk.at("y"), (Spot{kLaptopName, 0, 1}));
+        QCOMPARE(desk.at("new"), (Spot{kLaptopName, 0, 3}));
+    }
+
     void aFileThatWentAwayBetweenTwoStartsIsGone()
     {
         const QString path = newPath();
