@@ -423,6 +423,9 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   `open` is `"terminal"`, and `appName` is the program that did not start. `label` is the name of the folder icon. The
   card has the title "Open a terminal here", and says for example "No terminal is set up." or "The folder Projects is
   not available."
+- **A web page that did not open** is a task with only `id`, `open` and `cause`. `open` is `"webPage"`. With the cause
+  `"noApp"`, the card says "No web browser is installed.", else "An error occurred. The page is not opened." Its title is
+  "Open a web page".
 - **A picture that did not become the wallpaper** is a task with only `id`, `isWallpaper`, `label` and `cause`. `cause`
   is `"notShown"` for a picture that the wallpaper cannot show, `"missing"`, or the reason why the setting is not
   saved: `"diskFull"`, `"readOnlyDisk"`, `"noPermission"` or `"other"`. The card says for example "notes.png cannot be

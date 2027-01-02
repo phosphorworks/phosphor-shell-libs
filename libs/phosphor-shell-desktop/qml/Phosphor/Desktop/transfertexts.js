@@ -441,6 +441,8 @@ function _openCause(cause) {
 function _openTitle(task) {
     if (task.open === "terminal")
         return qsTr("Open a terminal here");
+    if (task.open === "webPage")
+        return qsTr("Open a web page");
     if ((task.count ?? 1) > 1)
         return Texts.fill(qsTr("Open %1"), Texts.items(task.count));
     return Texts.fill(task.open === "app" ? qsTr("Start %1") : qsTr("Open %1"), task.label ?? "");
@@ -462,6 +464,8 @@ function _terminalText(task) {
 function _openText(task) {
     if (task.open === "terminal")
         return _terminalText(task);
+    if (task.open === "webPage")
+        return task.cause === "noApp" ? qsTr("No web browser is installed.") : _cause("other") + " " + qsTr("The page is not opened.");
     const isSeveral = (task.count ?? 1) > 1;
     const name = task.label ?? "";
     const one = Texts.fill(task.open === "app" ? qsTr("%1 is not started.") : qsTr("%1 is not opened."), name);
