@@ -140,7 +140,7 @@ struct IconTable
     [[nodiscard]] QByteArrayList lostNames() const;
     /// True when the grids are not the same as before.
     bool takeGrids(const QList<DesktopMonitor>& given, bool alignToGrid);
-    /// With `isComplete` false, no entry comes or goes. A source with no rows
+    /// With `isComplete` false, no entry comes or goes. A source with no files
     /// can be a folder that is not there, so it drops no saved place.
     void takeRows(std::vector<SourceRow> rows, bool isComplete);
     void placeAll(bool gridsChanged);

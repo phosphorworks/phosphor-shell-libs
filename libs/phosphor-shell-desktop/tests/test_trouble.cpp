@@ -320,6 +320,51 @@ private Q_SLOTS:
         QCOMPARE(book.monitors[place.monitor].name, kLaptopName);
     }
 
+    /// The folder can be away for a moment, and the trash has a row then too.
+    void theTrashIsNoFileOfTheFolder()
+    {
+        const QString path = newPath();
+        FilesModel files({".", "a", "b"});
+        files.setKinds({{".", IconKind::Trash}});
+        const Desk desk(&files, {kLaptop}, path);
+        QVERIFY(desk.move({"a"}, kLaptopName, 3, 2));
+        QVERIFY(desk.move({"b"}, kLaptopName, 2, 2));
+        files.remove("a");
+        files.remove("b");
+        Desk::settle();
+        QVERIFY(desk.move({"."}, kLaptopName, 3, 2));
+        QVERIFY(desk.save());
+        QCOMPARE(bookIn(path).places.value(".").cell, (Cell{3, 2}));
+        QVERIFY(bookIn(path).places.contains("a"));
+
+        // With a file, the folder is there, so the place of the other one drops.
+        files.add("b");
+        Desk::settle();
+        QVERIFY(desk.move({"."}, kLaptopName, 0, 0));
+        QVERIFY(desk.move({"."}, kLaptopName, 3, 2));
+        QVERIFY(desk.save());
+        QVERIFY(!bookIn(path).places.contains("a"));
+    }
+
+    void theTrashAloneDropsNoOldPlace()
+    {
+        const QString path = newPath();
+        PlaceBook book{{{kLaptop.identity, kLaptop.name}}, {}};
+        for (int i = 1; i <= kMaxSavedPlaces; ++i) {
+            book.places.insert("old " + QByteArray::number(i), {0, {3, 2}, i});
+        }
+        QVERIFY(writePlaceFile(path, placesToText(book)));
+        FilesModel files({"."});
+        files.setKinds({{".", IconKind::Trash}});
+        const Desk desk(&files, {kLaptop}, path);
+        QVERIFY(desk.move({"."}, kLaptopName, 1, 1)); // one place more than the limit
+        files.reverse(); // the places read the rows again
+        Desk::settle();
+        files.add("old 1");
+        Desk::settle();
+        QCOMPARE(desk.at("old 1"), (Spot{kLaptopName, 3, 2}));
+    }
+
     void onlyTheFilesThatWentAwayFirstAreDropped()
     {
         const QString path = newPath();
