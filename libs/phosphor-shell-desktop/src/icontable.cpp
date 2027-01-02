@@ -475,6 +475,17 @@ void IconTable::sortOnce()
     }
 }
 
+bool IconTable::isSorted() const
+{
+    const std::vector<Placement> ordered = inOrder(monitors, places());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (ordered[i].isSet() && !(ordered[i] == entries[i].place)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void IconTable::cleanUp()
 {
     for (Entry& entry : entries) {

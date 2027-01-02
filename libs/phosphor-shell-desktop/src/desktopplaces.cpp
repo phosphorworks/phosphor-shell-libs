@@ -383,6 +383,12 @@ bool DesktopPlaces::sortOnce()
     return true;
 }
 
+bool DesktopPlaces::isSorted()
+{
+    updateNow();
+    return m_state->arrange || m_state->table.isSorted();
+}
+
 bool DesktopPlaces::cleanUp()
 {
     if (m_state->locked || m_state->arrange) {

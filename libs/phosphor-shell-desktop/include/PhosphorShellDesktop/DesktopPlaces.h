@@ -106,6 +106,9 @@ public:
     /// Puts all icons into the columns of their monitor once, in the order of
     /// the source, and saves these places. False when it is not allowed.
     Q_INVOKABLE bool sortOnce();
+    /// True when each icon stands where `sortOnce()` puts it, and while the icons arrange automatically. Ask when a
+    /// menu opens, and not in a binding: no signal tells a change, and the call takes the changes that wait.
+    Q_INVOKABLE [[nodiscard]] bool isSorted();
     /// Puts each icon that is between cells into its nearest cell. False when
     /// it is not allowed.
     Q_INVOKABLE bool cleanUp();

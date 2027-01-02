@@ -549,15 +549,38 @@ private Q_SLOTS:
         files.reverse();
         Desk::settle();
         QCOMPARE(desk.at("b"), (Spot{kLaptopName, 4, 3}));
+        QVERIFY(!desk.places->isSorted());
         QVERIFY(desk.places->sortOnce());
+        QVERIFY(desk.places->isSorted());
         QCOMPARE(desk.at("c"), (Spot{kLaptopName, 0, 0}));
         QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 1}));
         QCOMPARE(desk.at("a"), (Spot{kLaptopName, 0, 2}));
         QVERIFY(desk.save());
         QCOMPARE(bookIn(path).places.value("b").cell, (Cell{0, 1}));
         files.reverse();
+        QVERIFY(!desk.places->isSorted()); // also before the change is in the models
         Desk::settle();
         QCOMPARE(desk.at("a"), (Spot{kLaptopName, 0, 2}));
+        QVERIFY(!desk.places->isSorted());
+        desk.places->setArrangeAutomatically(true);
+        QVERIFY(desk.places->isSorted());
+    }
+
+    void sortedOnEachMonitor()
+    {
+        FilesModel files({"a", "b", "c", "d"});
+        const Desk desk(&files, {kLaptop, kScreen});
+        QVERIFY(desk.places->isSorted());
+        QVERIFY(desk.move({"c"}, kScreenName, 0, 0));
+        QVERIFY(desk.move({"d"}, kScreenName, 0, 1));
+        QVERIFY(desk.places->isSorted());
+        QVERIFY(desk.move({"d"}, kScreenName, 3, 1));
+        QVERIFY(!desk.places->isSorted());
+        QVERIFY(desk.places->sortOnce());
+        QVERIFY(desk.places->isSorted());
+        desk.places->setAlignToGrid(false);
+        QVERIFY(desk.move({"d"}, kScreenName, 0, 1.4));
+        QVERIFY(!desk.places->isSorted());
     }
 
     void locked()

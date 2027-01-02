@@ -115,6 +115,7 @@ DesktopIcons {
 | --- | --- |
 | `move(names, monitor, column, row)` | The user moves icons. The first name goes to the cell, and the others keep their distance to it. |
 | `sortOnce()`, `cleanUp()` | Puts all icons into the order of the source, or each one into its nearest whole cell. |
+| `isSorted()` | Tells that `sortOnce()` would move no icon, for the check mark of a sort order in a menu. |
 | `rename(from, to, fileId)` | A file has a new name and keeps its place. The call can come before or after the change of the source. With the id, the file is selected again only when the source shows it. |
 | `inDesktopOrder(names, first)` | These names in the order of the desktop: the monitor `first`, the primary one, and then the others by name, each by its columns. |
 | `expect(name, monitor, column, row)` | A file that is about to appear, or that appeared just now, goes to this cell. |

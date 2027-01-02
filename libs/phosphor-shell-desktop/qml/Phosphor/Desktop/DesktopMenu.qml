@@ -51,7 +51,8 @@ EntryMenu {
     property bool iconsShown: true
 
     // ── The settings of Sort by ─────────────────────────────────────────────
-    // A value of SortKey. NoSort after the user moved an icon.
+    // A value of SortKey. NoSort when the icons are not in this order, such as after the user moved one
+    // (`DesktopPlaces.isSorted()`).
     property int sortKey: DesktopMenu.Name
     property bool reverseOrder: false
     property bool foldersFirst: true
