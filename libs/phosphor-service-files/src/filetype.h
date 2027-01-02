@@ -27,6 +27,10 @@ inline constexpr qint64 kMimeBytes = 4096;
 /// Windows program or a script.
 [[nodiscard]] bool isProgramType(const QMimeType& type);
 
+/// The name of a type in the language of the user. Empty for a type that has no name there, because its identifier,
+/// such as `application/x-example`, is not a text for the user.
+[[nodiscard]] QString typeText(const QMimeType& type);
+
 /// The types of `isArchiveType()`. A test compares them with the MIME database.
 [[nodiscard]] std::span<const QLatin1StringView> archiveTypes();
 

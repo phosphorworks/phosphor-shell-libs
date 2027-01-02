@@ -8,9 +8,11 @@
 #include <PhosphorServiceFiles/FileProperties.h>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QMimeDatabase>
+#include <QMimeType>
 #include <QScopeGuard>
 
 #include <algorithm>
@@ -31,6 +33,19 @@ const FileTestGuard* s_guard = nullptr;
 QString commentOf(const QString& type)
 {
     return QMimeDatabase().mimeTypeForName(type).comment();
+}
+
+/// Before the first use of the MIME database, because Qt looks for new types only now and then.
+bool addTypeWithNoName()
+{
+    const QString folder = qEnvironmentVariable("XDG_DATA_HOME") + QStringLiteral("/mime/packages");
+    QFile file(folder + QStringLiteral("/no-name.xml"));
+    const QByteArray xml =
+        "<?xml version='1.0' encoding='UTF-8'?>"
+        "<mime-info xmlns='http://www.freedesktop.org/standards/shared-mime-info'>"
+        "<mime-type type='application/x-no-name'><glob pattern='*.noname'/></mime-type>"
+        "</mime-info>";
+    return QDir().mkpath(folder) && file.open(QIODevice::WriteOnly) && file.write(xml) == xml.size();
 }
 
 /// Each thread has ended, and so each signal is here.
@@ -159,6 +174,20 @@ private Q_SLOTS:
         QCOMPARE(result.error, FileActionError::NoError);
         QCOMPARE(result.typeText, type.isEmpty() ? QString() : commentOf(type));
         QVERIFY(type.isEmpty() || !result.typeText.isEmpty());
+    }
+
+    /// Qt gives the identifier of a type with no comment, and that is not a text for the user.
+    void aTypeWithNoName()
+    {
+        const QMimeType type = QMimeDatabase().mimeTypeForName(QStringLiteral("application/x-no-name"));
+        QVERIFY(type.isValid());
+        QCOMPARE(type.comment(), type.name());
+        QVERIFY(put(at("a.noname"), "a"));
+        m_reader->read({"a.noname"});
+        ALL_END();
+        QCOMPARE(m_reader->results.size(), 1);
+        QCOMPARE(m_reader->results.constFirst().error, FileActionError::NoError);
+        QCOMPARE(m_reader->results.constFirst().typeText, QString());
     }
 
     void theRights_data()
@@ -572,6 +601,9 @@ int main(int argc, char** argv)
     const FileTestGuard guard;
     s_guard = &guard;
     setGuard(&guard);
+    if (!addTypeWithNoName()) {
+        return 1;
+    }
     QCoreApplication app(argc, argv);
     FilePropertiesTest test;
     return QTest::qExec(&test, argc, argv);

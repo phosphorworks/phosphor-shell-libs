@@ -242,6 +242,28 @@ private Q_SLOTS:
         QVERIFY(list->contains(list->mapFromItem(current, QPointF(1, current->height() - 1))));
     }
 
+    void theTextForALink_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("https") << u"x-scheme-handler/https"_s << u"Always use this app for web pages"_s;
+        QTest::newRow("http") << u"x-scheme-handler/http"_s << u"Always use this app for web pages"_s;
+        QTest::newRow("email") << u"x-scheme-handler/mailto"_s << u"Always use this app for email links"_s;
+        QTest::newRow("other") << u"x-scheme-handler/httpsx"_s << u"Always use this app for this type of link"_s;
+    }
+    void theTextForALink()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, text);
+        DialogScene s(kOpenWith);
+        s.set("mimeType", type);
+        QCOMPARE(s.texts().last(), text);
+        // A name of the system does not come in its place.
+        s.set("typeText", type);
+        QCOMPARE(s.texts().last(), text);
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     void theTextOfTheSwitch()
     {
         DialogScene s(kOpenWith);
@@ -250,7 +272,7 @@ private Q_SLOTS:
         s.set("typeText", u"PDF document"_s);
         QCOMPARE(s.texts().last(), u"Always use this app for the type \"PDF document\""_s);
         s.set("typeText", QString());
-        QCOMPARE(s.texts().last(), u"Always use this app for the type \"application/pdf\""_s);
+        QCOMPARE(s.texts().last(), u"Always use this app for this type of file"_s);
         s.set("mimeType", u"application/octet-stream"_s);
         QVERIFY(!s.named(u"switch"_s));
         // Several types have no default app in common.

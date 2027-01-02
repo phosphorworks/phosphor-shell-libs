@@ -14,10 +14,30 @@ AppPickerDialog {
     property string label
     property int count: 1
     property string mimeType
-    // The name of the type in the language of the user.
+    // The name of the type in the language of the user. Empty for a type that has no name.
     property string typeText
 
     title: Texts.fill(qsTr("Open %1 with"), count === 1 ? label : Texts.items(count))
     acceptText: qsTr("Open")
-    alwaysText: ["", "application/octet-stream"].includes(mimeType) ? "" : mimeType === "text/plain" ? qsTr("Always use this app for text files") : Texts.fill(qsTr("Always use this app for the type \"%1\""), typeText !== "" ? typeText : mimeType)
+    alwaysText: {
+        if (mimeType === "" || mimeType === "application/octet-stream")
+            return "";
+
+        if (mimeType === "text/plain")
+            return qsTr("Always use this app for text files");
+
+        // The type of a link has no name. It is not a text for the user.
+        if (mimeType.startsWith("x-scheme-handler/")) {
+            switch (mimeType.slice("x-scheme-handler/".length)) {
+            case "http":
+            case "https":
+                return qsTr("Always use this app for web pages");
+            case "mailto":
+                return qsTr("Always use this app for email links");
+            default:
+                return qsTr("Always use this app for this type of link");
+            }
+        }
+        return typeText === "" ? qsTr("Always use this app for this type of file") : Texts.fill(qsTr("Always use this app for the type \"%1\""), typeText);
+    }
 }
