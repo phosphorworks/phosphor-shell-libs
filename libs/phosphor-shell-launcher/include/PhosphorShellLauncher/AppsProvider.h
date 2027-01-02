@@ -177,6 +177,7 @@ public:
     void setLaunchCallback(LaunchCallback callback);
 
 Q_SIGNALS:
+    /// An app came or went, or a value in `AppCatalog::matchesSummary()` of one changed.
     void entriesChanged();
 
 private:
