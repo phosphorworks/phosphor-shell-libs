@@ -67,7 +67,9 @@ PanelWindow {
         ] : [], panel._places);
     }
 
-    // Opens a place in the program of the user for its address.
+    // Opens a place in the program of the user for its address. The default can
+    // hold the thread of the interface while the desktop portal starts, so a
+    // shell gives its own function.
     property var openLocation: location => Qt.openUrlExternally(location)
 
     // Opens the place with this id. An app is no place.

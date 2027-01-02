@@ -60,6 +60,10 @@ QuickDetailFrame {
     property bool showPassword: false
     property bool autoConnect: true
     property string errorText: ""
+    // Opens the page where the user signs in to the network. The default can
+    // hold the thread of the interface while the desktop portal starts, so a
+    // shell gives its own function.
+    property var openLocation: location => Qt.openUrlExternally(location)
     readonly property string _normalizedQuery: searchQuery.trim().toLowerCase()
     readonly property var filteredPoints: {
         if (root._normalizedQuery === "")
@@ -422,7 +426,7 @@ QuickDetailFrame {
                     onActivated: {
                         const uri = root.serviceHost.connectivityCheckUri;
                         if (/^https?:\/\//i.test(uri))
-                            Qt.openUrlExternally(uri);
+                            root.openLocation(uri);
                         else
                             root.errorText = qsTr("Open a web page in your browser to sign in to this network.");
                     }
