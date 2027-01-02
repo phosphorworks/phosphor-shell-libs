@@ -1320,6 +1320,8 @@ These cases stay open:
   default app of its scheme. Without one, or when it takes only paths, the default app of `fallbackType` opens the
   address. The trash needs `inode/directory` there. The work is in the thread of the object, so the program does not wait
   for a portal. A path and a `file` address give `RefusedAddress`. The address is the `fileName` of a failure.
+- **The folder itself.** `openFolder()` opens `folder` in the default app of `inode/directory`. It also opens the home
+  folder, which the calls for entries refuse. The path is the `fileName` of a failure.
 - **Always use this app.** `setDefaultApp()` changes only `$XDG_CONFIG_HOME/mimeapps.list`. It puts the app in front of
   the defaults of the type, and takes it out of the removed associations. Some programs ask for an association. So it
   adds one when the app has none with the type itself, also when it has one with a parent. Each other byte stays, and so

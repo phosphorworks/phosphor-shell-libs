@@ -15,6 +15,7 @@
 #include <PhosphorDesktopLaunch/ExecLine.h>
 #include <PhosphorNameOrder/NameCollator.h>
 
+#include <QFile>
 #include <QHash>
 #include <QMimeDatabase>
 #include <QSet>
@@ -197,7 +198,7 @@ public:
 
     [[nodiscard]] std::expected<void, OpenProblem> open()
     {
-        const auto folder = openRequestFolder();
+        const auto folder = openRequestFolder(m_request.link.context.home);
         if (!folder) {
             return std::unexpected(folder.error());
         }
@@ -258,17 +259,34 @@ public:
                                 .arg(quotedName(shown), shortText(target->mimeType))});
             return;
         }
-        const auto document = documentFor(*app, *target, shown);
-        if (!document) {
-            fail({name}, document.error());
-            return;
+        openOne(*app, *target, name, shown);
+    }
+
+    /// The folder of the request itself. The path takes the place of the name in a failure.
+    [[nodiscard]] std::expected<void, OpenProblem> openWholeFolder()
+    {
+        // With no home, because the home folder can open too.
+        if (const auto folder = openRequestFolder({}); !folder) {
+            return std::unexpected(folder.error());
         }
-        runAll(plan({Group{.app = app, .documents = {*document}, .fileNames = {name}}}));
+        const OpenTarget target{.kind = Kind::Document,
+                                .mimeType = QStringLiteral("inode/directory"),
+                                .path = QFile::encodeName(m_request.link.folder),
+                                .address = {}};
+        const InstalledApp* const app = defaultFor(target.mimeType);
+        if (!app) {
+            fail({target.path},
+                 {.error = Error::NoApp,
+                  .reason = QStringLiteral("No installed app opens the folder %1").arg(quotedName(target.path))});
+            return {};
+        }
+        openOne(*app, target, target.path, target.path);
+        return {};
     }
 
     [[nodiscard]] std::expected<void, OpenProblem> listApps()
     {
-        const auto folder = openRequestFolder();
+        const auto folder = openRequestFolder(m_request.link.context.home);
         if (!folder) {
             return std::unexpected(folder.error());
         }
@@ -298,9 +316,21 @@ public:
     }
 
 private:
-    [[nodiscard]] std::expected<Descriptor, OpenProblem> openRequestFolder() const
+    /// `shown` is the name for the log.
+    void openOne(const InstalledApp& app, const OpenTarget& target, const QByteArray& name, const QByteArray& shown)
     {
-        auto folder = openFolder(m_request.link.folder, m_request.link.context.home);
+        const auto document = documentFor(app, target, shown);
+        if (!document) {
+            fail({name}, document.error());
+            return;
+        }
+        runAll(plan({Group{.app = &app, .documents = {*document}, .fileNames = {name}}}));
+    }
+
+    /// The folder `home` is a problem. An empty one is none.
+    [[nodiscard]] std::expected<Descriptor, OpenProblem> openRequestFolder(const QString& home) const
+    {
+        auto folder = openFolder(m_request.link.folder, home);
         if (!folder) {
             return std::unexpected(OpenProblem{.error = Error::FolderUnusable,
                                                .reason = folder.error().reason,
@@ -662,6 +692,9 @@ void FileOpenWorker::run(const FileOpenRequest& request)
         break;
     case Operation::OpenAddress:
         Call(request, m_catalog, *m_canceled, this, result).openAddress();
+        break;
+    case Operation::OpenFolder:
+        done = Call(request, m_catalog, *m_canceled, this, result).openWholeFolder();
         break;
     case Operation::NoOperation:
         Q_UNREACHABLE();

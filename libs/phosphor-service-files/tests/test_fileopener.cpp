@@ -1083,6 +1083,59 @@ private Q_SLOTS:
         QVERIFY(nothingStarted());
     }
 
+    // --- The folder itself ---
+
+    void openedFolder_data()
+    {
+        QTest::addColumn<QString>("folder");
+        QTest::newRow("desktop") << s_guard->desktop();
+        QTest::newRow("home") << s_guard->home();
+    }
+    void openedFolder()
+    {
+        QFETCH(const QString, folder);
+        m_opener->setFolder(folder);
+        const FileOpenResult result = wait(m_opener->openFolder(QStringLiteral("token-1")));
+        QVERIFY2(result.error == Error::NoError, qPrintable(result.reason));
+        QCOMPARE(result.operation, FileOpener::Operation::OpenFolder);
+        QCOMPARE(result.startCount, 1);
+        const QList<Started> started = takeStarted(1);
+        QCOMPARE(started.size(), 1);
+        const QByteArray address = "file://" + QFile::encodeName(folder).toPercentEncoding("/");
+        QCOMPARE(started[0].arguments, (QByteArrayList{"files", address}));
+        QCOMPARE(started[0].token, QByteArray("token-1"));
+    }
+
+    void folderThatDoesNotOpen()
+    {
+        const QString file = s_guard->root() + QLatin1String("/other/a.txt");
+        QVERIFY(putAt(QFile::encodeName(file), "x"));
+        m_opener->setFolder(file);
+        FileOpenResult result = wait(m_opener->openFolder());
+        QCOMPARE(result.error, Error::FolderUnusable);
+        QCOMPARE(result.folderState, FolderState::NotAFolder);
+        m_opener->setFolder(s_guard->root() + QLatin1String("/other/gone"));
+        result = wait(m_opener->openFolder());
+        QCOMPARE(result.error, Error::FolderUnusable);
+        QCOMPARE(result.folderState, FolderState::Missing);
+        QVERIFY(nothingStarted());
+    }
+
+    void fileManagerThatIsMissing()
+    {
+        QVERIFY(install("files", "gone %U", "inode/directory;"));
+        const QByteArray path = QFile::encodeName(s_guard->desktop());
+        FileOpenResult result = wait(m_opener->openFolder());
+        QCOMPARE(errorsOf(result), QList<Error>{Error::ProgramMissing});
+        QCOMPARE(result.failures[0].fileName, path);
+        QCOMPARE(result.failures[0].appName, QStringLiteral("FILES"));
+        QVERIFY(install("files", "app files %U", "text/x-other;"));
+        result = wait(m_opener->openFolder());
+        QCOMPARE(errorsOf(result), QList<Error>{Error::NoApp});
+        QCOMPARE(result.failures[0].fileName, path);
+        QVERIFY(nothingStarted());
+    }
+
     // --- An address that is in no file ---
 
     void openedAddresses_data()
