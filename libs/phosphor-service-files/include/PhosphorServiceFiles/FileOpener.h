@@ -192,6 +192,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileOpenFailure
     Q_PROPERTY(QByteArray fileName MEMBER fileName)
     Q_PROPERTY(PhosphorServiceFiles::FileOpener::Error error MEMBER error)
     Q_PROPERTY(QString reason MEMBER reason)
+    Q_PROPERTY(QString appName MEMBER appName)
 
 public:
     /// The exact bytes of the name that the call gave.
@@ -199,6 +200,10 @@ public:
     FileOpener::Error error = FileOpener::Error::NoError;
     /// In English, for a log.
     QString reason;
+    /// The name of the installed app that did not start with the entry, as `FileOpenApp::name`. A missing program or
+    /// terminal has it too. Empty for an app link, because the entry is the app then, and when no app got as far as a
+    /// start for the entry, as with `NoApp` or `NotForThisApp`.
+    QString appName = {};
 
     [[nodiscard]] bool operator==(const FileOpenFailure&) const = default;
 };

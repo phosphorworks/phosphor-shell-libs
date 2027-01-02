@@ -327,6 +327,7 @@ private Q_SLOTS:
         const FileActionResult undone = undo();
         QVERIFY2(undone.error == expected, qPrintable(undone.reason));
         QCOMPARE(undone.fileNames, List());
+        QCOMPARE(undone.undoNames, List{"a"});
         QVERIFY(m_actions->conflicts.isEmpty());
         QCOMPARE(names(desktop()), fault == "missing" ? List() : List{"a"});
         QCOMPARE(names(from()), fault == "taken" ? List{"a"} : List());

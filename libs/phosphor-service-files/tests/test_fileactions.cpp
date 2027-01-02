@@ -1307,6 +1307,32 @@ private Q_SLOTS:
         QCOMPARE(m_actions->undoAction(), FileAction::NoAction);
     }
 
+    /// A text for the user names the entry, also when the undo does nothing.
+    void anUndoTellsItsNames()
+    {
+        const auto failedUndo = [this] {
+            const FileActionResult result = wait(m_actions->undo());
+            return result.error == FileActionError::NoError ? QByteArrayList{"no error"} : result.undoNames;
+        };
+        const auto made = [this](quint64 id, const QByteArray& name) {
+            const FileActionResult result = wait(id);
+            return result.error == FileActionError::NoError && result.undoNames.isEmpty() && result.fileName == name;
+        };
+        const FileActionResult nothing = wait(m_actions->undo());
+        QCOMPARE(nothing.error, FileActionError::NothingToUndo);
+        QCOMPARE(nothing.undoNames, QByteArrayList());
+
+        QVERIFY(made(m_actions->makeFolder(QStringLiteral("Work")), "Work"));
+        QCOMPARE(::rmdir(at("Work").constData()), 0);
+        QCOMPARE(failedUndo(), QByteArrayList{"Work"});
+
+        QVERIFY(made(m_actions->makeTextFile(QStringLiteral("a.txt")), "a.txt"));
+        QVERIFY(made(m_actions->rename("a.txt", idOf("a.txt"), QStringLiteral("b.txt")), "b.txt"));
+        QCOMPARE(::unlink(at("b.txt").constData()), 0);
+        QCOMPARE(failedUndo(), QByteArrayList{"b.txt"});
+        QCOMPARE(failedUndo(), QByteArrayList{"a.txt"});
+    }
+
     void undoHasALimit()
     {
         for (int i = 1; i <= 52; ++i) {

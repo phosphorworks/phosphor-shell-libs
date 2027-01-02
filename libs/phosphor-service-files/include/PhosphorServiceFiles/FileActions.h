@@ -146,6 +146,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(QString reason MEMBER reason)
     Q_PROPERTY(QByteArrayList fileNames MEMBER fileNames)
     Q_PROPERTY(QByteArrayList oldNames MEMBER oldNames)
+    Q_PROPERTY(QByteArrayList undoNames MEMBER undoNames)
     Q_PROPERTY(QStringList fileIds MEMBER fileIds)
     Q_PROPERTY(QList<PhosphorServiceFiles::FileActionFailure> failures MEMBER failures)
     Q_PROPERTY(quint64 count MEMBER count)
@@ -187,6 +188,10 @@ public:
     /// `fileName`, or of each entry in `fileNames`, in the same order. An entry that already had its name is there too.
     /// An entry of `failures` is there only when its new name can have a file because of the call.
     QByteArrayList oldNames;
+    /// Only for an undo, also for one that failed: the name that each entry of the step got from
+    /// the action, in the order of the action. For a move to the trash, it is the name before. A
+    /// text for the user names the entry with it. Empty for `NothingToUndo`.
+    QByteArrayList undoNames;
     /// Only for `rename()`, `renameAll()` and their undo: which file has the name now, as the
     /// role `fileId`. It is the id of `fileName`, or one for each of `fileNames`. A row with
     /// this name and another id shows another file, or it is from before the action.
