@@ -14,9 +14,13 @@
 #include <QString>
 
 #include <atomic>
+#include <chrono>
+#include <expected>
 #include <memory>
 
 namespace PhosphorServiceFiles {
+
+struct OpenProblem;
 
 /// One call of the program. It holds all that the worker needs.
 struct FileOpenRequest
@@ -33,6 +37,9 @@ struct FileOpenRequest
     QString mimeType;
     /// For `OpenAddress`.
     QString address;
+    /// For `ShowInFolder`: show what the link leads to, and how long to wait for the file manager.
+    bool isForOriginal = false;
+    std::chrono::milliseconds showTimeout{0};
 };
 
 /// Runs the calls in a thread of its own, in their order. It keeps the apps
@@ -52,6 +59,14 @@ Q_SIGNALS:
     void finished(const PhosphorServiceFiles::FileOpenResult& result);
 
 private:
+    /// Asks the file manager, and returns before its answer. Then it ends the call.
+    void showInFolder(const FileOpenRequest& request, FileOpenResult result);
+    /// No file manager shows the entry, so the folder that has it opens.
+    void openItsFolder(const FileOpenRequest& request, FileOpenResult result, const QByteArray& folder,
+                       const QString& reason);
+    /// Gives the result to the program.
+    void finish(const FileOpenRequest& request, FileOpenResult result, const std::expected<void, OpenProblem>& done);
+
     const std::shared_ptr<const std::atomic<bool>> m_canceled;
     AppCatalog m_catalog;
 };

@@ -1136,6 +1136,47 @@ private Q_SLOTS:
         QVERIFY(nothingStarted());
     }
 
+    /// No file manager answers, so each of these opens the folder. test_busapp has the case with no bus.
+    void entryInItsFolder()
+    {
+        QVERIFY(put("a.txt", "x"));
+        const QByteArray desktop = QFile::encodeName(s_guard->desktop());
+        const QByteArray other = QFile::encodeName(s_guard->root()) + "/other";
+        const QByteArray odd = other + "/caf\xE9";
+        QCOMPARE(::mkdir(odd.constData(), 0700), 0);
+        QVERIFY(putAt(odd + "/b.txt", "x"));
+        QVERIFY(putAt(other + "/c.txt", "x"));
+        const auto link = [&](const QByteArray& target, const char* name) {
+            const QByteArray path = desktop + '/' + name;
+            return ::symlink(target.constData(), path.constData()) == 0;
+        };
+        QVERIFY(link(odd + "/b.txt", "odd") && link("../../other/c.txt", "relative") && link("loop", "loop"));
+        const auto opens = [&](quint64 id, const QByteArray& folder) {
+            const FileOpenResult result = wait(id);
+            QVERIFY2(result.error == Error::NoError, qPrintable(result.reason));
+            QCOMPARE(result.operation, FileOpener::Operation::ShowInFolder);
+            QCOMPARE(result.startCount, 1);
+            const QList<Started> started = takeStarted(1);
+            QCOMPARE(started.size(), 1);
+            const QByteArray address = "file://" + folder.toPercentEncoding("/");
+            QCOMPARE(started[0].arguments, (QByteArrayList{"files", address}));
+            QCOMPARE(started[0].token, QByteArray("token-1"));
+        };
+        const QString token = QStringLiteral("token-1");
+        opens(m_opener->showInFolder("a.txt", token), desktop);
+        opens(m_opener->showInFolder("loop", token), desktop); // the link itself
+        opens(m_opener->showOriginal("relative", token), other);
+        opens(m_opener->showOriginal("odd", token), odd);
+        QCOMPARE(errorsOf(wait(m_opener->showOriginal("loop"))), QList<Error>{Error::FileMissing});
+
+        // The failure of the folder has its path.
+        QVERIFY(install("files", "gone %U", "inode/directory;"));
+        const FileOpenResult result = wait(m_opener->showInFolder("a.txt"));
+        QCOMPARE(errorsOf(result), QList<Error>{Error::ProgramMissing});
+        QCOMPARE(result.failures[0].fileName, desktop);
+        QVERIFY(nothingStarted());
+    }
+
     // --- An address that is in no file ---
 
     void openedAddresses_data()

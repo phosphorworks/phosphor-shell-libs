@@ -117,6 +117,32 @@ quint64 FileOpener::openFolder(const QString& activationToken)
     return start(std::move(call));
 }
 
+quint64 FileOpener::showInFolder(const QByteArray& fileName, const QString& activationToken)
+{
+    Call call;
+    call.operation = Operation::ShowInFolder;
+    call.fileNames = {fileName};
+    call.showTimeout = m_showTimeout;
+    call.link.activationToken = activationToken;
+    return start(std::move(call));
+}
+
+quint64 FileOpener::showOriginal(const QByteArray& fileName, const QString& activationToken)
+{
+    Call call;
+    call.operation = Operation::ShowInFolder;
+    call.fileNames = {fileName};
+    call.isForOriginal = true;
+    call.showTimeout = m_showTimeout;
+    call.link.activationToken = activationToken;
+    return start(std::move(call));
+}
+
+void FileOpener::setShowTimeout(std::chrono::milliseconds timeout)
+{
+    m_showTimeout = timeout;
+}
+
 quint64 FileOpener::listApps(const QByteArrayList& fileNames)
 {
     Call call;

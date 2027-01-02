@@ -12,17 +12,28 @@
 
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusContext>
+#include <QDBusMessage>
+#include <QDBusReply>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 #include <QVariantMap>
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <limits>
+#include <memory>
 
 #include <unistd.h>
 
@@ -88,6 +99,36 @@ int runApp(int argc, char** argv)
     return QCoreApplication::exec();
 }
 
+/// A file manager. It writes down what it shows.
+class FakeFileManager : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.FileManager1")
+
+public:
+    enum class Way {
+        Shows,
+        Refuses,
+        IsSilent
+    };
+    Way way = Way::Shows;
+    QList<QStringList> calls;
+    /// The last call with no answer.
+    QDBusMessage waiting;
+
+public Q_SLOTS:
+    void ShowItems(const QStringList& uris, const QString& startupId)
+    {
+        calls.append(uris + QStringList{startupId});
+        if (way == Way::Refuses) {
+            sendErrorReply(QDBusError::Failed, QStringLiteral("no"));
+        } else if (way == Way::IsSilent) {
+            setDelayedReply(true);
+            waiting = message();
+        }
+    }
+};
+
 } // namespace
 
 class BusAppTest : public QObject
@@ -106,6 +147,45 @@ public:
     }
 
 private Q_SLOTS:
+    /// Qt keeps the first connection of a process, and this process makes no other one.
+    void showInAFolderWithNoBus()
+    {
+        if (!m_busSocket.isEmpty()) {
+            return; // it has a bus
+        }
+        const QString root = m_guard.root();
+        const QString program = root + QLatin1String("/bin/files");
+        const QString output = root + QLatin1String("/shown");
+        QVERIFY(put(m_guard, program,
+                    "#!/bin/sh\nprintf %s \"$1\" > '" + QFile::encodeName(output) + ".new'\nmv '"
+                        + QFile::encodeName(output) + ".new' '" + QFile::encodeName(output) + "'\n"));
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray before = qgetenv("XDG_DATA_DIRS");
+        const auto restore = qScopeGuard([&before] {
+            qputenv("XDG_DATA_DIRS", before);
+        });
+        qputenv("XDG_DATA_DIRS", QByteArray(QFile::encodeName(root) + "/no-bus"));
+        QVERIFY(put(m_guard, root + QLatin1String("/no-bus/applications/files.desktop"),
+                    "[Desktop Entry]\nType=Application\nName=Files\nMimeType=inode/directory;\nExec="
+                        + QFile::encodeName(program) + " %U\n"));
+        QVERIFY(put(m_guard, m_guard.desktop() + QLatin1String("/a.txt"), "x"));
+
+        FileOpener opener;
+        QList<FileOpenResult> results;
+        connect(&opener, &FileOpener::finished, this, [&results](const FileOpenResult& result) {
+            results.append(result);
+        });
+        opener.setFolder(m_guard.desktop());
+        opener.showInFolder("a.txt");
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, kTimeoutMs);
+        QVERIFY(!QDBusConnection::sessionBus().isConnected());
+        QVERIFY2(results[0].error == FileOpener::Error::NoError, qPrintable(results[0].reason));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(output), kTimeoutMs);
+        QFile file(output);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("file://" + QFile::encodeName(m_guard.desktop())));
+    }
+
     void onABusOfItsOwn()
     {
         if (!m_busSocket.isEmpty()) {
@@ -187,6 +267,141 @@ private Q_SLOTS:
         QFile file(output);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("file://" + QFile::encodeName(m_guard.desktop()) + "/a%20folder\na token"));
+    }
+
+    /// After startedByTheBus(), which makes the bus and the app for folders.
+    void showInTheFileManager()
+    {
+        if (m_busSocket.isEmpty()) {
+            return; // onABusOfItsOwn() runs it
+        }
+        const QString other = m_guard.root() + QLatin1String("/other");
+        QVERIFY(put(m_guard, m_guard.desktop() + QLatin1String("/a 1%.txt"), "x"));
+        QVERIFY(put(m_guard, other + QLatin1String("/b.txt"), "x"));
+        const auto link = [&](const QString& target, const char* name) {
+            return QFile::link(target, m_guard.desktop() + u'/' + QLatin1String(name));
+        };
+        QVERIFY(link(other + QLatin1String("/b.txt"), "link"));
+        QVERIFY(link(m_guard.desktop() + QLatin1String("/link"), "link to the link"));
+        QVERIFY(link(other + QLatin1String("/gone"), "broken"));
+        const QString desktopUri = QLatin1String("file://") + m_guard.desktop();
+        const QString otherUri = QLatin1String("file://") + QFileInfo(other).canonicalFilePath();
+
+        FileOpener opener;
+        QList<FileOpenResult> results;
+        connect(&opener, &FileOpener::finished, this, [&results](const FileOpenResult& result) {
+            results.append(result);
+        });
+        opener.setFolder(m_guard.desktop());
+        const QString output = qEnvironmentVariable(kFolder) + QLatin1String("/opened");
+        QFile::remove(output);
+        // The app writes its file, and then it ends. A call in this moment gets lost.
+        const auto hasEnded = [] {
+            return QTest::qWaitFor(
+                [] {
+                    const QDBusReply<bool> isThere =
+                        QDBusConnection::sessionBus().interface()->isServiceRegistered(QLatin1String(kName));
+                    return isThere.isValid() && !isThere.value();
+                },
+                kTimeoutMs);
+        };
+        // The app for folders starts for each fallback. It gets the folder, and not the entry.
+        const auto opened = [&](const QString& uri) {
+            QFile file(output);
+            const bool isRight = QTest::qWaitFor(
+                                     [&] {
+                                         return file.exists();
+                                     },
+                                     kTimeoutMs)
+                && file.open(QIODevice::ReadOnly) && file.readAll() == (uri + QLatin1String("\na token")).toUtf8();
+            file.remove();
+            return isRight && hasEnded();
+        };
+        const QString token = QStringLiteral("a token");
+
+        QVERIFY(hasEnded()); // the one of the test before
+
+        // No file manager has the interface.
+        opener.showInFolder("a 1%.txt", token);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, kTimeoutMs);
+        QVERIFY2(results[0].error == FileOpener::Error::NoError, qPrintable(results[0].reason));
+        QCOMPARE(results[0].operation, FileOpener::Operation::ShowInFolder);
+        QCOMPARE(results[0].startCount, 1);
+        QVERIFY(opened(desktopUri));
+
+        FakeFileManager manager;
+        QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("manager"));
+        const auto leave = qScopeGuard([] {
+            QDBusConnection::disconnectFromBus(QStringLiteral("manager"));
+        });
+        QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/FileManager1"), &manager,
+                                   QDBusConnection::ExportAllSlots));
+        QVERIFY(bus.registerService(QStringLiteral("org.freedesktop.FileManager1")));
+        opener.showInFolder("a 1%.txt", token);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, kTimeoutMs);
+        QCOMPARE(results[1].error, FileOpener::Error::NoError);
+        QCOMPARE(results[1].startCount, 1);
+        opener.showInFolder("link", token);
+        opener.showOriginal("link to the link", token);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 4, kTimeoutMs);
+        QCOMPARE(manager.calls,
+                 (QList<QStringList>{{desktopUri + QLatin1String("/a%201%25.txt"), token},
+                                     {desktopUri + QLatin1String("/link"), token},
+                                     {otherUri + QLatin1String("/b.txt"), token}}));
+        QVERIFY(!QFile::exists(output));
+
+        // What is not there is shown nowhere.
+        opener.showInFolder("gone.txt");
+        opener.showOriginal("broken");
+        opener.showInFolder("../other/b.txt");
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 7, kTimeoutMs);
+        QCOMPARE(results[4].error, FileOpener::Error::FileMissing);
+        QCOMPARE(results[4].failures.value(0).fileName, QByteArray("gone.txt"));
+        QCOMPARE(results[5].error, FileOpener::Error::FileMissing);
+        QCOMPARE(results[5].failures.value(0).fileName, QByteArray("broken"));
+        QCOMPARE(results[6].error, FileOpener::Error::InvalidName);
+        QCOMPARE(manager.calls.size(), 3);
+
+        manager.way = FakeFileManager::Way::Refuses;
+        opener.showOriginal("link", token);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 8, kTimeoutMs);
+        QCOMPARE(results[7].error, FileOpener::Error::NoError);
+        QVERIFY(opened(otherUri));
+
+        // The wait holds no other call.
+        manager.way = FakeFileManager::Way::IsSilent;
+        opener.setShowTimeout(std::chrono::milliseconds(2000));
+        const quint64 slow = opener.showInFolder("link", token);
+        const quint64 quick = opener.listApps({"a 1%.txt"});
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 10, kTimeoutMs);
+        QCOMPARE(results[8].id, quick);
+        QCOMPARE(results[9].id, slow);
+        QCOMPARE(results[9].error, FileOpener::Error::NoError);
+        QVERIFY(opened(desktopUri));
+        // The late answer ends nothing a second time.
+        QVERIFY(bus.send(manager.waiting.createReply()));
+        QVERIFY(QDBusConnection::sessionBus().interface()->isServiceRegistered(QLatin1String(kName)).isValid());
+        QTest::qWait(100);
+        QCOMPARE(results.size(), 10);
+
+        // An object that goes away waits for no file manager, and opens nothing.
+        qint64 shortest = std::numeric_limits<qint64>::max();
+        for (int i = 0; i < 3; ++i) {
+            auto gone = std::make_unique<FileOpener>();
+            gone->setFolder(m_guard.desktop());
+            gone->setShowTimeout(std::chrono::minutes(1));
+            const qsizetype before = manager.calls.size();
+            gone->showInFolder("link");
+            QTRY_COMPARE_WITH_TIMEOUT(manager.calls.size(), before + 1, kTimeoutMs);
+            QElapsedTimer time;
+            time.start();
+            gone.reset();
+            shortest = std::min(shortest, time.elapsed());
+        }
+        // A worker that hangs gets 500 ms each time. A busy computer can be slow once.
+        QVERIFY(shortest < 400);
+        QTest::qWait(300);
+        QVERIFY(!QFile::exists(output));
     }
 };
 

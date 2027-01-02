@@ -10,11 +10,14 @@
 #include "nametext.h"
 #include "systemapps.h"
 
+#include <QFile>
 #include <QMimeDatabase>
 #include <QUrl>
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
+#include <memory>
 #include <utility>
 
 #include <fcntl.h>
@@ -244,6 +247,31 @@ std::expected<OpenTarget, OpenProblem> findOpenTarget(const Descriptor& folder, 
     }
     return entry->type == DesktopFile::Type::Link ? findAddress(entry->url)
                                                   : std::expected<OpenTarget, OpenProblem>(std::move(target));
+}
+
+std::expected<ShownEntry, OpenProblem> findShownEntry(const Descriptor& folder, const QString& folderPath,
+                                                      const QByteArray& fileName, bool isForOriginal)
+{
+    if (const auto valid = checkNameOfEntry(fileName); !valid) {
+        return std::unexpected(
+            OpenProblem{.error = Error::InvalidName,
+                        .reason = quotedName(fileName) + QLatin1String(" cannot be the name of a file"),
+                        .nameError = valid.error()});
+    }
+    const QByteArray path = pathOfEntry(folderPath, fileName);
+    if (!isForOriginal) {
+        struct stat info = {};
+        if (::fstatat(folder.get(), fileName.constData(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+            return systemProblem(errno, fileName);
+        }
+        return ShownEntry{.path = path, .folder = QFile::encodeName(folderPath)};
+    }
+    const std::unique_ptr<char, decltype(&std::free)> original(::realpath(path.constData(), nullptr), &std::free);
+    if (!original) {
+        return systemProblem(errno, fileName);
+    }
+    const QByteArray target(original.get());
+    return ShownEntry{.path = target, .folder = target.first(std::max<qsizetype>(target.lastIndexOf('/'), 1))};
 }
 
 std::expected<OpenTarget, OpenProblem> findAddressTarget(const QString& address)
