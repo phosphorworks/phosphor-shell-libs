@@ -2095,6 +2095,46 @@ private Q_SLOTS:
         QCOMPARE(count(), 5);
     }
 
+    /// Only a folder that does not exist can be made.
+    void theMessageOfEachProblem_data()
+    {
+        QTest::addColumn<int>("problem");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("hasButton");
+        QTest::newRow("missing") << 1 << u"The desktop folder does not exist."_s << true;
+        QTest::newRow("unreadable") << 2 << u"You do not have permission to read the desktop folder."_s << false;
+        QTest::newRow("not a folder") << 3 << u"A file has the name of the desktop folder."_s << false;
+    }
+    void theMessageOfEachProblem()
+    {
+        QFETCH(int, problem);
+        QFETCH(QString, text);
+        QFETCH(bool, hasButton);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.object->setProperty("problem", problem);
+        IconScene::settle();
+        QQuickItem* const message = IconScene::part(scene.first, u"problem"_s);
+        QVERIFY(message->isVisible());
+        QCOMPARE(IconScene::icons(scene.first).size(), 0);
+        QStringList texts;
+        QList<QQuickItem*> items{message};
+        while (!items.isEmpty()) {
+            const QQuickItem* const item = items.takeFirst();
+            if (item->isVisible()) {
+                texts.append(item->property("text").toString());
+                items.append(item->childItems());
+            }
+        }
+        QVERIFY2(texts.contains(text), qPrintable(texts.join(u'|')));
+        QCOMPARE(texts.contains(u"Create the folder"_s), hasButton);
+        scene.other->forceActiveFocus();
+        scene.key(Qt::Key_Tab);
+        scene.key(Qt::Key_Space);
+        QCOMPARE(scene.value(u"folderCount"_s).toInt(), hasButton ? 1 : 0);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
     void aProblemTakesThePlaceOfTheIcons()
     {
         IconFilesModel files(sampleFiles());

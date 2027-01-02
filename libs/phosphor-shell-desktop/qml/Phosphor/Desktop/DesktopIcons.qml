@@ -31,7 +31,8 @@ FocusScope {
     enum Problem {
         NoProblem,
         Missing,
-        Unreadable
+        Unreadable,
+        NotAFolder
     }
 
     required property DesktopPlaces places
@@ -802,7 +803,15 @@ FocusScope {
 
             width: parent.width
             kind: "warning"
-            text: root.problem === DesktopIcons.Missing ? qsTr("The desktop folder does not exist.") : qsTr("You do not have permission to read the desktop folder.")
+            text: {
+                switch (root.problem) {
+                case DesktopIcons.Missing:
+                    return qsTr("The desktop folder does not exist.");
+                case DesktopIcons.NotAFolder:
+                    return qsTr("A file has the name of the desktop folder.");
+                }
+                return qsTr("You do not have permission to read the desktop folder.");
+            }
 
             PushButton {
                 visible: root.problem === DesktopIcons.Missing
