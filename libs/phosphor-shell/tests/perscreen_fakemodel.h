@@ -74,6 +74,12 @@ public:
         endResetModel();
     }
 
+    // The output of a row went away, and the model did not tell it yet.
+    void loseScreen(int row)
+    {
+        m_entries[row].screen = nullptr;
+    }
+
     // Hot-plug add: a fresh screen joins the model via reset.
     QObject* addScreen(const QString& name, bool isPrimary = false)
     {

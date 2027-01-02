@@ -40,6 +40,7 @@ private Q_SLOTS:
     void initialPopulation_createsOneDelegatePerRow();
     void hotplugAdd_createsOnlyTheNewDelegate();
     void hotplugRemove_destroysOnlyThatDelegate();
+    void aRowWithNoScreenGetsNoDelegate();
     void modelReset_survivingScreens_preserveDelegateIdentity();
     void primarySwap_doesNotRecreateDelegates();
     void modelReassign_teardownAllAndRebuild();
@@ -230,6 +231,29 @@ void TestPerScreen::hotplugRemove_destroysOnlyThatDelegate()
 
     model.removeScreen(s2);
     QCOMPARE(ps->property("count").toInt(), 2);
+}
+
+void TestPerScreen::aRowWithNoScreenGetsNoDelegate()
+{
+    QQmlEngine engine;
+    FakeScreenModel model;
+    model.makeScreen(QStringLiteral("HDMI-1"), 1920, 1080, true);
+    QObject* const second = model.makeScreen(QStringLiteral("HDMI-2"));
+    model.loseScreen(0);
+    QObject parent;
+
+    QObject* const ps = makePerScreen(engine, &parent, &model);
+    QVERIFY(ps != nullptr);
+    QCOMPARE(ps->property("count").toInt(), 1);
+    const QObject* const delegate = delegateFor(engine, ps, second);
+    QVERIFY(delegate != nullptr);
+    // The index is that of the row in the model.
+    QCOMPARE(delegate->property("index").toInt(), 1);
+
+    model.setScreens({second});
+    QCOMPARE(ps->property("count").toInt(), 1);
+    QCOMPARE(delegateFor(engine, ps, second), delegate);
+    QCOMPARE(delegate->property("index").toInt(), 0);
 }
 
 void TestPerScreen::modelReset_survivingScreens_preserveDelegateIdentity()
