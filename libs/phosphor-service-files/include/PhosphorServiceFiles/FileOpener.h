@@ -218,6 +218,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileOpenFailure
     Q_PROPERTY(PhosphorServiceFiles::FileOpener::Error error MEMBER error)
     Q_PROPERTY(QString reason MEMBER reason)
     Q_PROPERTY(QString appName MEMBER appName)
+    Q_PROPERTY(QString mimeType MEMBER mimeType)
 
 public:
     /// The exact bytes of the name that the call gave, or the address, or the path of the folder.
@@ -229,6 +230,9 @@ public:
     /// terminal has it too. Empty for an app link, because the entry is the app then, and when no app got as far as a
     /// start for the entry, as with `NoApp` or `NotForThisApp`.
     QString appName = {};
+    /// Only for `NoApp` of `open()`: the type that no app opens. For a location link, it is the type at the end of the
+    /// link, and not that of the entry.
+    QString mimeType = {};
 
     [[nodiscard]] bool operator==(const FileOpenFailure&) const = default;
 };

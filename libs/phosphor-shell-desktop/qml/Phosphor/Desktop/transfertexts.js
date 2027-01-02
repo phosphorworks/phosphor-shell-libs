@@ -8,7 +8,7 @@
 
 // Each of the others is a task only when something failed.
 function isOver(task) {
-    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || task.isTrash === true || task.isWallpaper === true || !!task.make || !!task.link || !!task.undo || !!task.open;
+    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || task.isTrash === true || task.isWallpaper === true || !!task.make || !!task.link || !!task.undo || !!task.open || !!task.setting;
 }
 
 function transferTitle(task) {
@@ -18,6 +18,8 @@ function transferTitle(task) {
         return _makeTitle(task.make);
     if (task.isWallpaper)
         return qsTr("Set as wallpaper");
+    if (task.setting)
+        return task.setting === "defaultApp" ? qsTr("Always use this app") : qsTr("Allow launching");
     if (task.open)
         return _openTitle(task);
     if (task.isTrash)
@@ -505,6 +507,12 @@ function _wallpaperText(task) {
     return reason + " " + qsTr("The wallpaper is not changed.");
 }
 
+// A choice about an app that was not saved. `label` is the name of the app.
+function _settingText(task) {
+    const text = task.setting === "defaultApp" ? qsTr("%1 is not the default app for this type.") : qsTr("%1 can still start.");
+    return _cause(task.cause) + " " + Texts.fill(text, task.label ?? "");
+}
+
 // The cause for a rename, a move to the trash or an undo. Another program took the file away, and the text of "missing" is about an original.
 function _changeCause(cause) {
     return _cause(cause === "missing" ? "changed" : cause);
@@ -789,6 +797,11 @@ function _trashEnd(task) {
     const isSeen = left.every(failure => failure.isInTrash === true);
     if (left.length === 1)
         texts.push(Texts.fill(isSeen ? qsTr("%1 is still in the trash.") : qsTr("%1 can still be in the trash."), left[0].label ?? ""));
+    else if (isSeen && unsure.length === 0 && left.length === task.count)
+        texts.push(qsTr("The trash is not emptied."));
+    // Nobody could look into the trash, so a number would say too much.
+    else if (unsure.length === 0 && !left.some(failure => failure.isInTrash === true))
+        texts.push(qsTr("Some items can still be in the trash."));
     else
         texts.push(Texts.fill(isSeen ? qsTr("%1 of %2 items are still in the trash.") : qsTr("%1 of %2 items can still be in the trash."), left.length, Math.max(task.count ?? 0, left.length)));
     if (unsure.length === 0)
@@ -901,6 +914,8 @@ function transferEnd(task) {
         return _makeText(task);
     if (task.isWallpaper)
         return _wallpaperText(task);
+    if (task.setting)
+        return _settingText(task);
     if (task.open)
         return _openText(task);
     if (task.isTrash)

@@ -138,17 +138,9 @@ void takeEntry(ScanRecord& record, const ScanRecord& last)
     entry.url = previous.url;
 }
 
-/// True when the user allowed this app link, or when the entry is a link to an
-/// app of the system.
-bool mayLaunch(int folder, const ScanRecord& record, const QByteArrayList& approvals, SystemApps& systemApps)
+bool isSystemApp(int folder, const ScanRecord& record, SystemApps& systemApps)
 {
-    if (record.entry.kind != EntryKind::AppLink) {
-        return false;
-    }
-    if (approvals.contains(record.approvalKey)) {
-        return true;
-    }
-    if (!record.entry.isSymlink) {
+    if (record.entry.kind != EntryKind::AppLink || !record.entry.isSymlink) {
         return false;
     }
     const auto file = openToRead(folder, record.entry.fileName);
@@ -335,7 +327,9 @@ scanFolder(const Descriptor& descriptor, const QString& folder, const std::vecto
             entry.mimeType = typeOfSpecialFile(target.st_mode);
             entry.kind = S_ISDIR(target.st_mode) ? EntryKind::Folder : EntryKind::File;
         }
-        entry.mayLaunch = mayLaunch(descriptor.get(), record, approvals, systemApps);
+        entry.isSystemApp = isSystemApp(descriptor.get(), record, systemApps);
+        entry.mayLaunch =
+            entry.isSystemApp || (entry.kind == EntryKind::AppLink && approvals.contains(record.approvalKey));
         const bool showsAppName =
             hasVisibleText(entry.appName) && (entry.kind == EntryKind::LocationLink || entry.mayLaunch);
         entry.label = displayText(showsAppName ? entry.appName : entry.name);

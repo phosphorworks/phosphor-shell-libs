@@ -196,6 +196,15 @@ private Q_SLOTS:
                                             u"-"_s,    u"Rename"_s,          u"Remove from desktop"_s,
                                             u"-"_s,    u"Properties"_s}
                              << appPictures;
+        IconFile ofTheSystem = kAllowed;
+        ofTheSystem.isSystemApp = true;
+        QStringList systemPictures = appPictures;
+        systemPictures.removeOne(u"shield"_s);
+        QTest::newRow("app of the system")
+            << std::vector{ofTheSystem}
+            << QStringList{u"Open"_s, u"Neues Fenster"_s, u"Neues privates Fenster"_s, u"-"_s, u"Pin to launcher"_s,
+                           u"-"_s,    u"Rename"_s,        u"Remove from desktop"_s,    u"-"_s, u"Properties"_s}
+            << systemPictures;
         QTest::newRow("app that is not allowed")
             << std::vector{kBlocked} << QStringList{u"~Open"_s, u"~Neues Fenster"_s,  u"~Neues privates Fenster"_s,
                                                     u"-"_s,     u"Pin to launcher"_s, u"Allow launching"_s,

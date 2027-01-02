@@ -7,9 +7,9 @@ import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
 // The copies, the moves and the new archives of the desktop, and what failed of the new folders, files and links, the
-// renames, undos and opens, the moves to the trash, the emptied trash and the wallpaper, as a card at the place of the
-// notifications. It takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it
-// has something to tell.
+// renames, undos and opens, the moves to the trash, the emptied trash, the wallpaper and the choices about an app, as a
+// card at the place of the notifications. It takes no keyboard focus when it shows. A task shows while it runs, and
+// after its end only when it has something to tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
 // second click does not stop the task that is there now, and does not close a message that the user did not read.
@@ -83,6 +83,14 @@ import "transfertexts.js" as Texts
 //   label          the name of the picture, safe to show
 //   cause          "notShown" when the wallpaper cannot show the file, "missing" when the file is gone, or why the
 //                  setting was not saved: "diskFull", "readOnlyDisk", "noPermission" or "other"
+//
+// A choice about an app that was not saved has only these values:
+//
+//   id             as above, and another one for each try
+//   setting        "defaultApp" for the switch "Always use this app", or "launching" for "Allow launching", after the
+//                  user turned it off
+//   label          the name of the app, safe to show
+//   cause          "diskFull", "readOnlyDisk", "noPermission" or "other"
 //
 // A move to the trash that failed for at least one item has only these values:
 //

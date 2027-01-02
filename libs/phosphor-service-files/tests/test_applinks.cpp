@@ -591,7 +591,9 @@ private Q_SLOTS:
         const AppLinkResult allowed = wait(m_links->allow("a.desktop", asked.info.token));
         QCOMPARE(allowed.error, Error::StoreUnusable);
         QVERIFY(!allowed.isAllowed);
-        QCOMPARE(wait(m_links->disallow("a.desktop")).error, Error::StoreUnusable);
+        const AppLinkResult taken = wait(m_links->disallow("a.desktop"));
+        QCOMPARE(taken.error, Error::StoreUnusable);
+        QCOMPARE(taken.storeError, Error::OtherError);
         QVERIFY(store.open(QIODevice::ReadOnly));
         QCOMPARE(store.readAll(), bad);
         QVERIFY(nothingStarted());
@@ -604,6 +606,7 @@ private Q_SLOTS:
         SystemCalls::setWriteError(ENOSPC);
         const AppLinkResult allowed = wait(m_links->allow("a.desktop", token));
         QCOMPARE(allowed.error, Error::StoreUnusable);
+        QCOMPARE(allowed.storeError, Error::DiskFull);
         QVERIFY(!allowed.isAllowed);
         SystemCalls::setWriteError(0);
         QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NotAllowed);
@@ -1664,6 +1667,8 @@ private Q_SLOTS:
         DesktopFolderModel model;
         QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 2, kTimeoutMs);
         QVERIFY(model.entries()[std::size_t(model.rowOf("link.desktop"))].mayLaunch);
+        QVERIFY(model.entries()[std::size_t(model.rowOf("link.desktop"))].isSystemApp);
+        QVERIFY(!model.entries()[std::size_t(model.rowOf("copy.desktop"))].isSystemApp);
         QCOMPARE(model.entries()[std::size_t(model.rowOf("link.desktop"))].label, QStringLiteral("Test app"));
         QVERIFY(!model.entries()[std::size_t(model.rowOf("copy.desktop"))].mayLaunch);
     }

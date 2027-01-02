@@ -456,6 +456,8 @@ private Q_SLOTS:
         QVERIFY(QDir().mkpath(s_guard->desktop() + QLatin1String("/folder.txt")));
         const FileOpenResult result = open({"a.txt", "gone", "b.png", "d.unknown-type", "c.txt", "folder.txt"});
         QCOMPARE(errorsOf(result), (QList<Error>{Error::FileMissing, Error::NoApp}));
+        QCOMPARE(result.failures.at(0).mimeType, QString());
+        QVERIFY(!result.failures.at(1).mimeType.isEmpty());
         QCOMPARE(result.failures[1].fileName, QByteArray("d.unknown-type"));
         QCOMPARE(result.error, Error::FileMissing);
         QCOMPARE(result.startCount, 3);

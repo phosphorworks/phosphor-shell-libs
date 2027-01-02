@@ -1456,6 +1456,19 @@ private Q_SLOTS:
         wallpaper("readOnlyDisk", "The disk is read-only. The wallpaper is not changed.");
         wallpaper("noPermission", "You do not have permission. The wallpaper is not changed.");
         wallpaper("other", "An error occurred. The wallpaper is not changed.");
+        const auto setting = [&](const QString& kind, const char* cause, const char* title, const char* text) {
+            QTest::addRow("%s, %s", qPrintable(kind), cause)
+                << QVariantMap{{u"setting"_s, kind}, {u"label"_s, u"Kate"_s}, {u"cause"_s, QString::fromLatin1(cause)}}
+                << QString::fromLatin1(title) << QString::fromLatin1(text);
+        };
+        setting(u"defaultApp"_s, "noPermission", "Always use this app",
+                "You do not have permission. Kate is not the default app for this type.");
+        setting(u"defaultApp"_s, "diskFull", "Always use this app",
+                "The disk is full. Kate is not the default app for this type.");
+        setting(u"defaultApp"_s, "other", "Always use this app",
+                "An error occurred. Kate is not the default app for this type.");
+        setting(u"launching"_s, "noPermission", "Allow launching", "You do not have permission. Kate can still start.");
+        setting(u"launching"_s, "other", "Allow launching", "An error occurred. Kate can still start.");
         // A second try is only in the menu.
         const QVariantMap failed{{u"failures"_s, QVariantList{failure("diskFull")}}};
         row("with failures", u"folder"_s, u"diskFull"_s, failed, "New folder",
@@ -2266,6 +2279,16 @@ private Q_SLOTS:
             "Another program changed the files. notes.txt can still be in the trash.");
         row("nobody saw one of them", 12, {kept(u"a"_s), kept(u"b"_s), item(u"c"_s, u"changed"_s, false, false)},
             "You do not have permission. 3 of 12 items can still be in the trash.");
+        const QVariantMap unseen = item(u"c"_s, u"other"_s, false, false);
+        row("nobody saw one of several", 12, {unseen, unseen, unseen},
+            "An error occurred. Some items can still be in the trash.");
+        row("nothing is deleted", 2, {kept(u"a"_s), kept(u"b"_s)},
+            "You do not have permission. The trash is not emptied.");
+        row("the one item is not deleted", 1, {kept(u"notes.txt"_s)},
+            "You do not have permission. notes.txt is still in the trash.");
+        row("nothing is deleted, and one is not certain", 2, {kept(u"a"_s), unsure(u"b"_s)},
+            "You do not have permission. 2 of 2 items are still in the trash. It is not certain that you deleted b. "
+            "Open the trash to check it.");
         row("it is gone", 12, {item(u"notes.txt"_s, u"missing"_s, false, false)},
             "Another program changed the files. notes.txt can still be in the trash.");
         // An undo had the item, and it stays. No cause is told, because no program and no disk was the reason.

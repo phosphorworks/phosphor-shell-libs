@@ -36,9 +36,10 @@ constexpr int kLockStepMs = 10;
 constexpr QLatin1String kVersionKey("version");
 constexpr QLatin1String kDigestsKey("sha256");
 
-std::unexpected<QString> problem(const QString& path, const QString& what)
+std::unexpected<StoreProblem> problem(const QString& path, const QString& what, int error = 0)
 {
-    return std::unexpected(QStringLiteral("The store of the allowed apps %1 %2").arg(path, what));
+    return std::unexpected(
+        StoreProblem{.error = error, .reason = QStringLiteral("The store of the allowed apps %1 %2").arg(path, what)});
 }
 
 /// Waits for the lock of the store, and holds it while the result lives. The
@@ -61,9 +62,23 @@ std::expected<Descriptor, int> lockStore(const QString& path)
     return lock;
 }
 
+/// Why the folder cannot be made. `error` is the number that Qt left. It can come from a later look at the folder, and
+/// then it says only that there is none.
+int makeError(const QString& folder, int error)
+{
+    if (error != ENOENT) {
+        return error;
+    }
+    QString present = folder;
+    while (!QFileInfo::exists(present) && present != QDir::rootPath()) {
+        present = QFileInfo(present).path();
+    }
+    return ::access(QFile::encodeName(present).constData(), W_OK | X_OK) == 0 ? error : errno;
+}
+
 } // namespace
 
-std::expected<QByteArrayList, QString> readApprovals(const QString& path)
+std::expected<QByteArrayList, StoreProblem> readApprovals(const QString& path)
 {
     if (path.isEmpty()) {
         return {};
@@ -76,12 +91,13 @@ std::expected<QByteArrayList, QString> readApprovals(const QString& path)
         if (file.error() == ENOENT) {
             return {};
         }
-        return problem(path, QLatin1String("cannot be read: ") + errorText(file.error()));
+        return problem(path, QLatin1String("cannot be read: ") + errorText(file.error()), file.error());
     }
     // Somebody else could give approvals in it.
     struct stat info{};
     if (::fstat(file->get(), &info) != 0) {
-        return problem(path, QLatin1String("cannot be read: ") + errorText(errno));
+        const int error = errno;
+        return problem(path, QLatin1String("cannot be read: ") + errorText(error), error);
     }
     if (info.st_uid != ::geteuid()) {
         return problem(path, QStringLiteral("belongs to another user"));
@@ -91,7 +107,7 @@ std::expected<QByteArrayList, QString> readApprovals(const QString& path)
     }
     const auto content = readContent(*file, kMaxStoreBytes, Limit::Refuse);
     if (!content) {
-        return problem(path, QLatin1String("cannot be read: ") + errorText(content.error()));
+        return problem(path, QLatin1String("cannot be read: ") + errorText(content.error()), content.error());
     }
     const QJsonDocument document = QJsonDocument::fromJson(*content);
     const QJsonObject root = document.object();
@@ -117,18 +133,20 @@ std::expected<QByteArrayList, QString> readApprovals(const QString& path)
     return digests;
 }
 
-std::expected<void, QString> changeApproval(const QString& path, const QByteArray& digest, Approval change)
+std::expected<void, StoreProblem> changeApproval(const QString& path, const QByteArray& digest, Approval change)
 {
     if (!QDir::isAbsolutePath(path)) {
         return problem(path, QStringLiteral("has no absolute path"));
     }
     constexpr QFile::Permissions owner = QFile::ReadOwner | QFile::WriteOwner;
-    if (!QDir().mkpath(QFileInfo(path).path(), owner | QFile::ExeOwner)) {
-        return problem(path, QStringLiteral("has no folder, and none can be made"));
+    const QString folder = QFileInfo(path).path();
+    errno = 0;
+    if (!QDir().mkpath(folder, owner | QFile::ExeOwner)) {
+        return problem(path, QStringLiteral("has no folder, and none can be made"), makeError(folder, errno));
     }
     const auto lock = lockStore(path);
     if (!lock) {
-        return problem(path, QLatin1String("cannot be locked: ") + errorText(lock.error()));
+        return problem(path, QLatin1String("cannot be locked: ") + errorText(lock.error()), lock.error());
     }
     auto digests = readApprovals(path);
     if (!digests) {
@@ -153,12 +171,19 @@ std::expected<void, QString> changeApproval(const QString& path, const QByteArra
     }
     const QByteArray content =
         QJsonDocument(QJsonObject{{kVersionKey, kVersion}, {kDigestsKey, items}}).toJson(QJsonDocument::Indented);
+    // QSaveFile looks at all rights, and the last one hides this number.
+    if (::access(QFile::encodeName(path).constData(), W_OK) != 0 && errno != ENOENT) {
+        const int error = errno;
+        return problem(path, QLatin1String("cannot be written: ") + errorText(error), error);
+    }
     QSaveFile file(path);
     // The right comes before the content. commit() tells about a write that
-    // failed.
+    // failed. Qt gives only a text, so the number comes from the call that failed last.
+    errno = 0;
     if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(owner) || file.write(content) != content.size()
         || !file.commit()) {
-        return problem(path, QLatin1String("cannot be written: ") + file.errorString());
+        const int error = errno;
+        return problem(path, QLatin1String("cannot be written: ") + file.errorString(), error);
     }
     // Some disks give a file another owner or other rights. Such a store does
     // not count, and the caller must not hear that the app may start.

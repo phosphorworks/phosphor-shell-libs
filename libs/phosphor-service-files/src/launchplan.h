@@ -20,6 +20,8 @@ struct AppLinkProblem
     QString reason;
     FileNameError nameError = FileNameError::Empty;
     FolderState folderState = FolderState::Ready;
+    /// `AppLinkResult::storeError`
+    AppLinks::Error storeError = AppLinks::Error::NoError;
 };
 
 using PhosphorDesktopLaunch::LaunchContext;

@@ -266,6 +266,7 @@ struct PHOSPHORSERVICEFILES_EXPORT AppLinkResult
     Q_PROPERTY(PhosphorServiceFiles::AppLinkInfo info MEMBER info)
     Q_PROPERTY(PhosphorServiceFiles::FileNameError nameError MEMBER nameError)
     Q_PROPERTY(PhosphorServiceFiles::FolderState folderState MEMBER folderState)
+    Q_PROPERTY(PhosphorServiceFiles::AppLinks::Error storeError MEMBER storeError)
     Q_PROPERTY(QString reason MEMBER reason)
 
 public:
@@ -285,6 +286,9 @@ public:
     FileNameError nameError = FileNameError::Empty;
     /// Only for `FolderUnusable`: why, as in `DesktopFolderModel::state`.
     FolderState folderState = FolderState::Ready;
+    /// Only for `StoreUnusable`: why, for a text for the user. It is `NoPermission`, `ReadOnlyDisk`,
+    /// `DiskFull` or `OtherError`.
+    AppLinks::Error storeError = AppLinks::Error::NoError;
     /// Why the call failed, or why a new app link is not allowed. `inspect()`
     /// also tells a fault of the store here, with `NoError`. It is English, for
     /// a log, and not a text for the user.

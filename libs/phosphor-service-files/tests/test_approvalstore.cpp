@@ -111,7 +111,7 @@ private Q_SLOTS:
             QCOMPARE(::chmod(name.constData(), mode), 0);
             const auto read = readApprovals(storePath());
             QVERIFY(!read);
-            QVERIFY2(read.error().contains(QLatin1String("others can write")), qPrintable(read.error()));
+            QVERIFY2(read.error().reason.contains(QLatin1String("others can write")), qPrintable(read.error().reason));
             QVERIFY(!changeApproval(storePath(), m_b, Approval::Give));
             QVERIFY(!changeApproval(storePath(), m_a, Approval::Take));
             struct stat info{};
@@ -135,7 +135,7 @@ private Q_SLOTS:
             const auto read = readApprovals(storePath());
             const auto given = changeApproval(storePath(), m_b, Approval::Give);
             QVERIFY(!read);
-            QVERIFY2(read.error().contains(QLatin1String("another user")), qPrintable(read.error()));
+            QVERIFY2(read.error().reason.contains(QLatin1String("another user")), qPrintable(read.error().reason));
             QVERIFY(!given);
             QCOMPARE(content(), before);
         }
@@ -150,7 +150,7 @@ private Q_SLOTS:
         QVERIFY(!content().isEmpty());
         QVERIFY(!readApprovals(storePath()));
         QVERIFY(!given);
-        QVERIFY2(given.error().contains(QLatin1String("another user")), qPrintable(given.error()));
+        QVERIFY2(given.error().reason.contains(QLatin1String("another user")), qPrintable(given.error().reason));
     }
 
     void badStoreAllowsNothingAndStays_data()
@@ -186,7 +186,7 @@ private Q_SLOTS:
         put(text);
         const auto read = readApprovals(storePath());
         QVERIFY(!read);
-        QVERIFY2(read.error().contains(reason), qPrintable(read.error()));
+        QVERIFY2(read.error().reason.contains(reason), qPrintable(read.error().reason));
         QVERIFY(!changeApproval(storePath(), m_b, Approval::Give));
         QVERIFY(!changeApproval(storePath(), m_a, Approval::Take));
         QCOMPARE(content(), text);
@@ -205,6 +205,54 @@ private Q_SLOTS:
         QVERIFY(!changeApproval(storePath(), m_b, Approval::Give));
         QCOMPARE(::chmod(name.constData(), 0600), 0);
         QCOMPARE(content(), before);
+    }
+
+    /// The number of the system is for the text that the user sees.
+    void theErrorTellsTheCause()
+    {
+        QVERIFY(changeApproval(storePath(), m_a, Approval::Give));
+        // The fakes act only in another thread.
+        const auto later = [](auto&& call) {
+            decltype(call()) result;
+            std::thread([&] {
+                result = call();
+            }).join();
+            return result;
+        };
+        SystemCalls::setWriteError(ENOSPC);
+        const auto full = later([this] {
+            return changeApproval(storePath(), m_a, Approval::Take);
+        });
+        SystemCalls::setWriteError(0);
+        QVERIFY(!full);
+        QCOMPARE(full.error().error, ENOSPC);
+        SystemCalls::setOpenError(QFile::encodeName(storePath()), EACCES);
+        const auto closed = later([] {
+            return readApprovals(storePath());
+        });
+        QVERIFY(!closed);
+        QCOMPARE(closed.error().error, EACCES);
+        SystemCalls::reset();
+        put("damaged");
+        QCOMPARE(readApprovals(storePath()).error().error, 0);
+    }
+
+    void folderThatCannotBeWritten()
+    {
+        if (::geteuid() == 0) {
+            QSKIP("root can write into each folder");
+        }
+        QVERIFY(changeApproval(storePath(), m_a, Approval::Give));
+        const QByteArray folder = QFile::encodeName(QFileInfo(storePath()).path());
+        QCOMPARE(::chmod(folder.constData(), 0500), 0);
+        const auto taken = changeApproval(storePath(), m_a, Approval::Take);
+        const auto made = changeApproval(QFile::decodeName(folder + "/new/store.json"), m_a, Approval::Give);
+        QCOMPARE(::chmod(folder.constData(), 0700), 0);
+        QVERIFY(!taken);
+        QCOMPARE(taken.error().error, EACCES);
+        QVERIFY(!made);
+        QCOMPARE(made.error().error, EACCES);
+        QCOMPARE(readApprovals(storePath()).value(), QByteArrayList{m_a});
     }
 
     void storeThatIsNoFile()
@@ -228,7 +276,7 @@ private Q_SLOTS:
         const auto digests = readApprovals(QFileInfo(storePath()).fileName());
         QVERIFY(QDir::setCurrent(before));
         QVERIFY(!digests);
-        QVERIFY(digests.error().contains(QLatin1String("absolute")));
+        QVERIFY(digests.error().reason.contains(QLatin1String("absolute")));
     }
 
     void fullDiskKeepsTheOldStore()
@@ -285,7 +333,7 @@ private Q_SLOTS:
                     const QByteArray digest = digestOf(QByteArray::number(writer * 100 + i));
                     auto done = changeApproval(storePath(), digest, Approval::Give);
                     // On a slow disk, the others can hold the lock for too long.
-                    for (int again = 0; !done && done.error().contains(QLatin1String("locked")) && again < 10;
+                    for (int again = 0; !done && done.error().reason.contains(QLatin1String("locked")) && again < 10;
                          ++again) {
                         done = changeApproval(storePath(), digest, Approval::Give);
                     }
@@ -310,7 +358,7 @@ private Q_SLOTS:
         const auto done = changeApproval(storePath(), m_b, Approval::Give);
         ::close(lock);
         QVERIFY(!done);
-        QVERIFY(done.error().contains(QLatin1String("locked")));
+        QVERIFY(done.error().reason.contains(QLatin1String("locked")));
         QCOMPARE(readApprovals(storePath()).value(), QByteArrayList{m_a});
     }
 };

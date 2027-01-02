@@ -438,6 +438,8 @@ QVariant DesktopFolderModel::data(const QModelIndex& index, int role) const
         return entry.url;
     case MayLaunchRole:
         return entry.mayLaunch;
+    case IsSystemAppRole:
+        return entry.isSystemApp;
     case NameIsUtf8Role:
         return entry.nameIsUtf8;
     case AppIdsRole:
@@ -469,6 +471,7 @@ QHash<int, QByteArray> DesktopFolderModel::roleNames() const
         {IconRole, "icon"},
         {UrlRole, "url"},
         {MayLaunchRole, "mayLaunch"},
+        {IsSystemAppRole, "isSystemApp"},
         {NameIsUtf8Role, "nameIsUtf8"},
         {AppIdsRole, "appIds"},
         {FileIdRole, "fileId"},
