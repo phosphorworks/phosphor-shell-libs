@@ -30,6 +30,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QtTest/QtTest>
 
@@ -90,8 +91,14 @@ public:
         };
     }
 
+    /// A row whose output went away, until the reset.
+    static inline int s_deadRow = -1;
+
     static QScreen* screenForRow(int row)
     {
+        if (row == s_deadRow) {
+            return nullptr;
+        }
         const auto screens = QGuiApplication::screens();
         if (screens.isEmpty()) {
             return nullptr;
@@ -130,6 +137,7 @@ private Q_SLOTS:
     void aLateWriteWarnsAndDoesNotRebuild();
     void aFailingDelegateRowIsSkipped();
     void countChangedDoesNotRefireAfterBuild();
+    void aRowWithNoOutputGetsNoPanel();
 
 private:
     /// Build a root Item containing a PerScreenPanels with `delegateBody`
@@ -425,6 +433,27 @@ void TestPerScreenPanels::countChangedDoesNotRefireAfterBuild()
     QSignalSpy countSpy(panels, &PerScreenPanels::countChanged);
     QTest::qWait(50);
     QCOMPARE(countSpy.count(), 0);
+}
+
+void TestPerScreenPanels::aRowWithNoOutputGetsNoPanel()
+{
+    RealScreenModel::s_deadRow = 0;
+    const auto reset = qScopeGuard([] {
+        RealScreenModel::s_deadRow = -1;
+    });
+    QQmlEngine engine;
+    RealScreenModel* model = nullptr;
+    std::unique_ptr<QObject> root(
+        buildRoot(engine, 2, QStringLiteral("PanelWindow { objectName: modelData.name }"), &model));
+    QVERIFY(root && model);
+    const auto found = root->findChildren<PanelWindow*>();
+    QCOMPARE(found.size(), 1);
+    QCOMPARE(found.constFirst()->objectName(), QStringLiteral("SCREEN-1"));
+
+    // The output is there at the reset, so its row gets a panel.
+    RealScreenModel::s_deadRow = -1;
+    model->emitReset();
+    QCOMPARE(root->findChildren<PanelWindow*>().size(), 2);
 }
 
 QTEST_MAIN(TestPerScreenPanels)

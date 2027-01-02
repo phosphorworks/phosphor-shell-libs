@@ -327,6 +327,24 @@ set_tests_properties(test_phosphorshell_shellengine_screens PROPERTIES
     TIMEOUT 60
 )
 
+# The model of the screens, when the primary output goes away. Qt6::GuiPrivate is
+# for QWindowSystemInterface, which adds and removes a screen the way a platform
+# plugin does.
+add_executable(test_phosphorshell_screenmodel test_screenmodel.cpp)
+target_link_libraries(test_phosphorshell_screenmodel
+    PRIVATE
+        Qt6::Test
+        Qt6::GuiPrivate
+        PhosphorShell::PhosphorShell
+        PhosphorLayer::PhosphorLayer
+)
+add_test(NAME test_phosphorshell_screenmodel COMMAND test_phosphorshell_screenmodel)
+phosphorshell_isolate_test(test_phosphorshell_screenmodel "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_screenmodel PROPERTIES
+    LABELS "phosphorshell"
+    TIMEOUT 30
+)
+
 # The rule for a held Escape, in windows that no compositor shows.
 add_executable(test_phosphorshell_shellengine_keys test_shellengine_keys.cpp ../../../tests/HeldKey.h)
 target_link_libraries(test_phosphorshell_shellengine_keys

@@ -7,11 +7,9 @@
 
 #include <QAbstractListModel>
 #include <QList>
+#include <QPointer>
+#include <QScreen>
 #include <QSize>
-
-QT_BEGIN_NAMESPACE
-class QScreen;
-QT_END_NAMESPACE
 
 namespace PhosphorLayer {
 class IScreenProvider;
@@ -49,10 +47,12 @@ private Q_SLOTS:
 
 private:
     PhosphorLayer::IScreenProvider* m_provider;
-    QList<QScreen*> m_screens;
+    /// Qt deletes the screen of an output that goes away before the provider tells about it. Such a row has no data.
+    QList<QPointer<QScreen>> m_screens;
     /// The size of each row's screen when the model last reported it. Index-aligned with m_screens.
     QList<QSize> m_sizes;
     [[nodiscard]] QList<QSize> currentSizes() const;
+    void setScreens(const QList<QScreen*>& screens);
 };
 
 } // namespace PhosphorShell
