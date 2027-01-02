@@ -134,6 +134,12 @@ CopyProgress TransferTask::copyProgress()
             .onBytes =
                 [this](quint64 bytes) {
                     m_progress.bytesDone += bytes;
+                    m_progress.bytesCopied += bytes;
+                    tellProgress();
+                },
+            .onHole =
+                [this](quint64 bytes) {
+                    m_progress.bytesDone += bytes;
                     tellProgress();
                 },
         },

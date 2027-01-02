@@ -16,6 +16,7 @@
 #include <QScopeGuard>
 
 #include <sys/xattr.h>
+#include <unistd.h>
 
 using namespace PhosphorServiceFiles;
 using namespace TrashTest;
@@ -568,8 +569,22 @@ private Q_SLOTS:
         QVERIFY(last.id == id && last.isTotalKnown);
         QCOMPARE(last.bytesTotal, quint64(5000));
         QCOMPARE(last.bytesDone, quint64(5000));
+        QCOMPARE(last.bytesCopied, quint64(5000));
         QCOMPARE(last.entriesTotal, quint64(1));
         QCOMPARE(last.entriesDone, quint64(1));
+    }
+
+    /// The bar gets to its end, and the rate does not count the hole.
+    void progressOfAFileWithAHole()
+    {
+        constexpr quint64 size = 16 * 1024 * 1024;
+        QVERIFY(put(in("a"), "x") && ::truncate(in("a").constData(), off_t(size)) == 0);
+        FileCalls::setHook(sharesNothing);
+        QSignalSpy progress(&*m_actions->actions, &FileActions::transferProgress);
+        ENDS(make("a"), NoError);
+        const auto last = progress.constLast().at(0).value<FileTransferProgress>();
+        QCOMPARE(last.bytesDone, size);
+        QVERIFY(last.bytesCopied >= 1 && last.bytesCopied < 1024 * 1024);
     }
 
     void undoMovesItToTheTrash()
