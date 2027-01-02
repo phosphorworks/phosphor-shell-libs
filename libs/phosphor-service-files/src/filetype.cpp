@@ -7,6 +7,7 @@
 #include "filecontent.h"
 #include "nametext.h"
 
+#include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileType.h>
 
 #include <QMimeDatabase>
@@ -121,6 +122,13 @@ bool fits(const QMimeType& byName, const QMimeType& byContent)
 }
 
 } // namespace
+
+QString typeText(const QMimeType& type)
+{
+    // Qt gives the identifier when the type has no comment.
+    const QString text = type.comment();
+    return text == type.name() ? QString() : displayText(text);
+}
 
 QString typeOfContent(const QMimeDatabase& types, const QByteArray& fileName, QByteArrayView head)
 {

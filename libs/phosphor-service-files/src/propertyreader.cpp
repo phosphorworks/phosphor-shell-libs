@@ -148,7 +148,7 @@ void PropertyReader::readEntries(const PropertyRequest& request)
 
     FilePropertiesResult result;
     result.id = request.id;
-    result.typeText = all->type.isEmpty() ? QString() : displayText(types.mimeTypeForName(all->type).comment());
+    result.typeText = all->type.isEmpty() ? QString() : typeText(types.mimeTypeForName(all->type));
     result.isAccessKnown = all->canRead && all->canChange;
     result.canRead = result.isAccessKnown && *all->canRead;
     result.canChange = result.isAccessKnown && *all->canChange;

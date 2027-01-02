@@ -5,6 +5,7 @@
 
 #include "appchoice.h"
 #include "approvalkey.h"
+#include "filetype.h"
 #include "launchplan.h"
 #include "nametext.h"
 #include "opentarget.h"
@@ -535,7 +536,7 @@ private:
                 return target.mimeType == type;
             })) {
             m_result.mimeType = type;
-            m_result.typeText = displayText(QMimeDatabase().mimeTypeForName(type).comment());
+            m_result.typeText = typeText(QMimeDatabase().mimeTypeForName(type));
         }
     }
 
