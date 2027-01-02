@@ -1616,6 +1616,20 @@ private Q_SLOTS:
         QCOMPARE(whatTheKeysDid(scene), u"renameCount"_s); // the rename of the user
     }
 
+    // A monitor goes away, and its icons are deleted before the delayed call about the window runs.
+    void noCallReadsIconsThatAreGone()
+    {
+        IconFilesModel files({{"a"}, {"b"}});
+        const IconScene scene(&files);
+        // With no window, the view is not in an active one.
+        scene.first->setParentItem(nullptr);
+        QVERIFY(!scene.first->window());
+        delete scene.first;
+        IconScene::settle();
+        // The scene itself also reads the view that is gone. Only the view counts here.
+        QCOMPARE(scene.warnings.filter(u"DesktopIcons.qml"_s), QStringList());
+    }
+
     // Another program took the new name before the folder showed it. The ring does not go to that file.
     void theRingDoesNotGoToAnotherFileWithTheName()
     {

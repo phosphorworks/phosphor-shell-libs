@@ -890,6 +890,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-desktop: `DesktopIcons` no longer writes a script error when its monitor goes away.
+  (phosphorworks/workspace#499)
 - phosphor-shell-launcher: a copied picture shows as "Image" with its size, and other data as "Copied data". Before, the
   row showed the identifier of the type. The `history` of `ClipboardService` has the role `size` for it. The member
   layout of `ClipboardProvider` changed, so the ABI breaks. Rebuild code that uses it. (phosphorworks/workspace#502)
