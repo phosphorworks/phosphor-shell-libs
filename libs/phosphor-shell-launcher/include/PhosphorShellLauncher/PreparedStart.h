@@ -5,11 +5,32 @@
 #include <PhosphorShellLauncher/phosphorshelllauncher_export.h>
 
 #include <QString>
+#include <QtTypes>
 
 #include <expected>
 #include <memory>
 
 namespace PhosphorShellLauncher {
+
+/// Why an app cannot start.
+enum class StartError : quint8 {
+    /// The program of the app is not installed.
+    ProgramMissing,
+    /// The app runs in a terminal, and none is set up. The one of
+    /// `LaunchOptions::terminalCommand` or `$TERMINAL` is missing, or there is no
+    /// `xdg-terminal-exec` and no `$TERMINAL`. Another terminal can be installed.
+    NoTerminal,
+    WorkingFolderMissing,
+    /// For example a command that nobody can read, or an application that quits.
+    OtherError,
+};
+
+struct StartFailure
+{
+    StartError error = StartError::OtherError;
+    /// English, for a log.
+    QString reason;
+};
 
 /// An app that can start: its program, its command and its working folder were
 /// found. `AppsProvider::prepare()` makes it. It is a value, and each copy can

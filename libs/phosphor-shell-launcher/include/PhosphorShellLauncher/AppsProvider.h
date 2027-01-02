@@ -159,12 +159,12 @@ public:
     /// and the files in another thread. The token of the options does not count,
     /// because `PreparedStart::start()` takes one.
     ///
-    /// The error is an English reason for a log. The future also ends with an
-    /// error when the application quits during the look-up. Call it only in the
-    /// thread of the application object. A continuation with no context object
-    /// can run in the other thread.
-    [[nodiscard]] static QFuture<std::expected<PreparedStart, QString>> prepare(const DesktopEntry& entry,
-                                                                                const LaunchOptions& options = {});
+    /// The failure tells what is missing, for a text to the user. The future also
+    /// ends with a failure when the application quits during the look-up. Call it
+    /// only in the thread of the application object. A continuation with no
+    /// context object can run in the other thread.
+    [[nodiscard]] static QFuture<std::expected<PreparedStart, StartFailure>> prepare(const DesktopEntry& entry,
+                                                                                     const LaunchOptions& options = {});
 
     /// Takes the start of an activated row in place of `launch()`. A host sets
     /// it to get an activation token first, and then calls `start()`. The entry
@@ -184,8 +184,8 @@ private:
 
     /// What finds the program of an entry. It takes the environment now, and it
     /// can run in any thread.
-    static std::function<std::expected<PreparedStart, QString>()> lookUpOf(const DesktopEntry& entry,
-                                                                           const LaunchOptions& options);
+    static std::function<std::expected<PreparedStart, StartFailure>()> lookUpOf(const DesktopEntry& entry,
+                                                                                const LaunchOptions& options);
 
     void recompute();
     // Add a watch for every configured directory that exists and is not

@@ -24,7 +24,22 @@ LaunchContext launchContext(const LaunchOptions& options)
             .removedVariables = options.removedVariables};
 }
 
-std::expected<LaunchPlan, QString> planFor(const DesktopEntry& entry, const LaunchContext& context)
+static StartError errorOf(LaunchError error)
+{
+    switch (error) {
+    case LaunchError::ProgramMissing:
+        return StartError::ProgramMissing;
+    case LaunchError::NoTerminal:
+        return StartError::NoTerminal;
+    case LaunchError::WorkingFolderMissing:
+        return StartError::WorkingFolderMissing;
+    case LaunchError::StartFailed:
+        break;
+    }
+    return StartError::OtherError;
+}
+
+std::expected<LaunchPlan, StartFailure> planFor(const DesktopEntry& entry, const LaunchContext& context)
 {
     const auto command = readExec(entry.exec,
                                   {.name = entry.name,
@@ -33,7 +48,7 @@ std::expected<LaunchPlan, QString> planFor(const DesktopEntry& entry, const Laun
                                    .documents = {},
                                    .hasOnlyPlainValues = entry.terminal && !startsEachWord(context)});
     if (!command) {
-        return std::unexpected(command.error());
+        return std::unexpected(StartFailure{.reason = command.error()});
     }
     if (!command->fault.isEmpty()) {
         qCWarning(lcLaunch) << entry.filePath << "breaks the Desktop Entry Specification:" << command->fault;
@@ -44,7 +59,7 @@ std::expected<LaunchPlan, QString> planFor(const DesktopEntry& entry, const Laun
                           .origin = Origin::Installed},
                          context);
     if (!plan) {
-        return std::unexpected(plan.error().reason);
+        return std::unexpected(StartFailure{.error = errorOf(plan.error().error), .reason = plan.error().reason});
     }
     return *plan;
 }

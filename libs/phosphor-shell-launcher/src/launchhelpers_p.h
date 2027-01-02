@@ -8,8 +8,7 @@
 #include <PhosphorDesktopLaunch/LaunchPlan.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorShellLauncher/DesktopEntry.h>
-
-#include <QString>
+#include <PhosphorShellLauncher/PreparedStart.h>
 
 #include <expected>
 
@@ -19,7 +18,7 @@ namespace PhosphorShellLauncher::Private {
 [[nodiscard]] PhosphorDesktopLaunch::LaunchContext launchContext(const LaunchOptions& options);
 
 /// What would start for the `Exec` of the entry. It starts nothing.
-[[nodiscard]] std::expected<PhosphorDesktopLaunch::LaunchPlan, QString>
+[[nodiscard]] std::expected<PhosphorDesktopLaunch::LaunchPlan, StartFailure>
 planFor(const DesktopEntry& entry, const PhosphorDesktopLaunch::LaunchContext& context);
 
 } // namespace PhosphorShellLauncher::Private

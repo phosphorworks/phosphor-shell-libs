@@ -311,15 +311,16 @@ void AppsProvider::setLaunchCallback(LaunchCallback callback)
     m_launchCallback = std::move(callback);
 }
 
-std::function<std::expected<PreparedStart, QString>()> AppsProvider::lookUpOf(const DesktopEntry& entry,
-                                                                              const LaunchOptions& options)
+std::function<std::expected<PreparedStart, StartFailure>()> AppsProvider::lookUpOf(const DesktopEntry& entry,
+                                                                                   const LaunchOptions& options)
 {
-    return [entry, context = Private::launchContext(options)]() -> std::expected<PreparedStart, QString> {
+    return [entry, context = Private::launchContext(options)]() -> std::expected<PreparedStart, StartFailure> {
         PreparedStart::Data data{.context = context, .plan = {}, .busName = {}};
         if (isOnlyOnTheBus(entry)) {
             data.busName = PhosphorDesktopLaunch::busNameOf(entry.filePath);
             if (data.busName.isEmpty()) {
-                return std::unexpected(QStringLiteral("The app has no command and no D-Bus name"));
+                return std::unexpected(
+                    StartFailure{.reason = QStringLiteral("The app has no command and no D-Bus name")});
             }
         } else {
             auto plan = Private::planFor(entry, context);
@@ -332,8 +333,8 @@ std::function<std::expected<PreparedStart, QString>()> AppsProvider::lookUpOf(co
     };
 }
 
-QFuture<std::expected<PreparedStart, QString>> AppsProvider::prepare(const DesktopEntry& entry,
-                                                                     const LaunchOptions& options)
+QFuture<std::expected<PreparedStart, StartFailure>> AppsProvider::prepare(const DesktopEntry& entry,
+                                                                          const LaunchOptions& options)
 {
     auto lookUp = lookUpOf(entry, options);
     // The name on the bus needs no file.
@@ -343,7 +344,7 @@ QFuture<std::expected<PreparedStart, QString>> AppsProvider::prepare(const Deskt
 std::expected<void, QString> AppsProvider::start(const DesktopEntry& entry, const LaunchOptions& options)
 {
     const auto prepared = lookUpOf(entry, options)();
-    return prepared ? prepared->start(options.activationToken) : std::unexpected(prepared.error());
+    return prepared ? prepared->start(options.activationToken) : std::unexpected(prepared.error().reason);
 }
 
 bool AppsProvider::launch(const DesktopEntry& entry)
