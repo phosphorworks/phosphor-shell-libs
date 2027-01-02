@@ -482,7 +482,11 @@ FocusScope {
             selection.clear();
     }
 
-    Window.onActiveChanged: Qt.callLater(() => root._windowWasActive = root.Window.active)
+    // The monitor of the icons can go away before a delayed call runs. Then there is no root.
+    Window.onActiveChanged: Qt.callLater(() => {
+        if (root !== null)
+            root._windowWasActive = root.Window.active;
+    })
     Component.onCompleted: _windowWasActive = Window.active
 
     Connections {
