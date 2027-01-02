@@ -285,8 +285,9 @@ The model of the files has these roles for the view:
   same id. A file that had no place for its icon, and gets one in this time, has no such protection.
 - **An app that the user did not allow** comes with `openRequested()` as each other icon. The view knows nothing about the
   approval, so the app looks at `mayLaunch`, asks the user first, and starts nothing before the answer.
-- **`problem`** shows a message in place of the icons, for a desktop folder that does not exist or cannot be read.
-  `folderRequested()` asks the app to make the folder.
+- **`problem`** shows a message in place of the icons, for a desktop folder that does not exist or cannot be read,
+  and for a file in its place. `folderRequested()` asks the app to make the folder. Only the message for a folder that
+  does not exist has the button for it.
 - **A preview** loads in another thread and in a small size. The icon of the kind shows until then, or when
   a new content does not load. When only the name is new and the load fails, the old picture stays.
 
