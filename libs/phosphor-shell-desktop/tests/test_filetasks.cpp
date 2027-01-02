@@ -1377,13 +1377,14 @@ private Q_SLOTS:
         QFETCH(const QString, cause);
         QFETCH(const QString, name);
         QFETCH(const QString, text);
-        for (const auto& [link, title] :
-             {std::pair{u"app"_s, u"Link to an app"_s}, {u"location"_s, u"Link to a location"_s}}) {
+        for (const auto& [link, title] : {std::pair{u"app"_s, u"Link to an app"_s},
+                                          {u"location"_s, u"Link to a location"_s},
+                                          {u"file"_s, u"Make a link"_s}}) {
             DialogScene s(kTasks);
             s.set("tasks", QVariantList{failedLink(link, cause, name)});
             QVERIFY(s.dialog->isVisible());
             QCOMPARE(s.texts(), (QStringList{title, text}));
-            // The card does not know what the link leads to, so a second try is only in the dialog.
+            // The card does not know what the link leads to, so a second try is in the dialog or in the menu.
             QVERIFY(!s.button(u"Try again"_s));
             s.click(u"Close "_s + title);
             QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
