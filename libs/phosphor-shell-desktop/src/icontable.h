@@ -153,6 +153,8 @@ struct IconTable
     /// True when an icon moved. `isComplete` as for takeRows().
     bool move(const QByteArrayList& names, Placement target, bool onlyFromOthers, bool isComplete);
     void sortOnce();
+    /// sortOnce() would move no icon.
+    [[nodiscard]] bool isSorted() const;
     void cleanUp();
     /// False when nobody knows which file has the new name: both names were
     /// there, or the old one was not there for a long time.
