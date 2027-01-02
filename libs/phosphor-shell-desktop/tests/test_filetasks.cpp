@@ -1417,7 +1417,7 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
-    void aNewFileThatIsNotMade_data()
+    void aNewFileOrAWallpaperThatFailed_data()
     {
         QTest::addColumn<QVariantMap>("values");
         QTest::addColumn<QString>("title");
@@ -1443,6 +1443,18 @@ private Q_SLOTS:
             "An error occurred. Letter 2.odt can be on the desktop.");
         row("stopped and can be there", u"template"_s, u"canceled"_s, with(letter, there), "New file",
             "Letter 2.odt can be on the desktop.");
+        const auto wallpaper = [&](const char* cause, const char* text) {
+            QTest::addRow("wallpaper, %s", cause) << QVariantMap{{u"isWallpaper"_s, true},
+                                                                 {u"label"_s, u"notes.png"_s},
+                                                                 {u"cause"_s, QString::fromLatin1(cause)}}
+                                                  << u"Set as wallpaper"_s << QString::fromLatin1(text);
+        };
+        wallpaper("notShown", "notes.png cannot be shown as a wallpaper. The wallpaper is not changed.");
+        wallpaper("missing", "notes.png does not exist any more. The wallpaper is not changed.");
+        wallpaper("diskFull", "The disk is full. The wallpaper is not changed.");
+        wallpaper("readOnlyDisk", "The disk is read-only. The wallpaper is not changed.");
+        wallpaper("noPermission", "You do not have permission. The wallpaper is not changed.");
+        wallpaper("other", "An error occurred. The wallpaper is not changed.");
         // A second try is only in the menu.
         const QVariantMap failed{{u"failures"_s, QVariantList{failure("diskFull")}}};
         row("with failures", u"folder"_s, u"diskFull"_s, failed, "New folder",
@@ -1451,7 +1463,7 @@ private Q_SLOTS:
             "The disk is full. %1 $& is not made.");
     }
 
-    void aNewFileThatIsNotMade()
+    void aNewFileOrAWallpaperThatFailed()
     {
         QFETCH(const QVariantMap, values);
         QFETCH(const QString, title);

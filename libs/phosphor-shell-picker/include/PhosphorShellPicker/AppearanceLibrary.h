@@ -6,6 +6,7 @@
 #include <QVariantMap>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <PhosphorTheme/AppearanceStore.h>
 
 #include <expected>
 #include <functional>
@@ -14,7 +15,6 @@
 class QQmlEngine;
 class QJSEngine;
 namespace PhosphorTheme {
-class AppearanceStore;
 class PaletteGenerator;
 }
 namespace PhosphorShellPicker {
@@ -28,6 +28,10 @@ struct WallpaperError
 {
     WallpaperProblem problem;
     QString message;
+    /// Only for `NotAnImage`: there is no file at the path.
+    bool isMissing = false;
+    /// Only for `NotSaved`: what the disk said. `NoProblem` when the store refused the settings.
+    PhosphorTheme::AppearanceStore::SaveProblem saveProblem = PhosphorTheme::AppearanceStore::SaveProblem::NoProblem;
 };
 /// Why the library did not change, read or write a look.
 enum class PresetProblem {

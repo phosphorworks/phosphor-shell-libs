@@ -2017,11 +2017,53 @@ private Q_SLOTS:
         ReadOnlyFolder locked(folder);
         QVERIFY(locked.isSet());
         QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+        QCOMPARE(store.saveProblem(), AppearanceStore::SaveProblem::NoPermission);
+        QVERIFY(!store.setValue(QStringLiteral("edge"), QStringLiteral("nowhere")));
+        QCOMPARE(store.saveProblem(), AppearanceStore::SaveProblem::NoProblem);
         locked.restore();
         QVERIFY(store.setValue(QStringLiteral("edge"), QStringLiteral("bottom")));
         const auto saved = AppearanceStore(path).values();
         QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
         QCOMPARE(saved.value(QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
+    }
+    // The problem is that of the last change, also in a preview.
+    void theProblemOfASave()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        using Problem = AppearanceStore::SaveProblem;
+        QTemporaryDir dir;
+        const QString folder = dir.filePath(QStringLiteral("config"));
+        const QString linked = dir.filePath(QStringLiteral("linked"));
+        QVERIFY(QDir().mkpath(folder) && QDir().mkpath(linked));
+        const QString gap = QStringLiteral("gap");
+        {
+            ReadOnlyFolder locked(folder);
+            QVERIFY(locked.isSet());
+            AppearanceStore store(folder + QStringLiteral("/new/appearance.json"));
+            QVERIFY(!store.setValue(gap, 10));
+            QCOMPARE(store.saveProblem(), Problem::NoPermission);
+            locked.restore();
+            QVERIFY(store.setValue(gap, 10));
+            QCOMPARE(store.saveProblem(), Problem::NoProblem);
+        }
+        // The folder of the link takes files, and that of its target does not.
+        const QString path = folder + QStringLiteral("/appearance.json");
+        writeFile(linked + QStringLiteral("/real.json"), R"({"version":1,"settings":{}})");
+        QVERIFY(QFile::link(linked + QStringLiteral("/real.json"), path));
+        AppearanceStore store(path);
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(gap, 12));
+        ReadOnlyFolder locked(linked);
+        QVERIFY(locked.isSet());
+        QVERIFY(!store.applyPreview());
+        QCOMPARE(store.saveProblem(), Problem::NoPermission);
+        locked.restore();
+        QVERIFY(store.applyPreview());
+        QCOMPARE(store.saveProblem(), Problem::NoProblem);
+        store.endPreview();
+        QVERIFY(!store.applyPreview());
+        QCOMPARE(store.saveProblem(), Problem::NoProblem);
     }
     // A fixed file that still has a bad value gets the same care as at load:
     // a notice and a copy of the file at the first write.

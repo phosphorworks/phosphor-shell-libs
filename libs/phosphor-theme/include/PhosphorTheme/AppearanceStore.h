@@ -70,6 +70,16 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     Q_PROPERTY(bool editing READ editing NOTIFY changed)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
 public:
+    /// Why the file could not be written, as far as the system tells it.
+    enum class SaveProblem : quint8 {
+        NoProblem,
+        DiskFull,
+        ReadOnlyDisk,
+        NoPermission,
+        /// Another fault of the disk.
+        OtherProblem,
+    };
+    Q_ENUM(SaveProblem)
     // An empty path keeps the settings in memory: nothing is read or written.
     explicit AppearanceStore(const QString& path, QObject* parent = nullptr);
     ~AppearanceStore() override;
@@ -80,6 +90,12 @@ public:
     QString error() const
     {
         return m_error;
+    }
+    /// Why the last change was not written to the file. `NoProblem` after a change that was, and when the store refused
+    /// the change for another reason, such as a value that is not valid.
+    SaveProblem saveProblem() const
+    {
+        return m_saveProblem;
     }
     // True while the last read of the file failed: the values are the last
     // good ones, or the defaults when there are none (neverRead()), and no
@@ -323,6 +339,7 @@ private:
     bool fail(const QString& error);
     QString m_path;
     QString m_error;
+    SaveProblem m_saveProblem = SaveProblem::NoProblem;
     QVariantMap m_values;
     QVariantMap m_saved;
     QVariantMap m_palette;
