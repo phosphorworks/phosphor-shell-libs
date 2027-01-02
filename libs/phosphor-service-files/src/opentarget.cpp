@@ -150,12 +150,17 @@ std::unexpected<OpenProblem> refusedApp(const QByteArray& name)
             + QLatin1String(" can be an app link for other programs, but it is no valid one of this folder"));
 }
 
+std::unexpected<OpenProblem> refusedAddress(const QString& text, const char* why)
+{
+    return problem(Error::RefusedAddress,
+                   QStringLiteral("The address \"%1\" is refused: %2").arg(shortText(text), QLatin1String(why)));
+}
+
 /// The target of a location link.
 std::expected<OpenTarget, OpenProblem> findAddress(const QString& text)
 {
     const auto refused = [&text](const char* why) {
-        return problem(Error::RefusedAddress,
-                       QStringLiteral("The address \"%1\" is refused: %2").arg(shortText(text), QLatin1String(why)));
+        return refusedAddress(text, why);
     };
     if (std::ranges::any_of(text, [](QChar c) {
             return c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line
@@ -239,6 +244,15 @@ std::expected<OpenTarget, OpenProblem> findOpenTarget(const Descriptor& folder, 
     }
     return entry->type == DesktopFile::Type::Link ? findAddress(entry->url)
                                                   : std::expected<OpenTarget, OpenProblem>(std::move(target));
+}
+
+std::expected<OpenTarget, OpenProblem> findAddressTarget(const QString& address)
+{
+    // findAddress() would look at the file.
+    if (address.startsWith(u'/') || QUrl(address, QUrl::TolerantMode).scheme() == QLatin1String("file")) {
+        return refusedAddress(address, "it leads to a file of this computer");
+    }
+    return findAddress(address);
 }
 
 } // namespace PhosphorServiceFiles

@@ -127,6 +127,10 @@ public:
 
     /// Reads the path of the folder and the folder again.
     Q_INVOKABLE void refresh();
+    /// Makes the folder, with the folders above it, while the state is `Missing`. The thread of the model does it, so
+    /// the call returns at once. The state changes when the folder is there. When it cannot be made, the state stays
+    /// and the log tells it.
+    Q_INVOKABLE void makeFolder();
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;

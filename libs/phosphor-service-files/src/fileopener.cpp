@@ -99,6 +99,16 @@ quint64 FileOpener::open(const QByteArrayList& fileNames, const QString& appId, 
     return start(std::move(call));
 }
 
+quint64 FileOpener::openAddress(const QString& address, const QString& fallbackType, const QString& activationToken)
+{
+    Call call;
+    call.operation = Operation::OpenAddress;
+    call.address = address;
+    call.mimeType = fallbackType;
+    call.link.activationToken = activationToken;
+    return start(std::move(call));
+}
+
 quint64 FileOpener::listApps(const QByteArrayList& fileNames)
 {
     Call call;

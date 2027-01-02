@@ -1083,6 +1083,100 @@ private Q_SLOTS:
         QVERIFY(nothingStarted());
     }
 
+    // --- An address that is in no file ---
+
+    void openedAddresses_data()
+    {
+        QTest::addColumn<QString>("address");
+        QTest::addColumn<QString>("fallback");
+        QTest::addColumn<QByteArrayList>("arguments");
+        const QString folders = QStringLiteral("inode/directory");
+        QTest::newRow("web") << QStringLiteral("https://example.org/a b") << QString()
+                             << QByteArrayList{"web", "https://example.org/a%20b"};
+        QTest::newRow("trash") << QStringLiteral("trash:///") << folders << QByteArrayList{"files", "trash:///"};
+        QTest::newRow("the app of the scheme is first")
+            << QStringLiteral("x-test:a") << folders << QByteArrayList{"web", "x-test:a"};
+    }
+
+    void openedAddresses()
+    {
+        QFETCH(const QString, address);
+        QFETCH(const QString, fallback);
+        QFETCH(const QByteArrayList, arguments);
+        // An address needs no folder.
+        m_opener->setFolder(QString());
+        const FileOpenResult result = wait(m_opener->openAddress(address, fallback, QStringLiteral("token-1")));
+        QVERIFY2(result.error == Error::NoError, qPrintable(result.reason));
+        QCOMPARE(result.operation, FileOpener::Operation::OpenAddress);
+        QCOMPARE(result.startCount, 1);
+        const QList<Started> started = takeStarted(1);
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(started[0].arguments, arguments);
+        QCOMPARE(started[0].token, QByteArray("token-1"));
+    }
+
+    void appOfTheSchemeThatTakesOnlyPaths()
+    {
+        QVERIFY(install("paths", "app paths %F", "x-scheme-handler/trash;"));
+        const QString trash = QStringLiteral("trash:///");
+        QCOMPARE(wait(m_opener->openAddress(trash, QStringLiteral("inode/directory"))).error, Error::NoError);
+        QCOMPARE(takeArguments(), (QByteArrayList{"files", "trash:///"}));
+        // Without another app, the error is about this one.
+        QCOMPARE(wait(m_opener->openAddress(trash)).error, Error::NotForThisApp);
+        QVERIFY(nothingStarted());
+    }
+
+    void addressesThatDoNotOpen_data()
+    {
+        QTest::addColumn<QString>("address");
+        QTest::addColumn<QString>("fallback");
+        QTest::addColumn<Error>("error");
+        const QString file = s_guard->root() + QLatin1String("/other/a.txt");
+        const QString folders = QStringLiteral("inode/directory");
+        QTest::newRow("no app") << QStringLiteral("trash:///") << QString() << Error::NoApp;
+        QTest::newRow("no app for the fallback")
+            << QStringLiteral("trash:///") << QStringLiteral("image/gif") << Error::NoApp;
+        QTest::newRow("app with no address")
+            << QStringLiteral("trash:///") << QStringLiteral("text/plain") << Error::NotForThisApp;
+        QTest::newRow("long") << QString(QLatin1String("data:,") + QString(100000, u'a')) << QString() << Error::NoApp;
+        QTest::newRow("long scheme") << QString(QString(100000, u'a') + QLatin1String(":x")) << QString()
+                                     << Error::NoApp;
+        QTest::newRow("path") << file << folders << Error::RefusedAddress;
+        QTest::newRow("file") << QString(QLatin1String("file://") + file) << folders << Error::RefusedAddress;
+        QTest::newRow("file in capitals")
+            << QString(QLatin1String("FILE://") + file) << folders << Error::RefusedAddress;
+        QTest::newRow("empty") << QString() << folders << Error::RefusedAddress;
+        QTest::newRow("option") << QStringLiteral("--evil") << folders << Error::RefusedAddress;
+        QTest::newRow("line break") << QStringLiteral("https://example.org/\nx") << folders << Error::RefusedAddress;
+    }
+
+    void addressesThatDoNotOpen()
+    {
+        QFETCH(const QString, address);
+        QFETCH(const QString, fallback);
+        QFETCH(const Error, error);
+        QVERIFY(putAt(root() + "/other/a.txt", "x"));
+        const FileOpenResult result = wait(m_opener->openAddress(address, fallback));
+        QCOMPARE(result.error, error);
+        QCOMPARE(errorsOf(result), QList<Error>{error});
+        QCOMPARE(result.failures[0].fileName, address.toUtf8());
+        QVERIFY(!result.reason.isEmpty());
+        QVERIFY(result.reason.size() < 1000);
+        QCOMPARE(result.reason.contains(QLatin1String("line break")), address.contains(u'\n'));
+        QCOMPARE(result.startCount, 0);
+        QVERIFY(nothingStarted());
+    }
+
+    void appOfAnAddressThatCannotStart()
+    {
+        QVERIFY(install("broken", "gone %u", "x-scheme-handler/trash;"));
+        const FileOpenResult result =
+            wait(m_opener->openAddress(QStringLiteral("trash:///"), QStringLiteral("inode/directory")));
+        QCOMPARE(errorsOf(result), QList<Error>{Error::ProgramMissing});
+        QCOMPARE(result.failures[0].appName, QStringLiteral("BROKEN"));
+        QVERIFY(nothingStarted());
+    }
+
     void appWithNoAddress()
     {
         QVERIFY(put("link.desktop", location("https://example.org")));

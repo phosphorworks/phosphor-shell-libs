@@ -120,6 +120,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   user and keeps all else in it. The rules are those of the MIME applications specification. A file is never executed.
   An app link starts only with its approval, and else goes to no app. Apps that have only a D-Bus name, and most apps
   whose `Exec` line breaks the specification, open files too. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileOpener::openAddress()` opens a web page, the trash or another address with no wait in the
+  calling thread. `DesktopFolderModel::makeFolder()` makes a missing desktop folder in the thread of the model.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: `DesktopFolderModel::appIds` tells which installed apps have a link on the desktop, and
   `fileNamesOfApp()` gives the files. `FileActions::moveAppLinksToTrash()` moves only files that are such links at that
   moment. (phosphorworks/workspace#287)

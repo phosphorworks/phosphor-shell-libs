@@ -176,6 +176,13 @@ void DesktopFolderModel::refresh()
     }
 }
 
+void DesktopFolderModel::makeFolder()
+{
+    if (m_state == FolderState::Missing) {
+        m_scanner->makeFolder();
+    }
+}
+
 void DesktopFolderModel::takeResult()
 {
     std::optional<FolderResult> result = m_scanner->take();

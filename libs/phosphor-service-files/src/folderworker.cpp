@@ -8,6 +8,7 @@
 #include "nametext.h"
 
 #include <QDir>
+#include <QFile>
 #include <QHash>
 #include <QMutexLocker>
 #include <QSocketNotifier>
@@ -16,6 +17,8 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 #include <sys/inotify.h>
@@ -90,6 +93,30 @@ void FolderWorker::setRequest(const FolderRequest& request)
         Q_EMIT userDirsChanged();
     }
     scan();
+}
+
+void FolderWorker::makeFolder()
+{
+    if (m_mailbox->canceled) {
+        return;
+    }
+    std::error_code problem;
+    if (!m_request.folder.startsWith(u'/')) {
+        // It would lead to the working folder of the program. For Qt, a path such as ":/x" is absolute too.
+        problem = std::make_error_code(std::errc::invalid_argument);
+    } else {
+        std::filesystem::create_directories(QFile::encodeName(m_request.folder).toStdString(), problem);
+    }
+    if (problem) {
+        warn(QStringLiteral("The folder %1 cannot be made: %2")
+                 .arg(m_request.folder, QString::fromStdString(problem.message())));
+    }
+    scan();
+}
+
+void FolderWorker::warn(const QString& problem)
+{
+    m_warning += (m_warning.isEmpty() ? QString() : QStringLiteral(". ")) + problem;
 }
 
 void FolderWorker::scheduleScan(int milliseconds)
@@ -181,7 +208,7 @@ QByteArrayList FolderWorker::readStore()
     auto approvals = readApprovals(m_request.approvalStore);
     const QString problem = approvals ? QString() : approvals.error();
     if (std::exchange(m_storeProblem, problem) != problem && !problem.isEmpty()) {
-        m_warning += (m_warning.isEmpty() ? QString() : QStringLiteral(". ")) + problem;
+        warn(problem);
     }
     return approvals.value_or(QByteArrayList());
 }
@@ -200,8 +227,10 @@ void FolderWorker::publish(FolderResult result)
     result.warning = std::exchange(m_warning, QString());
     {
         const QMutexLocker lock(&m_mailbox->mutex);
-        if (m_mailbox->result && result.warning.isEmpty()) {
-            result.warning = m_mailbox->result->warning;
+        if (m_mailbox->result && !m_mailbox->result->warning.isEmpty()) {
+            // The model did not log it yet.
+            result.warning = m_mailbox->result->warning + (result.warning.isEmpty() ? QString() : QStringLiteral(". "))
+                + result.warning;
         }
         m_mailbox->result = std::move(result);
     }
@@ -226,8 +255,8 @@ void FolderWorker::watchContent(const Descriptor& folder)
     }
     if (watch < 0) {
         if (!std::exchange(m_warned, true)) {
-            m_warning = QStringLiteral("The changes in the folder %1 cannot be followed: %2")
-                            .arg(m_request.folder, QString::fromLocal8Bit(std::strerror(errno)));
+            warn(QStringLiteral("The changes in the folder %1 cannot be followed: %2")
+                     .arg(m_request.folder, QString::fromLocal8Bit(std::strerror(errno))));
         }
     } else {
         m_warned = false;
