@@ -42,7 +42,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `AppLinks` | The approval and the start of the app links (`.desktop` files) of one folder, and new links, with `finished()` for each call. |
 | `AppLinkResult` | The end of one call, as a plain struct: the `id`, the exact `fileName`, `isAllowed`, the `error` and an English `reason`. |
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
-| `FileOpener` | Opens entries of one folder with their default app or a chosen one, opens an address or the folder itself, lists the apps, and sets the default app of a type, with `finished()` for each call. |
+| `FileOpener` | Opens entries of one folder with their default app or a chosen one, opens an address or the folder itself, shows an entry in the file manager, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. `appName` of a failure is the app that did not start. |
 | `FileProperties`, `FilePropertiesResult` | The type, the rights and the size of entries, for a dialog. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. An undo gives `undoNames`, also when it failed. |
@@ -1322,6 +1322,12 @@ These cases stay open:
   for a portal. A path and a `file` address give `RefusedAddress`. The address is the `fileName` of a failure.
 - **The folder itself.** `openFolder()` opens `folder` in the default app of `inode/directory`. It also opens the home
   folder, which the calls for entries refuse. The path is the `fileName` of a failure.
+- **An entry in its folder.** `showInFolder()` asks the file manager to open the folder and to select the entry
+  (`org.freedesktop.FileManager1.ShowItems`). `showOriginal()` does this for the file at the end of a symbolic link.
+  When no file manager has this interface, when it gives an error, or when none answers in 10 s (`setShowTimeout()`),
+  only the folder opens, as with `openFolder()`. A file manager that answers later can still show the entry, so the user
+  can get two windows. Both starts get the same token. The wait holds no other call. A failure of the folder has its path as the `fileName`, and a failure of
+  the entry has the name.
 - **Always use this app.** `setDefaultApp()` changes only `$XDG_CONFIG_HOME/mimeapps.list`. It puts the app in front of
   the defaults of the type, and takes it out of the removed associations. Some programs ask for an association. So it
   adds one when the app has none with the type itself, also when it has one with a parent. Each other byte stays, and so

@@ -15,8 +15,13 @@
 #include <PhosphorDesktopLaunch/ExecLine.h>
 #include <PhosphorNameOrder/NameCollator.h>
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QFile>
 #include <QHash>
+#include <QLoggingCategory>
 #include <QMimeDatabase>
 #include <QSet>
 
@@ -26,6 +31,10 @@
 #include <variant>
 #include <utility>
 #include <vector>
+
+namespace {
+Q_LOGGING_CATEGORY(lcFileOpen, "phosphor.service.files.opener")
+} // namespace
 
 namespace PhosphorServiceFiles {
 
@@ -269,19 +278,40 @@ public:
         if (const auto folder = openRequestFolder({}); !folder) {
             return std::unexpected(folder.error());
         }
+        openFolderAt(QFile::encodeName(m_request.link.folder));
+        return {};
+    }
+
+    /// The path has the exact bytes, and it takes the place of the name in a failure.
+    void openFolderAt(const QByteArray& path)
+    {
         const OpenTarget target{.kind = Kind::Document,
                                 .mimeType = QStringLiteral("inode/directory"),
-                                .path = QFile::encodeName(m_request.link.folder),
+                                .path = path,
                                 .address = {}};
         const InstalledApp* const app = defaultFor(target.mimeType);
         if (!app) {
             fail({target.path},
                  {.error = Error::NoApp,
                   .reason = QStringLiteral("No installed app opens the folder %1").arg(quotedName(target.path))});
-            return {};
+            return;
         }
         openOne(*app, target, target.path, target.path);
-        return {};
+    }
+
+    /// The entry to show. A problem of the entry itself is a failure with its name.
+    [[nodiscard]] std::expected<ShownEntry, OpenProblem> findShown()
+    {
+        const auto folder = openRequestFolder(m_request.link.context.home);
+        if (!folder) {
+            return std::unexpected(folder.error());
+        }
+        const QByteArray& name = m_request.fileNames.constFirst();
+        auto entry = findShownEntry(*folder, m_request.link.folder, name, m_request.isForOriginal);
+        if (!entry) {
+            fail({name}, entry.error());
+        }
+        return entry;
     }
 
     [[nodiscard]] std::expected<void, OpenProblem> listApps()
@@ -696,9 +726,61 @@ void FileOpenWorker::run(const FileOpenRequest& request)
     case Operation::OpenFolder:
         done = Call(request, m_catalog, *m_canceled, this, result).openWholeFolder();
         break;
+    case Operation::ShowInFolder:
+        showInFolder(request, std::move(result));
+        return;
     case Operation::NoOperation:
         Q_UNREACHABLE();
     }
+    finish(request, std::move(result), done);
+}
+
+void FileOpenWorker::showInFolder(const FileOpenRequest& request, FileOpenResult result)
+{
+    auto entry = Call(request, m_catalog, *m_canceled, this, result).findShown();
+    if (!entry) {
+        finish(request, std::move(result), std::unexpected(entry.error()));
+        return;
+    }
+    const QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        // A call on it never ends.
+        openItsFolder(request, std::move(result), entry->folder, QStringLiteral("there is no session bus"));
+        return;
+    }
+    const QString name = QStringLiteral("org.freedesktop.FileManager1");
+    QDBusMessage message = QDBusMessage::createMethodCall(name, QStringLiteral("/org/freedesktop/FileManager1"), name,
+                                                          QStringLiteral("ShowItems"));
+    const QString address = QLatin1String("file://") + QString::fromLatin1(entry->path.toPercentEncoding("/"));
+    message.setArguments({QStringList{address}, request.link.activationToken});
+    auto* const answer = new QDBusPendingCallWatcher(bus.asyncCall(message, int(request.showTimeout.count())), this);
+    connect(answer, &QDBusPendingCallWatcher::finished, this,
+            [this, answer, request, result = std::move(result), folder = entry->folder]() mutable {
+                answer->deleteLater();
+                if (*m_canceled) {
+                    return;
+                }
+                const QDBusPendingReply<> reply = *answer;
+                if (!reply.isError()) {
+                    result.startCount = 1;
+                    finish(request, std::move(result), {});
+                    return;
+                }
+                openItsFolder(request, std::move(result), folder, reply.error().message());
+            });
+}
+
+void FileOpenWorker::openItsFolder(const FileOpenRequest& request, FileOpenResult result, const QByteArray& folder,
+                                   const QString& reason)
+{
+    qCInfo(lcFileOpen) << "no file manager shows the entry, so its folder opens:" << reason;
+    Call(request, m_catalog, *m_canceled, this, result).openFolderAt(folder);
+    finish(request, std::move(result), {});
+}
+
+void FileOpenWorker::finish(const FileOpenRequest& request, FileOpenResult result,
+                            const std::expected<void, OpenProblem>& done)
+{
     if (*m_canceled) {
         return;
     }

@@ -13,6 +13,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <chrono>
 #include <memory>
 
 namespace PhosphorServiceFiles {
@@ -54,6 +55,7 @@ public:
         SetDefaultApp,
         OpenAddress,
         OpenFolder,
+        ShowInFolder,
     };
     Q_ENUM(Operation)
 
@@ -146,6 +148,16 @@ public:
     /// folder too, which the calls for entries refuse. A folder that is missing or cannot be read gives
     /// `FolderUnusable`. The path is the `fileName` of a failure.
     Q_INVOKABLE quint64 openFolder(const QString& activationToken = {});
+    /// Shows an entry in the file manager: its folder opens, and the entry is selected there. When no file manager can
+    /// do that, or none answers in time, only the folder opens, as with `openFolder()`. The entry itself is never
+    /// opened. This call does not hold the later ones.
+    Q_INVOKABLE quint64 showInFolder(const QByteArray& fileName, const QString& activationToken = {});
+    /// The same for the file or the folder at the end of a symbolic link. It can be in any folder. `FileMissing` when
+    /// the link leads to no file.
+    Q_INVOKABLE quint64 showOriginal(const QByteArray& fileName, const QString& activationToken = {});
+    /// How long the two calls above wait for the file manager. 10 s by default, because it can have to start first.
+    /// One that answers later can still show the entry beside the folder.
+    void setShowTimeout(std::chrono::milliseconds timeout);
     /// Lists the apps for the entries. With several entries, `apps` has only
     /// the apps for all of them.
     Q_INVOKABLE quint64 listApps(const QByteArrayList& fileNames);
@@ -172,6 +184,7 @@ private:
     QString m_approvalStore;
     QStringList m_terminalCommand;
     QStringList m_removedVariables;
+    std::chrono::milliseconds m_showTimeout{10000};
 };
 
 /// One installed app.
@@ -247,7 +260,8 @@ public:
     /// The entries that were not opened, or that have no list of apps, in the
     /// order of the call.
     QList<FileOpenFailure> failures;
-    /// For `Open`, `OpenAddress` and `OpenFolder`: how many programs started.
+    /// For `Open`, `OpenAddress` and `OpenFolder`: how many programs started. For `ShowInFolder`, 1 when the file
+    /// manager shows the entry or its folder.
     int startCount = 0;
     /// For `ListApps`, the type of the entries for `setDefaultApp()`. It is
     /// empty when they have more than one. For a web address, it is a type such

@@ -54,6 +54,20 @@ struct OpenTarget
                                                                     const QByteArray& fileName,
                                                                     const QList<QByteArray>& languages);
 
+/// An entry to show in a file manager.
+struct ShownEntry
+{
+    /// The absolute path, with the exact bytes.
+    QByteArray path;
+    /// The folder that has it, in the same way.
+    QByteArray folder;
+};
+
+/// An entry of the open folder, or with `isForOriginal` the file at the end of its link. Nothing opens the file, so its
+/// kind does not count.
+[[nodiscard]] std::expected<ShownEntry, OpenProblem> findShownEntry(const Descriptor& folder, const QString& folderPath,
+                                                                    const QByteArray& fileName, bool isForOriginal);
+
 /// Judges an address that is in no file. A path or a `file` address gives `RefusedAddress`.
 [[nodiscard]] std::expected<OpenTarget, OpenProblem> findAddressTarget(const QString& address);
 

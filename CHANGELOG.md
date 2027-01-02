@@ -125,6 +125,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   whose `Exec` line breaks the specification, open files too. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileOpener::openAddress()` opens a web page, the trash or another address with no wait in the
   calling thread. `openFolder()` opens the folder itself in the file manager, also when it is the home folder.
+  `showInFolder()` and `showOriginal()` select an entry, or the file at the end of a link, in the file manager.
   `DesktopFolderModel::makeFolder()` makes a missing desktop folder in the thread of the model.
   `FilePaste` tells the `entries` of a paste and if it `isMove`, for a card with its progress.
   (phosphorworks/workspace#287)
