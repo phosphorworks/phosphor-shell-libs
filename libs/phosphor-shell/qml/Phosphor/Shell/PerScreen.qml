@@ -207,7 +207,11 @@ Item {
         const rowCount = root.model.rowCount();
         for (let i = 0; i < rowCount; ++i) {
             const idx = root.model.index(i, 0);
-            wanted.set(root.model.data(idx, root._roleScreen), i);
+            const screen = root.model.data(idx, root._roleScreen);
+            // The output of this row went away, and the model tells it in a moment. A window with no screen would go
+            // to the primary output, as a second one there.
+            if (screen)
+                wanted.set(screen, i);
         }
 
         // Pass 2: destroy delegates whose screen no longer appears.

@@ -890,6 +890,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell: `PerScreen` makes no delegate for a monitor that is gone. (phosphorworks/workspace#504)
 - phosphor-shell-desktop: `DesktopIcons` no longer writes a script error when its monitor goes away.
   (phosphorworks/workspace#499)
 - phosphor-shell-launcher: a copied picture shows as "Image" with its size, and other data as "Copied data". Before, the
