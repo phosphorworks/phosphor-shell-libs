@@ -890,6 +890,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-launcher: a copied picture shows as "Image" with its size, and other data as "Copied data". Before, the
+  row showed the identifier of the type. The `history` of `ClipboardService` has the role `size` for it. The member
+  layout of `ClipboardProvider` changed, so the ABI breaks. Rebuild code that uses it. (phosphorworks/workspace#502)
 - phosphor-shell: `ScreenModel` no longer reads the screen of a primary monitor that went away, and
   `PerScreenPanels` makes no panel for such a row. (phosphorworks/workspace#486)
 - phosphor-shell-launcher: `AppsProvider::entriesChanged()` also comes when only the command of an app changed.

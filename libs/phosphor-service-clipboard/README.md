@@ -24,7 +24,7 @@ library has no UI.
 | Type | Role |
 | --- | --- |
 | `ClipboardHistoryStore` | QObject-free history store backed by a generational slot map (`ClipboardHandle`) and dense hot/cold arrays. Runs hash-prefiltered deduplication, cap eviction, and removal with zero steady-state container heap allocations after warm-up, and provides MIME selection and preview generation. |
-| `ClipboardService` | The clipboard-history host. Exposes `history` (a list model, most recent first, with the roles `preview`, `mimeType`, `offeredTypes`, and `timestamp`), `historyStore()`, `count`, and `supported`. `copy(index)` applies an entry again. `remove(index)` and `clear()` remove entries. They return false and keep the entries when they cannot change the files. It loads from disk when constructed and saves on every change. It is a plain QML type, not a singleton. |
+| `ClipboardService` | The clipboard-history host. Exposes `history` (a list model, most recent first, with the roles `preview`, `mimeType`, `offeredTypes`, `timestamp`, and `size` in bytes), `historyStore()`, `count`, and `supported`. `copy(index)` applies an entry again. `remove(index)` and `clear()` remove entries. They return false and keep the entries when they cannot change the files. It loads from disk when constructed and saves on every change. It is a plain QML type, not a singleton. |
 | `ClipboardFormats` | Reads the `formats` that it gets, and writes contents. `contentsChanged(number, contents)` comes at once with no contents for each new content, and again with the same number when all bytes are there. `write()` puts contents on the clipboard, and `replaceOwn()` does it only while the last contents of this object are there. It knows nothing about files and does not check the bytes. |
 
 ## Use

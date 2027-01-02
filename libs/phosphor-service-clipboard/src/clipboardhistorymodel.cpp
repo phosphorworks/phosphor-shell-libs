@@ -94,6 +94,8 @@ QVariant ClipboardHistoryModel::data(const QModelIndex& index, int role) const
         return c.offeredTypes;
     case TimestampRole:
         return m_store.timestampAtDense(dense);
+    case SizeRole:
+        return c.content.size();
     default:
         return {};
     }
@@ -106,6 +108,7 @@ QHash<int, QByteArray> ClipboardHistoryModel::roleNames() const
         {MimeTypeRole, QByteArrayLiteral("mimeType")},
         {OfferedTypesRole, QByteArrayLiteral("offeredTypes")},
         {TimestampRole, QByteArrayLiteral("timestamp")},
+        {SizeRole, QByteArrayLiteral("size")},
     };
     return kRoles;
 }

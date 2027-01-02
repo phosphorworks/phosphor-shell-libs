@@ -9,18 +9,46 @@
 
 #include <QAbstractItemModel>
 #include <QCoreApplication>
+#include <QLocale>
 #include <QLoggingCategory>
 #include <QMetaObject>
 #include <QVariant>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <memory_resource>
 
 namespace {
 Q_LOGGING_CATEGORY(lcClipboard, "phosphor.launcher.clipboard")
+
+/// The types that the clipboard service reads as text.
+bool isText(const QString& mimeType)
+{
+    return mimeType.startsWith(QLatin1String("text/")) || mimeType == QLatin1String("UTF8_STRING")
+        || mimeType == QLatin1String("STRING") || mimeType == QLatin1String("TEXT");
 }
+
+/// "640 B", "2.4 MB" or "48 MB", as the cards of the desktop write a size. A unit has 1000 of the one before.
+QString sizeText(qint64 bytes)
+{
+    const std::array units{QCoreApplication::translate("PhosphorShellLauncher", "%1 B"),
+                           QCoreApplication::translate("PhosphorShellLauncher", "%1 kB"),
+                           QCoreApplication::translate("PhosphorShellLauncher", "%1 MB"),
+                           QCoreApplication::translate("PhosphorShellLauncher", "%1 GB")};
+    auto value = static_cast<double>(bytes);
+    std::size_t unit = 0;
+    while (std::round(value) >= 1000.0 && unit + 1 < units.size()) {
+        value /= 1000.0;
+        ++unit;
+    }
+    const double tenths = std::round(value * 10.0) / 10.0;
+    const bool isWhole = tenths >= 10.0 || tenths == std::floor(tenths);
+    return units[unit].arg(isWhole ? QString::number(std::llround(value)) : QLocale().toString(tenths, 'f', 1));
+}
+
+} // namespace
 
 namespace PhosphorShellLauncher {
 
@@ -40,6 +68,7 @@ ClipboardProvider::ClipboardProvider(QObject* service, QObject* parent)
     m_previewRole = role("preview");
     m_mimeRole = role("mimeType");
     m_timestampRole = role("timestamp");
+    m_sizeRole = role("size");
     // The role names are the whole duck-typed contract with the service. A
     // model missing any of them would yield invalid data for every row, and
     // an empty result id in particular would make an activation act on the
@@ -149,8 +178,7 @@ void ClipboardProvider::recompute()
             const Detail::PreparedPattern prepared(m_query, smartCase);
             for (int row = 0; row < rows; ++row) {
                 const QModelIndex idx = m_history->index(row, 0);
-                const QString preview = m_history->data(idx, m_previewRole).toString();
-                const auto score = Detail::matchScorePrepared(prepared, preview);
+                const auto score = Detail::matchScorePrepared(prepared, titleAt(idx));
                 if (score) {
                     scored.push_back({row, *score});
                 }
@@ -178,14 +206,12 @@ void ClipboardProvider::recompute()
             m_results.reserve(static_cast<qsizetype>(scored.size()));
             for (const ScoredRow& s : scored) {
                 const QModelIndex idx = m_history->index(s.row, 0);
-                const QString preview = m_history->data(idx, m_previewRole).toString();
                 LauncherResult r;
                 // Timestamp AND row, because two entries captured in the same
                 // instant render the same timestamp.
                 r.id = m_history->data(idx, m_timestampRole).toString() + u'#' + QString::number(s.row);
-                // Show one line per row. The entry itself keeps its newlines.
-                r.title = preview.simplified();
-                r.subtitle = m_history->data(idx, m_mimeRole).toString();
+                r.title = titleAt(idx);
+                r.subtitle = sizeTextAt(idx);
                 r.iconName = icon;
                 r.score = s.score;
                 r.primaryActionLabel = primaryLabel;
@@ -200,6 +226,26 @@ void ClipboardProvider::recompute()
         return;
     }
     Q_EMIT resultsChanged();
+}
+
+QString ClipboardProvider::titleAt(const QModelIndex& index) const
+{
+    const QString type = m_history->data(index, m_mimeRole).toString();
+    if (isText(type)) {
+        // One line per row. The entry itself keeps its newlines.
+        return m_history->data(index, m_previewRole).toString().simplified();
+    }
+    return type.startsWith(QLatin1String("image/"))
+        ? QCoreApplication::translate("PhosphorShellLauncher", "Image")
+        : QCoreApplication::translate("PhosphorShellLauncher", "Copied data");
+}
+
+QString ClipboardProvider::sizeTextAt(const QModelIndex& index) const
+{
+    if (m_sizeRole < 0 || isText(m_history->data(index, m_mimeRole).toString())) {
+        return {};
+    }
+    return sizeText(m_history->data(index, m_sizeRole).toLongLong());
 }
 
 QList<LauncherResult> ClipboardProvider::results() const
