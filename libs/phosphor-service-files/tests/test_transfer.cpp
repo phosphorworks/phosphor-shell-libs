@@ -790,6 +790,8 @@ private Q_SLOTS:
         QVERIFY(last.isTotalKnown);
         QCOMPARE(last.bytesTotal, quint64(5700));
         QCOMPARE(last.bytesDone, quint64(5700));
+        // Nobody copied the skipped file.
+        QCOMPARE(last.bytesCopied, quint64(5000));
         QCOMPARE(last.entriesTotal, quint64(4));
         QCOMPARE(last.entriesDone, quint64(4));
         QVERIFY(!last.label.contains(u'\n'));

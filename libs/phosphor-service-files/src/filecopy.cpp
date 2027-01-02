@@ -160,7 +160,7 @@ Done copyKnownSize(PartCopy& parts, const Descriptor& source, quint64 size, cons
 {
     for (quint64 at = 0; at < size;) {
         const Stretch stretch = nextStretch(source, at, size);
-        meter.onBytes(stretch.start - at);
+        meter.onHole(stretch.start - at);
         at = stretch.start;
         while (at < stretch.end) {
             if (meter.shouldStop()) {

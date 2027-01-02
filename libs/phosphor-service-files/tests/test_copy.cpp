@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QSignalSpy>
 #include <QTest>
 #include <QtEndian>
 
@@ -350,7 +351,13 @@ private Q_SLOTS:
         if (isPlain) {
             FileCalls::setHook(onlyReadAndWrite);
         }
+        QSignalSpy progress(&**m_actions, &FileActions::transferProgress);
         QCOMPARE(copy({"holes"}).error, FileActionError::NoError);
+        const auto last = progress.constLast().at(0).value<FileTransferProgress>();
+        QCOMPARE(last.bytesDone, quint64(size));
+        if (isPlain) { // else the disk can share the whole file
+            QVERIFY(last.bytesCopied >= 6 && last.bytesCopied < quint64(kMiB));
+        }
         const struct stat info = statOf(at("holes"));
         QCOMPARE(info.st_size, size);
         QVERIFY2(info.st_blocks * 512 < kMiB, qPrintable(QString::number(info.st_blocks)));

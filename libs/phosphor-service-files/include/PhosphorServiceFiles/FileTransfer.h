@@ -94,6 +94,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileTransferProgress
     Q_PROPERTY(bool isTotalKnown MEMBER isTotalKnown)
     Q_PROPERTY(quint64 bytesDone MEMBER bytesDone)
     Q_PROPERTY(quint64 bytesTotal MEMBER bytesTotal)
+    Q_PROPERTY(quint64 bytesCopied MEMBER bytesCopied)
     Q_PROPERTY(quint64 entriesDone MEMBER entriesDone)
     Q_PROPERTY(quint64 entriesTotal MEMBER entriesTotal)
     Q_PROPERTY(QByteArray fileName MEMBER fileName)
@@ -105,8 +106,13 @@ public:
     /// False while the files are counted, and when some of them cannot be
     /// counted. The totals then have what is known so far.
     bool isTotalKnown = false;
+    /// For a bar. The bytes of a skipped or failed entry count as done.
     quint64 bytesDone = 0;
     quint64 bytesTotal = 0;
+    /// For a rate. Only the bytes that the work copied, so it never goes back.
+    /// Blocks that the disk shares count. A copy does not count the holes of a
+    /// file, but `pack()` reads them, so they count there.
+    quint64 bytesCopied = 0;
     /// Files, links and folders, also those in a folder. A skipped or failed one
     /// counts as done.
     quint64 entriesDone = 0;

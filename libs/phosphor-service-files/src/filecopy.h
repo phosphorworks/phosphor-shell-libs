@@ -21,8 +21,10 @@ struct CopyMeter
 {
     /// Asked before each part of a file, 1 MiB at most.
     std::function<bool()> shouldStop;
-    /// More bytes are done. Holes count too.
+    /// More bytes are copied. The blocks that the disk shares count too.
     std::function<void(quint64 bytes)> onBytes;
+    /// More bytes are done, but they are a hole, so nothing was copied.
+    std::function<void(quint64 bytes)> onHole;
 };
 
 /// Copies the content of a file into a new and empty one. The disk shares the
