@@ -37,6 +37,8 @@ EntryMenu {
     property var appActions: []
     property bool canPaste: false
     property bool pinned: false
+    // False when the launcher does not have the app of the link, so that it cannot be pinned.
+    property bool canPin: true
     property bool trashIsEmpty: true
 
     signal openRequested
@@ -179,7 +181,9 @@ EntryMenu {
         const actions = Array.from(appActions, action => _entry(action.name, _actionIcon(action.id), () => root.appActionRequested(action.id), {
                 "enabled": mayLaunch
             }));
-        return [_open(qsTr("Open"), mayLaunch), ...actions, _line, _entry(pinned ? qsTr("Unpin from launcher") : qsTr("Pin to launcher"), "pin", () => root.pinRequested(pin)), _check(qsTr("Allow launching"), mayLaunch, () => root.launchingRequested(allow), {
+        return [_open(qsTr("Open"), mayLaunch), ...actions, _line, _entry(pinned ? qsTr("Unpin from launcher") : qsTr("Pin to launcher"), "pin", () => root.pinRequested(pin), {
+                "enabled": canPin || pinned
+            }), _check(qsTr("Allow launching"), mayLaunch, () => root.launchingRequested(allow), {
                 "icon": "shield"
             }), _line, _rename(), _remove(), _line, _properties()];
     }

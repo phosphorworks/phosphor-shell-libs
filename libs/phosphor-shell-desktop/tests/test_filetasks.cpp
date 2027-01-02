@@ -1655,6 +1655,9 @@ private Q_SLOTS:
         terminal("noProgram", {}, "An error occurred.");
         terminal("folderUnusable", u"zsh"_s, "The desktop folder is not available.");
         terminal("other", u"zsh"_s, "An error occurred.");
+        QTest::addRow("terminal in a folder icon")
+            << QVariantMap{{u"open"_s, u"terminal"_s}, {u"label"_s, u"Projects"_s}, {u"cause"_s, u"folderUnusable"_s}}
+            << u"Open a terminal here"_s << u"The folder Projects is not available."_s;
 
         const auto several = [](const char* open, const char* label, int failed, const char* cause, const char* text) {
             QTest::addRow("several, %s, %s, %d", open, cause, failed)

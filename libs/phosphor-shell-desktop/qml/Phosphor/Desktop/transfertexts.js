@@ -450,6 +450,8 @@ function _terminalText(task) {
         return qsTr("No terminal is set up.");
     if (task.cause === "noProgram" && (task.appName ?? "") !== "")
         return Texts.fill(qsTr("%1 is not installed."), task.appName);
+    if (task.cause === "folderUnusable" && (task.label ?? "") !== "")
+        return Texts.fill(qsTr("The folder %1 is not available."), task.label);
     return _openCause(task.cause);
 }
 

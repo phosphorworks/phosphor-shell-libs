@@ -305,6 +305,17 @@ private Q_SLOTS:
         app.menu->setProperty("pinned", true);
         app.openMenu();
         QCOMPARE(MenuScene::rows(app.main).first(3), (QStringList{u"Open"_s, u"-"_s, u"Unpin from launcher"_s}));
+
+        IconScene foreign({kAllowed});
+        foreign.menu->setProperty("canPin", false);
+        foreign.openMenu();
+        QVERIFY(MenuScene::rows(foreign.main).contains(u"~Pin to launcher"_s));
+
+        IconScene removed({kAllowed});
+        removed.menu->setProperty("canPin", false);
+        removed.menu->setProperty("pinned", true);
+        removed.openMenu();
+        QVERIFY(MenuScene::rows(removed.main).contains(u"Unpin from launcher"_s));
     }
 
     /// An app that is not allowed starts by no way from the menu.
