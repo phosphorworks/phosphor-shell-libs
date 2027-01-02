@@ -24,7 +24,7 @@ namespace PhosphorServiceClipboard {
  *
  * The history loads from disk on construction and persists on every change. A
  * dialog binds `history` (a model with `preview` / `mimeType` / `offeredTypes` /
- * `timestamp` roles, most-recent first) and calls `copy(index)` to paste an entry
+ * `timestamp` / `size` roles, most-recent first) and calls `copy(index)` to paste an entry
  * back. Sensitive selections (password-manager hints) are never read or kept.
  */
 class PHOSPHORSERVICECLIPBOARD_EXPORT ClipboardService : public QObject

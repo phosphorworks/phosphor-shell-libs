@@ -17,14 +17,15 @@ namespace PhosphorShellLauncher {
 
 // Clipboard history, from phosphor-service-clipboard's history model.
 // Lists everything on an empty query (most recent first, as the model
-// orders it) and fuzzy-matches the preview text otherwise. Enter copies
+// orders it) and fuzzy-matches the shown title otherwise. Enter copies
 // the entry back to the clipboard; Alt+Enter removes it from history.
 //
 // The service is reached through its `history` QAbstractItemModel and
 // the copy/remove slots by name, not through ClipboardService's C++
 // type, so this library does not link phosphor-service-clipboard: a host
 // that has no clipboard service simply does not register this provider.
-// The role names ("preview", "mimeType", "timestamp") are the contract.
+// The role names ("preview", "mimeType", "timestamp") are the contract. With
+// "size", an entry that is no text also shows its size.
 //
 // Rows are addressed by the entry's timestamp rather than its index,
 // because history shifts under the user between typing and Enter (a copy
@@ -62,6 +63,9 @@ private:
     void recompute();
     [[nodiscard]] int rowFor(const QString& resultId) const;
     [[nodiscard]] int role(const char* name) const;
+    /// What the row shows: the text on one line, or a name for an entry that is no text.
+    [[nodiscard]] QString titleAt(const QModelIndex& index) const;
+    [[nodiscard]] QString sizeTextAt(const QModelIndex& index) const;
 
     QPointer<QObject> m_service;
     QPointer<QAbstractItemModel> m_history;
@@ -73,6 +77,7 @@ private:
     int m_previewRole = -1;
     int m_mimeRole = -1;
     int m_timestampRole = -1;
+    int m_sizeRole = -1;
     int m_maximumResults = 24;
 };
 

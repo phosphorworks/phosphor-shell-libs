@@ -32,6 +32,7 @@ public:
         MimeTypeRole,
         OfferedTypesRole,
         TimestampRole,
+        SizeRole,
     };
 
     explicit ClipboardHistoryModel(QObject* parent = nullptr);

@@ -906,6 +906,37 @@ TestCase {
         compare(activated.count, 1, "surface closes after inline activation");
     }
 
+    function test_a_copied_picture_shows_its_size() {
+        const entry = {
+            "index": 0,
+            "title": "Image",
+            "subtitle": "48 kB",
+            "iconName": "edit-paste",
+            "providerId": "clipboard",
+            "providerName": "Clipboard",
+            "primaryActionLabel": "Copy",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false,
+            "width": 400
+        };
+        const picture = createTemporaryObject(resultRowComp, testCase, entry);
+        verify(findChild(picture, "detail").visible);
+        compare(findChild(picture, "detail").text, "48 kB");
+        compare(findChild(picture, "detailedName").text, "Image");
+        verify(!findChild(picture, "resultTitle").visible);
+        compare(findChild(picture, "resultKind").text, "Clipboard");
+        compare(picture.Accessible.name, "Image, 48 kB");
+        // A text has no size, and its title takes the width.
+        const text = createTemporaryObject(resultRowComp, testCase, Object.assign(entry, {
+            "title": "a text",
+            "subtitle": ""
+        }));
+        verify(findChild(text, "resultTitle").visible);
+        verify(!findChild(text, "detail").visible);
+        compare(text.Accessible.name, "a text");
+        compare(text.implicitHeight, picture.implicitHeight);
+    }
+
     function test_the_name_of_an_emoji_uses_the_free_width() {
         const t = makeLauncher();
         t.results.append({
@@ -924,7 +955,7 @@ TestCase {
         const list = findChild(t.launcher, "resultList");
         tryVerify(() => list.itemAtIndex(2) !== null);
         waitForRendering(t.launcher);
-        const name = findChild(list.itemAtIndex(2), "emojiName");
+        const name = findChild(list.itemAtIndex(2), "detailedName");
         verify(name.width > 0);
         verify(!name.truncated, "the name is " + name.width + " px wide and needs " + name.implicitWidth);
     }

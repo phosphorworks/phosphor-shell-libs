@@ -228,6 +228,9 @@ void ClipboardHistoryModelTest::binaryPreviewIsPlaceholder()
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.data(model.index(0), ClipboardHistoryModel::PreviewRole).toString(),
              QStringLiteral("[image/png, 5 bytes]"));
+    const int size = model.roleNames().key("size", -1);
+    QVERIFY(size >= 0);
+    QCOMPARE(model.data(model.index(0), size).toLongLong(), 5);
 }
 
 void ClipboardHistoryModelTest::removeAndClear()

@@ -21,6 +21,7 @@
 #include <QAbstractListModel>
 #include <QHash>
 #include <QList>
+#include <QLocale>
 #include <QObject>
 #include <QString>
 #include <QTest>
@@ -35,6 +36,7 @@ struct Entry
     QString preview;
     QString mimeType;
     QString timestamp;
+    qint64 size = 0;
 };
 
 // The history model. Roles are named exactly as the provider's documented
@@ -48,7 +50,8 @@ public:
     enum Roles {
         PreviewRole = Qt::UserRole + 1,
         MimeRole,
-        TimestampRole
+        TimestampRole,
+        SizeRole
     };
 
     explicit FakeHistory(QList<Entry> entries, QObject* parent = nullptr)
@@ -75,6 +78,8 @@ public:
             return e.mimeType;
         case TimestampRole:
             return e.timestamp;
+        case SizeRole:
+            return e.size;
         default:
             return {};
         }
@@ -82,7 +87,7 @@ public:
 
     QHash<int, QByteArray> roleNames() const override
     {
-        return {{PreviewRole, "preview"}, {MimeRole, "mimeType"}, {TimestampRole, "timestamp"}};
+        return {{PreviewRole, "preview"}, {MimeRole, "mimeType"}, {TimestampRole, "timestamp"}, {SizeRole, "size"}};
     }
 
     void removeAt(int row)
@@ -163,6 +168,7 @@ private Q_SLOTS:
     void aNullServiceIsInertRatherThanFatal();
     void anEmptyQueryListsTheWholeHistoryInOrder();
     void aQueryFuzzyMatchesThePreviewText();
+    void anEntryThatIsNoTextHasANameAndItsSize();
     void theCapAppliesAfterRankingNotBeforeIt();
     void primaryActivationCopiesTheRowTheIdNames();
     void twoEntriesFromTheSameInstantStayDistinct();
@@ -195,7 +201,7 @@ void TestClipboardProvider::anEmptyQueryListsTheWholeHistoryInOrder()
     QCOMPARE(results.at(0).id, QStringLiteral("300#0"));
     QCOMPARE(results.at(2).id, QStringLiteral("100#2"));
     QCOMPARE(results.at(1).title, QStringLiteral("git rebase --interactive"));
-    QCOMPARE(results.at(1).subtitle, QStringLiteral("text/plain"));
+    QCOMPARE(results.at(1).subtitle, QString());
 }
 
 void TestClipboardProvider::aQueryFuzzyMatchesThePreviewText()
@@ -209,6 +215,40 @@ void TestClipboardProvider::aQueryFuzzyMatchesThePreviewText()
     QCOMPARE(results.first().id, QStringLiteral("200#1"));
 
     provider.setQuery(QStringLiteral("nothing here matches this"));
+    QVERIFY(provider.results().isEmpty());
+}
+
+void TestClipboardProvider::anEntryThatIsNoTextHasANameAndItsSize()
+{
+    const auto entry = [](const char* type, qint64 size) {
+        const QString name = QString::fromLatin1(type);
+        // The text that the service makes, and that a saved history has.
+        return Entry{QStringLiteral("[%1, %2 bytes]").arg(name).arg(size), name, QStringLiteral("100"), size};
+    };
+    FakeService service({entry("image/png", 48200),
+                         entry("image/png", 2449000),
+                         entry("image/png", 9960000),
+                         entry("image/png", 999600),
+                         entry("application/x-example", 5),
+                         {QStringLiteral("a text"), QStringLiteral("UTF8_STRING"), QStringLiteral("100"), 6}});
+    ClipboardProvider provider(&service);
+    provider.setQuery(QString());
+    const auto results = provider.results();
+    QCOMPARE(results.size(), 6);
+    QCOMPARE(results.at(0).title, QStringLiteral("Image"));
+    QCOMPARE(results.at(0).subtitle, QStringLiteral("48 kB"));
+    QCOMPARE(results.at(1).subtitle, QLocale().toString(2.4, 'f', 1) + QStringLiteral(" MB"));
+    QCOMPARE(results.at(2).subtitle, QStringLiteral("10 MB"));
+    QCOMPARE(results.at(3).subtitle, QStringLiteral("1 MB"));
+    QCOMPARE(results.at(4).title, QStringLiteral("Copied data"));
+    QCOMPARE(results.at(4).subtitle, QStringLiteral("5 B"));
+    QCOMPARE(results.at(5).title, QStringLiteral("a text"));
+    QCOMPARE(results.at(5).subtitle, QString());
+
+    // The user finds what the row shows, and not the type.
+    provider.setQuery(QStringLiteral("image"));
+    QCOMPARE(provider.results().size(), 4);
+    provider.setQuery(QStringLiteral("x-example"));
     QVERIFY(provider.results().isEmpty());
 }
 

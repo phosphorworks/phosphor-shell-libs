@@ -21,6 +21,8 @@ Item {
     property bool current: false
     readonly property bool isEmoji: providerId === "emoji"
     readonly property bool isAppIcon: !isEmoji && (providerId === "apps" || providerId === "windows")
+    // The name has a muted text beside it: the short code of an emoji, or the size of a copied picture.
+    readonly property bool hasDetail: isEmoji || (providerId === "clipboard" && subtitle !== "")
     signal clicked
     // A right-click, at the position in the row.
     signal menuRequested(position: point)
@@ -90,7 +92,7 @@ Item {
         }
         Text {
             objectName: "resultTitle"
-            visible: !root.isEmoji
+            visible: !root.hasDetail
             Layout.fillWidth: true
             text: root.title
             textFormat: Text.PlainText
@@ -100,14 +102,14 @@ Item {
             font.weight: Design.Metrics.weightStrong
             elide: Text.ElideRight
         }
-        // The name takes the width that it needs, and the short code the rest.
+        // The name takes the width that it needs, and the detail the rest.
         Item {
-            visible: root.isEmoji
+            visible: root.hasDetail
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(emojiName.implicitHeight, emojiCode.implicitHeight)
+            Layout.preferredHeight: Math.max(detailedName.implicitHeight, detailText.implicitHeight)
             Text {
-                id: emojiName
-                objectName: "emojiName"
+                id: detailedName
+                objectName: "detailedName"
                 width: Math.min(implicitWidth, parent.width)
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
@@ -119,8 +121,9 @@ Item {
                 elide: Text.ElideRight
             }
             Text {
-                id: emojiCode
-                anchors.left: emojiName.right
+                id: detailText
+                objectName: "detail"
+                anchors.left: detailedName.right
                 anchors.leftMargin: Design.Metrics.space8
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
