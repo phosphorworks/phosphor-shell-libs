@@ -6,9 +6,10 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies, the moves and the new archives of the desktop, and what failed of the new links, renames, undos, opens and
-// the emptied trash, as a card at the place of the notifications. It takes no keyboard focus when it shows. A task shows
-// while it runs, and after its end only when it has something to tell.
+// The copies, the moves and the new archives of the desktop, and what failed of the new folders, files and links, the
+// renames, undos and opens, the moves to the trash and the emptied trash, as a card at the place of the notifications.
+// It takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it has something to
+// tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
 // second click does not stop the task that is there now, and does not close a message that the user did not read.
@@ -65,6 +66,28 @@ import "transfertexts.js" as Texts
 //   link           "app" or "location"
 //   label          the name for the link, safe to show
 //   cause          as in `failures`
+//
+// A new folder or file that failed has only these values:
+//
+//   id             as above, and another one for each try
+//   make           "folder", "textFile" or "template"
+//   label          with "template": the name for the new file, safe to show
+//   cause          as in `failures`
+//   hiddenRest     with "template": the hidden name of a part that could not be removed
+//   newLabel       with "template": the disk did not show if the new file is there. Its name, safe to show. Else empty.
+//
+// A move to the trash that failed for at least one item has only these values:
+//
+//   id             as above
+//   isTrash        true
+//   count, failed  how many items the user moved, and how many of them are not in the trash
+//   label          with one item: its name, safe to show
+//   cause          as in `failures`, of the first item that failed. "missing" has the sentence of "changed".
+//   unsure         the names of the items that can be in the trash, because the disk did not show it. Safe to show.
+//                  `failed` counts them too.
+//
+// Items on a disk with no trash are not one of these, because `NoTrashDialog` tells them. But an item that can be in
+// the trash is always one of these, and its `cause` is "other" when its error is `NoTrash`.
 //
 // An open of files or a start of an app that failed has only these values:
 //

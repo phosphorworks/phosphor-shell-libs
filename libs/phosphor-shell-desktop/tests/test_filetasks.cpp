@@ -1417,6 +1417,135 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    void aNewFileThatIsNotMade_data()
+    {
+        QTest::addColumn<QVariantMap>("values");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("text");
+        const auto row = [](const char* tag, const QString& make, const QString& cause, const QVariantMap& more,
+                            const char* title, const char* text) {
+            QTest::newRow(tag) << with({{u"make"_s, make}, {u"cause"_s, cause}}, more) << QString::fromLatin1(title)
+                               << QString::fromLatin1(text);
+        };
+        const QVariantMap letter{{u"label"_s, u"Letter.odt"_s}};
+        row("folder", u"folder"_s, u"diskFull"_s, {}, "New folder", "The disk is full. The new folder is not made.");
+        row("text file", u"textFile"_s, u"noPermission"_s, {}, "New text file",
+            "You do not have permission. The new text file is not made.");
+        row("template", u"template"_s, u"diskFull"_s, letter, "New file", "The disk is full. Letter.odt is not made.");
+        row("no template", u"template"_s, u"missing"_s, letter, "New file",
+            "The original does not exist. Letter.odt is not made.");
+        row("hidden part", u"template"_s, u"diskFull"_s, with(letter, kHidden), "New file",
+            "The disk is full. Letter.odt is not made. A hidden part of it stays on the desktop.");
+        row("stopped with a hidden part", u"template"_s, u"canceled"_s, with(letter, kHidden), "New file",
+            "Letter.odt is not made. A hidden part of it stays on the desktop.");
+        const QVariantMap there{{u"newLabel"_s, u"Letter 2.odt"_s}};
+        row("can be there", u"template"_s, u"other"_s, with(with(letter, kHidden), there), "New file",
+            "An error occurred. Letter 2.odt can be on the desktop.");
+        row("stopped and can be there", u"template"_s, u"canceled"_s, with(letter, there), "New file",
+            "Letter 2.odt can be on the desktop.");
+        // A second try is only in the menu.
+        const QVariantMap failed{{u"failures"_s, QVariantList{failure("diskFull")}}};
+        row("with failures", u"folder"_s, u"diskFull"_s, failed, "New folder",
+            "The disk is full. The new folder is not made.");
+        row("name with a place", u"template"_s, u"diskFull"_s, {{u"label"_s, u"%1 $&"_s}}, "New file",
+            "The disk is full. %1 $& is not made.");
+    }
+
+    void aNewFileThatIsNotMade()
+    {
+        QFETCH(const QVariantMap, values);
+        QFETCH(const QString, title);
+        QFETCH(const QString, text);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{with(values, {{u"id"_s, 7}})});
+        s.settle();
+        QVERIFY(s.dialog->isVisible());
+        QCOMPARE(s.texts(), (QStringList{title, text}));
+        QCOMPARE(Listener::heard, QStringList{title + u". "_s + text});
+        QVERIFY(!s.button(u"Try again"_s));
+        s.click(u"Close "_s + title);
+        QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void aStoppedNewFileShowsNothing()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks",
+              QVariantList{QVariantMap{{u"id"_s, 7},
+                                       {u"make"_s, u"template"_s},
+                                       {u"label"_s, u"a"_s},
+                                       {u"cause"_s, u"canceled"_s}}});
+        QVERIFY(!s.dialog->isVisible());
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void aMoveToTheTrashThatFailed_data()
+    {
+        QTest::addColumn<QString>("cause");
+        QTest::addColumn<int>("failed");
+        QTest::addColumn<int>("count");
+        QTest::addColumn<QStringList>("unsure");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("text");
+        const auto row = [](const char* cause, int failed, int count, const char* title, const char* text,
+                            const QStringList& unsure = {}) {
+            QTest::addRow("%s, %d of %d, %d unsure", cause, failed, count, int(unsure.size()))
+                << QString::fromLatin1(cause) << failed << count << unsure << QString::fromLatin1(title)
+                << QString::fromLatin1(text);
+        };
+        row("noPermission", 1, 1, "Move notes.txt to the trash",
+            "You do not have permission. notes.txt is not moved to the trash.");
+        row("missing", 1, 1, "Move notes.txt to the trash",
+            "Another program changed the files. notes.txt is not moved to the trash.");
+        row("noPermission", 2, 3, "Move 3 items to the trash",
+            "You do not have permission. 2 of 3 items are not moved to the trash.");
+        row("other", 1, 3, "Move 3 items to the trash", "An error occurred. 1 of 3 items is not moved to the trash.");
+        row("other", 1, 1, "Move notes.txt to the trash", "An error occurred. notes.txt can be in the trash.",
+            {u"notes.txt"_s});
+        // The count has the one that is not certain.
+        row("other", 2, 3, "Move 3 items to the trash",
+            "An error occurred. 2 of 3 items are not moved to the trash. Check notes.txt.", {u"notes.txt"_s});
+        row("other", 5, 9, "Move 9 items to the trash",
+            "An error occurred. 5 of 9 items are not moved to the trash. Check a. Check b. Check %1. Check 1 more "
+            "item.",
+            {u"a"_s, u"b"_s, u"%1"_s, u"d"_s});
+        row("other", 6, 9, "Move 9 items to the trash",
+            "An error occurred. 6 of 9 items are not moved to the trash. Check a. Check b. Check c. Check 2 more "
+            "items.",
+            {u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s});
+    }
+
+    void aMoveToTheTrashThatFailed()
+    {
+        QFETCH(const QString, cause);
+        QFETCH(const int, failed);
+        QFETCH(const int, count);
+        QFETCH(const QStringList, unsure);
+        QFETCH(const QString, title);
+        QFETCH(const QString, text);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks",
+              QVariantList{QVariantMap{{u"id"_s, 7},
+                                       {u"isTrash"_s, true},
+                                       {u"unsure"_s, unsure},
+                                       {u"count"_s, count},
+                                       {u"failed"_s, failed},
+                                       {u"label"_s, u"notes.txt"_s},
+                                       {u"cause"_s, cause},
+                                       {u"failures"_s, QVariantList{failure("diskFull")}}}});
+        s.settle();
+        QVERIFY(s.dialog->isVisible());
+        QCOMPARE(s.texts(), (QStringList{title, text}));
+        QCOMPARE(Listener::heard, QStringList{title + u". "_s + text});
+        QVERIFY(!s.button(u"Try again"_s));
+        s.click(u"Close "_s + title);
+        QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     void aRenameThatFailed_data()
     {
         QTest::addColumn<QString>("cause");
