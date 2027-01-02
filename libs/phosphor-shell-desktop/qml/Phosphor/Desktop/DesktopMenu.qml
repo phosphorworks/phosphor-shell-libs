@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import "transfertexts.js" as Texts
 
 // The menu of the empty desktop. It shows the settings that the app gives, and it changes none of them: a signal asks
 // the app for each action and for each change.
@@ -30,8 +31,9 @@ EntryMenu {
 
     // ── What is possible ────────────────────────────────────────────────────
     property bool canPaste: false
-    // The last action with "Undo", for example "Undo rename". Empty when there is nothing to undo.
-    property string undoText
+    // The kind of the last action, as `undo` of a task of FileTasks: "rename", "move", "trash", "copy", "newFile",
+    // "newFolder", "newLink" or "newArchive". Empty when there is nothing to undo.
+    property string undo
     // The names in the Templates folder. They must be safe to show.
     property list<string> templates
     // The program that shows these pages is installed.
@@ -120,9 +122,9 @@ EntryMenu {
             }), _entry(qsTr("Paste"), "paste", () => root.pasteRequested(), {
                 "shortcut": "Ctrl+V",
                 "enabled": canPaste && !isHomeFolder
-            }), _entry(undoText === "" ? qsTr("Undo") : undoText, "undo", () => root.undoRequested(), {
+            }), _entry(Texts.undoTitle(undo) || qsTr("Undo"), "undo", () => root.undoRequested(), {
                 "shortcut": "Ctrl+Z",
-                "enabled": undoText !== "" && !isHomeFolder
+                "enabled": Texts.undoTitle(undo) !== "" && !isHomeFolder
             }), _entry(qsTr("Select all"), "selectAll", () => root.selectAllRequested(), {
                 "shortcut": "Ctrl+A",
                 "enabled": !isHomeFolder

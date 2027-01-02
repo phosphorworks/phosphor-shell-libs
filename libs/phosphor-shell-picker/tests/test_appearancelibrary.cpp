@@ -1602,13 +1602,36 @@ private Q_SLOTS:
         // The file that is not an image leaves the choice before it alone.
         Results first, second, bad;
         choose(blue, first);
+        QVERIFY(library.busy());
         choose(notAnImage, bad);
-        QCOMPARE(bad, Results{WallpaperProblem::NotAnImage});
-        QVERIFY(first.isEmpty());
-        choose(red, second);
-        QCOMPARE(first, Results{WallpaperProblem::Replaced});
-        QTRY_COMPARE(second, Results{std::nullopt});
-        QCOMPARE(first.size(), 1);
+        QTRY_COMPARE(bad, Results{WallpaperProblem::NotAnImage});
+        QTRY_COMPARE(first, Results{std::nullopt});
+        QTRY_VERIFY(!library.busy());
+        // The older choice does not clear the error of the newer one.
+        QVERIFY(!library.error().isEmpty());
+        // And the error of the older one does not come to the newer one.
+        bad.clear();
+        first.clear();
+        choose(notAnImage, bad);
+        choose(blue, first);
+        QTRY_COMPARE(first, Results{std::nullopt});
+        QTRY_COMPARE(bad.size(), 1);
+        QCOMPARE(library.error(), QString());
+        // A newer choice ends it, also while its file is not checked yet.
+        choose(blue, second);
+        QVERIFY(library.chooseWallpaper(red, QString(), QStringLiteral("fill")));
+        QCOMPARE(second, Results{WallpaperProblem::Replaced});
+        QTRY_COMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(red));
+        // Of several at once, the last one stays, in each order of the checks.
+        Results more, last;
+        choose(blue, more);
+        choose(red, more);
+        choose(blue, more);
+        choose(red, last);
+        QTRY_COMPARE(last, Results{std::nullopt});
+        QTRY_VERIFY(!library.busy());
+        QCOMPARE(more.size(), 3);
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(red));
 
         // A wallpaper that comes another way, and cancel().
         Results third, fourth;
@@ -1618,6 +1641,11 @@ private Q_SLOTS:
         choose(red, fourth);
         library.cancel();
         QCOMPARE(fourth, Results{WallpaperProblem::Replaced});
+        // Nobody has to wait for the result.
+        library.chooseWallpaper(red, QString(), QStringLiteral("fill"), nullptr);
+        library.cancel();
+        library.chooseWallpaper(notAnImage, QString(), QStringLiteral("fill"), nullptr);
+        QTRY_VERIFY(!library.busy());
 
         // The store refuses a fit that does not exist.
         std::optional<WallpaperProblem> problem;
@@ -1633,9 +1661,70 @@ private Q_SLOTS:
                 QVERIFY(!result && result.error().problem == WallpaperProblem::NotAnImage);
                 isMissing.append(result.error().isMissing);
             });
+            QTRY_VERIFY(!library.busy());
         }
         QCOMPARE(isMissing, (QList<bool>{false, true}));
         QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
+    // The first picture comes into the settings while the file of the second one is checked.
+    void anOlderChoiceDoesNotEndANewerOne()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        const auto blue = sampleImage(dir, QStringLiteral("blue.png"), QColor(0x30, 0x40, 0xc0));
+        std::unique_ptr<AppearanceLibrary> library;
+        QList<bool> results;
+        const auto choose = [&library, &results](const QString& path) {
+            library->chooseWallpaper(path, QString(), QStringLiteral("fill"), [&results](const auto& result) {
+                results.append(result.has_value());
+            });
+        };
+        // Before the library, which hears of the change next.
+        connect(
+            &store, &AppearanceStore::changed, this,
+            [&choose, &blue] {
+                choose(blue);
+            },
+            Qt::SingleShotConnection);
+        library = std::make_unique<AppearanceLibrary>(&store, QString());
+        choose(red);
+        QTRY_COMPARE(results, (QList<bool>{true, true}));
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
+    // Each one at a moment at which the library still works with the change.
+    void aLibraryThatGoesAwayWithAChange()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        auto library = std::make_unique<AppearanceLibrary>(&store, QString());
+        library->chooseWallpaper(red, QString(), QStringLiteral("fill"), [&library](const auto& result) {
+            QVERIFY(!result && result.error().problem == WallpaperProblem::Replaced);
+            library.reset();
+        });
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(QStringLiteral("/elsewhere.png"))));
+        QVERIFY(!library);
+
+        library = std::make_unique<AppearanceLibrary>(&store, QString());
+        library->chooseWallpaper(red, QString(), QStringLiteral("fill"), [&library](const auto&) {
+            library.reset();
+        });
+        QVERIFY(!library->clearWallpaper(QString(), {}));
+        QVERIFY(!library);
+
+        library = std::make_unique<AppearanceLibrary>(&store, QString());
+        connect(
+            &store, &AppearanceStore::changed, this,
+            [&library] {
+                library.reset();
+            },
+            Qt::SingleShotConnection);
+        library->chooseWallpaper(red, QString(), QStringLiteral("fill"), nullptr);
+        QTRY_VERIFY(!library);
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(red));
     }
 
     void aWallpaperThatIsNotSavedTellsWhy()

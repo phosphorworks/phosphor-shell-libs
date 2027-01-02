@@ -27,7 +27,7 @@ function transferTitle(task) {
     if (task.isEmptyTrash)
         return qsTr("Empty the trash");
     if (task.undo)
-        return _undoTitle(task.undo);
+        return undoTitle(task.undo);
     const what = (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count);
     if (task.archive)
         return Texts.fill(qsTr("Pack %1 into %2"), what, task.archive);
@@ -514,7 +514,8 @@ function _renameText(cause, done, count) {
     return cause + " " + Texts.fill(text, done, count);
 }
 
-function _undoTitle(undo) {
+// Also the entry of the menu. Empty for a value that is none of these.
+function undoTitle(undo) {
     switch (undo) {
     case "rename":
         return qsTr("Undo rename");
@@ -743,7 +744,7 @@ function _moreChecks(count) {
 
 // Empty after a stop by the user, and when each item is changed back. But a loss of files is always news.
 function _undoEnd(task) {
-    if (_undoTitle(task.undo) === "")
+    if (undoTitle(task.undo) === "")
         return "";
     const cause = _changeCause(task.cause);
     const count = Math.max(task.count ?? 1, 1);

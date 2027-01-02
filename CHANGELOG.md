@@ -159,6 +159,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `FileTasks` tells why a file is not opened or an app is not started. A task with `open` has the
   name of the item and of the app. With `"terminal"`, it tells why no terminal opened in the desktop folder or in the
   folder icon of `label`. A rename of one item that failed has a card too. (phosphorworks/workspace#287)
+- phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` with a result function reads the file only in the
+  background, so a slow disk does not hold the interface. The result always comes later. `WallpaperError` tells if the
+  picture is missing, and why the setting is not saved. (phosphorworks/workspace#287)
+- phosphor-theme: `AppearanceStore::saveProblem()` tells a full disk, a read-only disk and a missing right apart.
+  (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells why a picture did not become the wallpaper, in a task with `isWallpaper`.
   `IconMenu.canPin` is false for an app link whose app is not installed. Then the user can only unpin it.
   (phosphorworks/workspace#287)
@@ -307,10 +312,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   what a player can do. Some players do not have these properties. (phosphorworks/workspace#205)
 - phosphor-shell-bar: `OsdDrawerPanel` has the kind `text`, a line of text with an `icon`. (phosphorworks/workspace#205)
 - phosphor-shell-widgets: `IconNames.ofDesign()` gives the icon of `Phosphor.Design` for a name of freedesktop.
-- phosphor-theme: `AppearanceStore::saveProblem()` tells if a full disk, a read-only disk or a missing right stopped the
-  last save. (phosphorworks/workspace#287)
-- phosphor-shell-picker: `WallpaperError` tells if the picture is gone (`isMissing`), and why the settings were not saved
-  (`saveProblem`). (phosphorworks/workspace#287)
 - phosphor-theme: `AppearanceStore::saveProgramChange()` saves a change that the program makes in an open preview. The
   notice about the settings that were not valid stays, and only an apply of the user clears it.
 - phosphor-theme: the notice about the settings that were not valid and the copy of the original file comes back at the
