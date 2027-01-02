@@ -145,7 +145,8 @@ public:
     /// Copies a `.desktop` file of an app into the folder. Call it for an app
     /// that the user selected in the list of the apps, and never for a path that
     /// came in another way, because it asks no question. The new file is "<baseName>.desktop", with a
-    /// number when the name is taken. When the source is in an application
+    /// number when the name is taken. Dots at the start of `baseName` are not in
+    /// the name of the file, because they would hide the link. When the source is in an application
     /// folder (`$XDG_DATA_HOME/applications` or `applications` in
     /// `$XDG_DATA_DIRS`), the copy is allowed. `AppLinkResult::isAllowed` tells
     /// it.

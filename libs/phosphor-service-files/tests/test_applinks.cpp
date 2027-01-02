@@ -1512,10 +1512,18 @@ private Q_SLOTS:
 
     void badBaseNames()
     {
-        for (const QString& name : {QString(), QStringLiteral("a/b"), QStringLiteral("..")}) {
+        for (const QString& name : {QString(), QStringLiteral("a/b"), QStringLiteral(".."), QStringLiteral("...")}) {
             QCOMPARE(wait(m_links->makeLocationLink(QStringLiteral("/a"), name)).error, Error::InvalidName);
         }
         QCOMPARE(names(), QStringList());
+    }
+
+    /// The folder does not show a file whose name starts with a dot, and the link keeps its full name.
+    void dotsAtTheStart()
+    {
+        const AppLinkResult result = wait(m_links->makeLocationLink(QStringLiteral("/a"), QStringLiteral("..con.fig")));
+        QCOMPARE(result.fileName, QByteArray("con.fig.desktop"));
+        QVERIFY(content("con.fig.desktop").contains("\nName=..con.fig\n"));
     }
 
     void addresses_data()

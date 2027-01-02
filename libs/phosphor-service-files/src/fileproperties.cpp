@@ -95,6 +95,11 @@ private:
                 Q_EMIT m_owner->sized(number, size);
             }
         });
+        connect(worker, &PropertyReader::unsized, m_owner, [this](quint64 number) {
+            if (number == m_present) {
+                Q_EMIT m_owner->unsized(number);
+            }
+        });
         connect(worker, &PropertyReader::ended, m_owner, [this, id] {
             std::erase_if(m_runs, [id](const Run& run) {
                 return run.id == id;

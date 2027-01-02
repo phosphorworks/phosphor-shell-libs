@@ -90,6 +90,7 @@ class FilePropertiesTest : public QObject
         FileProperties files;
         QList<FilePropertiesResult> results;
         QList<std::pair<quint64, quint64>> sizes;
+        QList<quint64> withNoSize;
 
         Reader()
         {
@@ -99,6 +100,9 @@ class FilePropertiesTest : public QObject
             });
             QObject::connect(&files, &FileProperties::sized, &files, [this](quint64 id, quint64 size) {
                 sizes.append({id, size});
+            });
+            QObject::connect(&files, &FileProperties::unsized, &files, [this](quint64 id) {
+                withNoSize.append(id);
             });
         }
         quint64 read(const List& names)
@@ -203,9 +207,11 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "text") && putLink(at("link"), "a") && putLink(at("gone"), "nothing"));
         for (const List& names : {List{"link"}, List{"gone"}, List{"a", "link"}, List{"link", "a"}}) {
             m_reader->results.clear();
-            m_reader->read(names);
+            m_reader->withNoSize.clear();
+            const quint64 id = m_reader->read(names);
             ALL_END();
             QCOMPARE(m_reader->results.size(), 1);
+            QCOMPARE(m_reader->withNoSize, QList{id});
             QCOMPARE(m_reader->results.constFirst().error, FileActionError::NoError);
             QVERIFY(!m_reader->results.constFirst().isAccessKnown);
             QVERIFY(!m_reader->results.constFirst().canRead && !m_reader->results.constFirst().canChange);
@@ -243,6 +249,7 @@ private Q_SLOTS:
         ALL_END();
         QCOMPARE(m_reader->results.size(), 1);
         QCOMPARE(m_reader->sizes, (QList<std::pair<quint64, quint64>>{{id, size}}));
+        QVERIFY(m_reader->withNoSize.isEmpty());
     }
 
     void noSizeOfAPart_data()
@@ -258,14 +265,15 @@ private Q_SLOTS:
         QVERIFY(putFolder(at("Folder/in")) && put(at("Folder/in/file"), "text") && put(at("file"), "text"));
         const auto hasNoSize = [&] {
             m_reader->results.clear();
-            m_reader->read(names);
+            m_reader->withNoSize.clear();
+            const quint64 id = m_reader->read(names);
             return QTest::qWaitFor(
                        [] {
                            return !FileCalls::isBusy();
                        },
                        kTimeoutMs)
                 && m_reader->results.size() == 1 && m_reader->results.constFirst().error == FileActionError::NoError
-                && m_reader->sizes.isEmpty();
+                && m_reader->sizes.isEmpty() && m_reader->withNoSize == QList{id};
         };
         FileCalls::setHook([](const Call& call) {
             return call.function == "openat" && call.from == "in" ? EACCES : 0;
@@ -326,7 +334,7 @@ private Q_SLOTS:
         QCOMPARE(result.error, error);
         QVERIFY(!result.reason.isEmpty());
         QVERIFY(result.typeText.isEmpty() && !result.isAccessKnown);
-        QVERIFY(m_reader->sizes.isEmpty());
+        QVERIFY(m_reader->sizes.isEmpty() && m_reader->withNoSize.isEmpty());
     }
 
     /// Another program exchanges the file between the look at it and the read of its type.
@@ -395,7 +403,7 @@ private Q_SLOTS:
         stop->goOn.release(1000);
         ALL_END();
         QCOMPARE(looks->load(), before);
-        QVERIFY(m_reader->sizes.isEmpty());
+        QVERIFY(m_reader->sizes.isEmpty() && m_reader->withNoSize.isEmpty());
     }
 
     void theHomeFolder()
@@ -438,6 +446,7 @@ private Q_SLOTS:
         ALL_END();
         QCOMPARE(m_reader->results.size(), 1 + expected.size());
         QCOMPARE(m_reader->sizes, expected);
+        QVERIFY(m_reader->withNoSize.isEmpty());
     }
 
     /// The thread is ready, and its signals are in the queue.
@@ -463,6 +472,7 @@ private Q_SLOTS:
         ALL_END();
         QCOMPARE(m_reader->results.size(), id != 0 ? 1 : 0);
         QCOMPARE(m_reader->sizes.size(), id != 0 ? 1 : 0);
+        QVERIFY(m_reader->withNoSize.isEmpty());
         if (id != 0) {
             QCOMPARE(m_reader->results.constFirst().id, id);
             QCOMPARE(m_reader->sizes.constFirst().first, id);

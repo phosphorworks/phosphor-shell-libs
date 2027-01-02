@@ -39,6 +39,7 @@ public:
 Q_SIGNALS:
     void found(const PhosphorServiceFiles::FilePropertiesResult& result);
     void sized(quint64 id, quint64 size);
+    void unsized(quint64 id);
     /// Always the last one. No file is open then.
     void ended();
 

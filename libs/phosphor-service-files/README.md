@@ -175,8 +175,8 @@ AppLinks {
 // actions.moveAppLinksToTrash(files.fileNamesOfApp(app.id), app.id)
 ```
 
-A name with "/" gives `InvalidName`, and a name that starts with "." makes a hidden file, which is in no row. So the
-base name has none of them. The label on the desktop still is the name of the app.
+A name with "/" or with only dots gives `InvalidName`, so the base name has none of them. The library leaves out the dots
+at the start, because a hidden file is in no row. The label on the desktop still is the name of the app.
 
 "Open" and "Open with":
 
@@ -1386,9 +1386,9 @@ FileProperties {
 // When the dialog closes: properties.stop()
 ```
 
-- **Two signals.** The dialog shows no row for the size until `sized()` comes, because it can also stay away.
-  `found()` comes soon, with the name of the type and the rights. `sized()` comes when all files are counted, and for
-  a large folder that takes long.
+- **Three signals.** The dialog shows no row for the size until `sized()` comes. When there is no size,
+  `unsized()` comes in its place. `found()` comes soon, with the name of the type and the rights. `sized()` comes when
+  all files are counted, and for a large folder that takes long.
 - **Only the newest read counts.** After `stop()`, a new `read()` or another `folder`, no signal of an older read comes.
   This is so also for a signal that waits in the event loop, and for a read whose disk hangs.
 - **No wait.** Each read has a thread of its own. When four of them hang, the newest read waits until one ends.
