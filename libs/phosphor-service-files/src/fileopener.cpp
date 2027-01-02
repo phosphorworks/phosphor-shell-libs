@@ -109,6 +109,14 @@ quint64 FileOpener::openAddress(const QString& address, const QString& fallbackT
     return start(std::move(call));
 }
 
+quint64 FileOpener::openFolder(const QString& activationToken)
+{
+    Call call;
+    call.operation = Operation::OpenFolder;
+    call.link.activationToken = activationToken;
+    return start(std::move(call));
+}
+
 quint64 FileOpener::listApps(const QByteArrayList& fileNames)
 {
     Call call;

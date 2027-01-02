@@ -53,6 +53,7 @@ public:
         ListApps,
         SetDefaultApp,
         OpenAddress,
+        OpenFolder,
     };
     Q_ENUM(Operation)
 
@@ -88,7 +89,7 @@ public:
         InvalidCommand,
         /// The program of the app or its `TryExec` is not installed.
         ProgramMissing,
-        /// The app runs in a terminal, and there is none.
+        /// The app runs in a terminal, and none is set up that can start it. Another terminal can be installed.
         NoTerminal,
         WorkingFolderMissing,
         /// The system did not start the program.
@@ -106,7 +107,7 @@ public:
         /// The `mimeapps.list` of the user is no valid list, so nothing changes it.
         FileDamaged,
         /// The folder is the home folder, is missing or cannot be read.
-        /// `folderState` tells which.
+        /// `folderState` tells which. For `openFolder()`, the home folder is good.
         FolderUnusable,
         NoPermission,
         ReadOnlyDisk,
@@ -141,6 +142,10 @@ public:
     /// address is the `fileName` of a failure, in UTF-8.
     Q_INVOKABLE quint64 openAddress(const QString& address, const QString& fallbackType = {},
                                     const QString& activationToken = {});
+    /// Opens `folder` itself with the default app of "inode/directory", normally the file manager. It opens the home
+    /// folder too, which the calls for entries refuse. A folder that is missing or cannot be read gives
+    /// `FolderUnusable`. The path is the `fileName` of a failure.
+    Q_INVOKABLE quint64 openFolder(const QString& activationToken = {});
     /// Lists the apps for the entries. With several entries, `apps` has only
     /// the apps for all of them.
     Q_INVOKABLE quint64 listApps(const QByteArrayList& fileNames);
@@ -202,7 +207,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileOpenFailure
     Q_PROPERTY(QString appName MEMBER appName)
 
 public:
-    /// The exact bytes of the name that the call gave, or the address.
+    /// The exact bytes of the name that the call gave, or the address, or the path of the folder.
     QByteArray fileName;
     FileOpener::Error error = FileOpener::Error::NoError;
     /// In English, for a log.
@@ -242,7 +247,7 @@ public:
     /// The entries that were not opened, or that have no list of apps, in the
     /// order of the call.
     QList<FileOpenFailure> failures;
-    /// For `Open` and `OpenAddress`: how many programs started.
+    /// For `Open`, `OpenAddress` and `OpenFolder`: how many programs started.
     int startCount = 0;
     /// For `ListApps`, the type of the entries for `setDefaultApp()`. It is
     /// empty when they have more than one. For a web address, it is a type such
