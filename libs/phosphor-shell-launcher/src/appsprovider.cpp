@@ -180,6 +180,16 @@ QList<DesktopEntry> AppsProvider::entries() const
     return m_catalog.entries();
 }
 
+QList<DesktopEntry> AppsProvider::entriesOf(const QString& category) const
+{
+    QList<DesktopEntry> found = entries();
+    found.removeIf([&category](const DesktopEntry& entry) {
+        return !entry.categories.contains(category);
+    });
+    std::ranges::sort(found, {}, &DesktopEntry::id);
+    return found;
+}
+
 void AppsProvider::rescan()
 {
     armWatches();

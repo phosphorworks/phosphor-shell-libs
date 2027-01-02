@@ -42,7 +42,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `AppLinks` | The approval and the start of the app links (`.desktop` files) of one folder, and new links, with `finished()` for each call. |
 | `AppLinkResult` | The end of one call, as a plain struct: the `id`, the exact `fileName`, `isAllowed`, the `error` and an English `reason`. |
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
-| `FileOpener` | Opens entries of one folder with their default app or a chosen one, opens an address, lists the apps, and sets the default app of a type, with `finished()` for each call. |
+| `FileOpener` | Opens entries of one folder with their default app or a chosen one, opens an address or the folder itself, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. `appName` of a failure is the app that did not start. |
 | `FileProperties`, `FilePropertiesResult` | The type, the rights and the size of entries, for a dialog. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. An undo gives `undoNames`, also when it failed. |

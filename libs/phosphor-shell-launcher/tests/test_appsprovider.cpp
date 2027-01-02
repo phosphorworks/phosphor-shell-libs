@@ -38,6 +38,7 @@ class TestAppsProvider : public QObject
 
 private Q_SLOTS:
     void scansTheFixtureTreeOnConstruction();
+    void entriesOfACategory();
     void anInstallIntoAVendorSubdirectoryIsNoticed();
     void nothingOnAnEmptyQuery();
     void hostsCanEnableAnApplicationGrid();
@@ -126,6 +127,31 @@ void TestAppsProvider::scansTheFixtureTreeOnConstruction()
     QVERIFY(ids.contains(QStringLiteral("vendor-nested-tool")));
     QVERIFY(!ids.contains(QStringLiteral("hidden-tool")));
     QVERIFY(!ids.contains(QStringLiteral("deleted-tool")));
+}
+
+// By the id, and not by the name or the order on the disk. A hidden app does not count.
+void TestAppsProvider::entriesOfACategory()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto install = [&dir](const QString& id, const QByteArray& lines) {
+        QFile file(dir.filePath(id + QLatin1String(".desktop")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[Desktop Entry]\nType=Application\nExec=true\n" + lines + '\n');
+    };
+    install(QStringLiteral("org.b"), "Name=A\nCategories=System;TerminalEmulator;");
+    install(QStringLiteral("org.c"), "Name=B\nCategories=TerminalEmulator;");
+    install(QStringLiteral("org.a"), "Name=C\nCategories=Qt;TerminalEmulator;");
+    install(QStringLiteral("org.0"), "Name=D\nCategories=TerminalEmulator;\nNoDisplay=true");
+    install(QStringLiteral("org.1"), "Name=E\nCategories=System;");
+    install(QStringLiteral("org.2"), "Name=F\nCategories=TerminalEmulatorOther;");
+    const AppsProvider provider({dir.path()}, QString(), {});
+    QStringList ids;
+    for (const auto& entry : provider.entriesOf(QStringLiteral("TerminalEmulator"))) {
+        ids.append(entry.id);
+    }
+    QCOMPARE(ids, (QStringList{QStringLiteral("org.a"), QStringLiteral("org.b"), QStringLiteral("org.c")}));
+    QVERIFY(provider.entriesOf(QStringLiteral("None")).isEmpty());
 }
 
 void TestAppsProvider::nothingOnAnEmptyQuery()
