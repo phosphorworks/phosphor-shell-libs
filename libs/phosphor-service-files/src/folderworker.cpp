@@ -7,7 +7,6 @@
 #include "mimeappsfile.h"
 #include "nametext.h"
 
-#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QMutexLocker>
@@ -81,7 +80,7 @@ void FolderWorker::setRequest(const FolderRequest& request)
     m_request = request;
     // Before the scan, so that a change after the scan gives an event.
     QStringList paths{m_request.userDirsFile};
-    if (QDir::isAbsolutePath(m_request.folder)) {
+    if (m_request.folder.startsWith(u'/')) {
         paths.append(m_request.folder);
     }
     if (!m_request.approvalStore.isEmpty()) {

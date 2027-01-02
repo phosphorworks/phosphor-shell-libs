@@ -24,12 +24,19 @@ struct PHOSPHORSERVICEFILES_EXPORT FilePaste
     Q_GADGET
     Q_PROPERTY(quint64 id MEMBER id)
     Q_PROPERTY(PhosphorServiceFiles::FilePasteError error MEMBER error)
+    Q_PROPERTY(bool isMove MEMBER isMove)
+    Q_PROPERTY(QByteArrayList entries MEMBER entries)
 
 public:
     /// The id of the copy or the move of `actions`. 0 when nothing started. That is no
     /// error after a cut of `actions` with a paste into the same folder.
     quint64 id = 0;
     FilePasteError error = FilePasteError::NoError;
+    /// The paste moves the files. Else it copies them.
+    bool isMove = false;
+    /// The files of this copy or move: their paths, or their names when `pasteInto()` takes files
+    /// of the desktop itself. Empty when nothing started.
+    QByteArrayList entries = {};
 
     [[nodiscard]] bool operator==(const FilePaste&) const = default;
 };

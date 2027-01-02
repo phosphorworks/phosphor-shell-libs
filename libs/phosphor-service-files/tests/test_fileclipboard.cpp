@@ -152,6 +152,8 @@ private Q_SLOTS:
         QCOMPARE(names(from()), (List{"a", "b"}));
         // A copy works again. The name is taken, so there is a question.
         const FilePaste again = m_desk->files.paste();
+        QVERIFY(!again.isMove);
+        QCOMPARE(again.entries, pathsOf({"a", "b"}));
         QCOMPARE(m_desk->session.conflict(again.id).fileName, "a");
         m_desk->session->cancel(again.id);
         ENDS(m_desk->wait(again), Canceled);
@@ -223,6 +225,8 @@ private Q_SLOTS:
         QCOMPARE(names(from()), (List{"b", "c"}));
         QVERIFY(put(from("a"), "new"));
         const FilePaste again = m_desk->files.paste();
+        QVERIFY(again.isMove);
+        QCOMPARE(again.entries, pathsOf({"b", "c"})); // "a" went in the first paste
         m_desk->session->answer(m_desk->session.conflict(again.id).question, FileConflictAnswer::Skip);
         const FileActionResult result = m_desk->wait(again);
         QCOMPARE(result.fileNames, List{"c"});

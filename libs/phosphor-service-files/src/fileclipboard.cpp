@@ -300,7 +300,7 @@ FilePaste FileClipboard::paste()
     }
     const QByteArrayList paths = d->files->paths;
     if (!d->files->isCut) {
-        return {d->actions->copyHere(paths)};
+        return {.id = d->actions->copyHere(paths), .entries = paths};
     }
     if (d->isOwn) {
         // The files are in the folder already, so the cut is only over.
@@ -323,8 +323,9 @@ FilePaste FileClipboard::pasteInto(const QByteArray& folderName, const QString& 
     FileActions& actions = *d->actions;
     const QByteArrayList entries = d->isOwn ? d->taken->names : d->files->paths;
     if (!d->files->isCut) {
-        return {d->isOwn ? actions.copyInto(entries, folderName, folderId)
-                         : actions.copyPathsInto(entries, folderName, folderId)};
+        return {.id = d->isOwn ? actions.copyInto(entries, folderName, folderId)
+                               : actions.copyPathsInto(entries, folderName, folderId),
+                .entries = entries};
     }
     return used(d->isOwn ? actions.moveInto(entries, d->taken->ids, folderName, folderId)
                          : actions.movePathsInto(entries, folderName, folderId),
@@ -341,7 +342,7 @@ FilePaste FileClipboard::used(quint64 id, const QByteArrayList& entries)
         d->isUsed = true;
     }
     Q_EMIT changed();
-    return {id};
+    return {.id = id, .isMove = true, .entries = entries};
 }
 
 void FileClipboard::follow(const FileActionResult& result)
