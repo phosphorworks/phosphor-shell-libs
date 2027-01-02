@@ -632,15 +632,35 @@ private Q_SLOTS:
         QVERIFY(!future.result());
     }
 
+    void prepareTellsTheReason_data()
+    {
+        QTest::addColumn<QByteArray>("lines");
+        QTest::addColumn<StartError>("error");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("program") << QByteArray("Exec=nowhere") << StartError::ProgramMissing
+                                 << QStringLiteral("The program is missing");
+        QTest::newRow("terminal") << QByteArray("Exec=app\nTerminal=true") << StartError::NoTerminal
+                                  << QStringLiteral("there is no xdg-terminal-exec and no $TERMINAL");
+        QTest::newRow("folder") << QByteArray("Exec=app\nPath=/nowhere/at/all") << StartError::WorkingFolderMissing
+                                << QStringLiteral("/nowhere/at/all");
+        QTest::newRow("program in the folder") << QByteArray("Exec=./app\nPath=/nowhere/at/all")
+                                               << StartError::WorkingFolderMissing << QStringLiteral("/nowhere/at/all");
+        QTest::newRow("command") << QByteArray("Exec=%U") << StartError::OtherError << QString();
+    }
     void prepareTellsTheReason()
     {
-        const auto entry = entryOf("Exec=nowhere");
+        QFETCH(QByteArray, lines);
+        QFETCH(StartError, error);
+        QFETCH(QString, reason);
+        const auto entry = entryOf(lines);
         QVERIFY(entry);
         const auto future = AppsProvider::prepare(*entry);
         QTRY_VERIFY(future.isFinished());
         QVERIFY(!future.result());
-        QVERIFY2(future.result().error().contains(QStringLiteral("The program is missing")),
-                 qPrintable(future.result().error()));
+        const StartFailure failure = future.result().error();
+        QCOMPARE(failure.error, error);
+        QVERIFY(!failure.reason.isEmpty());
+        QVERIFY2(failure.reason.contains(reason), qPrintable(failure.reason));
     }
 
     /// A start can come long after the look-up.

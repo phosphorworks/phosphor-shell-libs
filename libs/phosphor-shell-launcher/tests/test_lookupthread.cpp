@@ -15,6 +15,7 @@
 #include <optional>
 #include <vector>
 
+using namespace PhosphorShellLauncher;
 using namespace PhosphorShellLauncher::Private;
 
 namespace {
@@ -31,7 +32,7 @@ QFuture<LookUpResult> lookUpBehind(const std::shared_ptr<Gate>& gate)
     return runInAThread([gate]() -> LookUpResult {
         gate->open.acquire();
         gate->ended.release();
-        return std::unexpected(QStringLiteral("the look-up"));
+        return std::unexpected(StartFailure{.reason = QStringLiteral("the look-up")});
     });
 }
 
@@ -71,7 +72,7 @@ private Q_SLOTS:
         QCOMPARE(watchers(), before + 2);
         gate->open.release();
         QTRY_VERIFY(future.isFinished());
-        QCOMPARE(future.result().error(), QStringLiteral("the look-up"));
+        QCOMPARE(future.result().error().reason, QStringLiteral("the look-up"));
         // A shell starts many apps in its life.
         QCOMPARE(watchers(), before);
     }
@@ -85,12 +86,12 @@ private Q_SLOTS:
         const bool isOver = future.isFinished();
         gate->open.release(); // the disk answers after all
         QVERIFY(isOver);
-        QCOMPARE(future.result().error(), QStringLiteral("The program quits"));
+        QCOMPARE(future.result().error().reason, QStringLiteral("The program quits"));
 
         QVERIFY(gate->ended.tryAcquire(1, 10000));
         QTRY_COMPARE(gate.use_count(), 1L); // the thread has ended
         QCOMPARE(future.resultCount(), 1);
-        QCOMPARE(future.result().error(), QStringLiteral("The program quits"));
+        QCOMPARE(future.result().error().reason, QStringLiteral("The program quits"));
     }
 
     /// A user who tries again and again must not fill the program with threads.
@@ -102,16 +103,17 @@ private Q_SLOTS:
             futures.push_back(lookUpBehind(gate));
         }
         gate->open.release(1000);
-        QCOMPARE(futures.back().result().error(), QStringLiteral("Too many apps wait for a disk that does not answer"));
+        QCOMPARE(futures.back().result().error().reason,
+                 QStringLiteral("Too many apps wait for a disk that does not answer"));
         futures.pop_back();
         // A thread of another test can still be at its last step.
         QVERIFY(!futures.empty() && int(futures.size()) <= kMaxThreads);
         for (const QFuture<LookUpResult>& future : futures) {
-            QCOMPARE(future.result().error(), QStringLiteral("the look-up"));
+            QCOMPARE(future.result().error().reason, QStringLiteral("the look-up"));
         }
         // Each place is free again.
         for (int i = 0; i < 2 * kMaxThreads; ++i) {
-            QTRY_VERIFY(lookUpBehind(gate).result().error() == QStringLiteral("the look-up"));
+            QTRY_VERIFY(lookUpBehind(gate).result().error().reason == QStringLiteral("the look-up"));
         }
     }
 
@@ -130,7 +132,7 @@ int main(int argc, char** argv)
         const QFuture<LookUpResult> future = lookUpBehind(gate);
         app.reset();
         if (future.isFinished()) {
-            endWithoutApplication = future.result().error();
+            endWithoutApplication = future.result().error().reason;
         }
     }
     gate->open.release();

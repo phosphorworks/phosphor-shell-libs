@@ -8,14 +8,13 @@
 #include <PhosphorShellLauncher/PreparedStart.h>
 
 #include <QFuture>
-#include <QString>
 
 #include <expected>
 #include <functional>
 
 namespace PhosphorShellLauncher::Private {
 
-using LookUpResult = std::expected<PreparedStart, QString>;
+using LookUpResult = std::expected<PreparedStart, StartFailure>;
 
 /// How many look-ups can run at a time. A later one fails at once.
 inline constexpr int kMaxThreads = 16;

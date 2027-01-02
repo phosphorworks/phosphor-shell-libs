@@ -89,7 +89,8 @@ start fails. `launch()` writes it to the log.
 - **Look-up.** `start()` looks for the program, the terminal and the folder on the disk, and a disk that does not answer
   holds the interface. `AppsProvider::prepare()` does this look-up in another thread. Its future has a `PreparedStart`,
   and `PreparedStart::start()` takes the token and starts the app. It gives the reason when the program is gone by then.
-  The future ends with an error when the application quits first. After 16 look-ups that hang, each other one fails at
+  A `StartFailure` tells if the program, the terminal or the working folder is missing, and has a reason for the log.
+  The future also ends with one when the application quits first. After 16 look-ups that hang, each other one fails at
   once. `PreparedStart::start()` still waits for the disk when the system opens the program and the working folder.
 - **Environment.** The app does not get the variables that `LaunchOptions::removedVariables` names. It also does not get
   `WAYLAND_SOCKET` or the variables of the service manager.

@@ -207,6 +207,17 @@ std::expected<LaunchPlan, LaunchProblem> makePlan(const AppStart& app, const Lau
     }
     const Lookup lookup(context, app.workingFolder.isEmpty() ? context.home : plan.workingFolder, app.origin);
     const QString name = plan.command.isEmpty() ? QString() : plan.command.constFirst();
+    const bool hasNoFolder =
+        !app.workingFolder.isEmpty() && (plan.workingFolder.isEmpty() || !mayExecute(plan.workingFolder, S_IFDIR));
+    const auto noFolder = [&app] {
+        return problem(Error::WorkingFolderMissing,
+                       QStringLiteral("The working folder is not absolute, is missing or cannot be used: %1")
+                           .arg(shortText(app.workingFolder)));
+    };
+    // The path of this program counts from the folder, so the folder is what is missing.
+    if (isInstalled && hasNoFolder && name.contains(u'/') && !name.startsWith(u'/')) {
+        return noFolder();
+    }
     if (const QString program = lookup.find(name); !program.isEmpty()) {
         plan.command.first() = program;
     } else if (!isInstalled || !app.isInTerminal || !canTerminalFind(name)) {
@@ -217,10 +228,8 @@ std::expected<LaunchPlan, LaunchProblem> makePlan(const AppStart& app, const Lau
             return std::unexpected(std::move(wrapped.error()));
         }
     }
-    if (!app.workingFolder.isEmpty() && (plan.workingFolder.isEmpty() || !mayExecute(plan.workingFolder, S_IFDIR))) {
-        return problem(Error::WorkingFolderMissing,
-                       QStringLiteral("The working folder is not absolute, is missing or cannot be used: %1")
-                           .arg(shortText(app.workingFolder)));
+    if (hasNoFolder) {
+        return noFolder();
     }
     return plan;
 }

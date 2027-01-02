@@ -97,7 +97,7 @@ public:
         UnknownAction,
         /// The program of the app or its `TryExec` is not installed.
         ProgramMissing,
-        /// The app runs in a terminal, and there is none.
+        /// The app runs in a terminal, and none is set up that can start it. Another terminal can be installed.
         NoTerminal,
         WorkingFolderMissing,
         /// The system did not start the program.

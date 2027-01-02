@@ -107,7 +107,7 @@ QFuture<LookUpResult> runInAThread(std::function<LookUpResult()> lookUp)
         // Weak, because the answer owns the connections.
         const auto quit = [weak = std::weak_ptr(answer)] {
             if (const auto open = weak.lock()) {
-                open->give(std::unexpected(QStringLiteral("The program quits")));
+                open->give(std::unexpected(StartFailure{.reason = QStringLiteral("The program quits")}));
             }
         };
         // A program that did not start its event loop, or that left it before,
@@ -116,7 +116,7 @@ QFuture<LookUpResult> runInAThread(std::function<LookUpResult()> lookUp)
                                 QObject::connect(app, &QObject::destroyed, app, quit, Qt::DirectConnection)});
     }
     if (const QString problem = startThread({.answer = answer, .lookUp = std::move(lookUp)}); !problem.isEmpty()) {
-        answer->give(std::unexpected(problem));
+        answer->give(std::unexpected(StartFailure{.reason = problem}));
     }
     return answer->future();
 }
