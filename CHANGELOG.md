@@ -147,6 +147,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   app for each action with a signal. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopIcons.NotAFolder` is a `problem` for a file in the place of the desktop folder. Its
   message has no button. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `FileTasks` tells why a new folder or file is not made, and why an item is not moved to the
+  trash. A task with `make` has the kind of the new one, and a task with `isTrash` has the number of the items that
+  failed. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells why a file is not opened or an app is not started. A task with `open` has the
   name of the item and of the app. A rename of one item that failed has a card too. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileOpenFailure::appName` is the name of the app that did not start.

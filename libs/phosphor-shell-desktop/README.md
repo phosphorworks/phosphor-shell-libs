@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog` | The question when a name is taken. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames, undos and opens that failed, and a trash that is not empty. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new folders, files and links, the renames, undos, opens and moves to the trash that failed, and a trash that is not empty. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -393,6 +393,19 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **The second try of a link** is in its dialog, so the card has no "Try again" for it. When the dialog asks again, the
   app removes the old task, because its sentence is not true after a good try. After another failure, it adds a task
   with a new `id`. Thus a screen reader hears that too.
+- **A new folder or file that failed** is a task with only `id`, `make`, `cause` and, for a template, `label`. `make` is
+  `"folder"`, `"textFile"` or `"template"`. The card says for example "The disk is full. The new folder is not made."
+  or "The disk is full. Letter.odt is not made." For a template, give the first one of `hiddenNames` as `hiddenRest`,
+  and the card adds "A hidden part of it stays on the desktop." When the result has a `fileName`, the disk did not show
+  if the file is there. Give its `displayText()` as `newLabel`, and the card says "Letter.odt can be on the desktop."
+  There is no "Try again", because the menu does it.
+- **A move to the trash that failed** is a task with only `id`, `isTrash`, `count`, `failed`, `label` and `cause`. The
+  card says for example "You do not have permission. notes.txt is not moved to the trash." or "You do not have
+  permission. 2 of 3 items are not moved to the trash." For the error `NoTrash` without `canBeInTrash`, the app shows
+  `NoTrashDialog` and does not count the item in `failed`. Each other failure counts. Give `cause` from the first one
+  that counts. Without one, the app adds no task. For a failure with `canBeInTrash`, give its name in `unsure` too. The
+  card then says "notes.txt can be in the trash.", or for several items "2 of 3 items are not moved to the trash. Check
+  notes.txt." When such a failure has the error `NoTrash`, its cause is `"other"`, because that disk can have a trash.
 - **A rename of several items** is a task with only `id`, `isRename`, `count`, `done` and `cause`. It comes only when at
   least one item has no new name. The card then says for example "Another program changed the files. 2 of 3 items have a
   new name." It has no "Try again". When the rename field shows the error, the app adds no task.

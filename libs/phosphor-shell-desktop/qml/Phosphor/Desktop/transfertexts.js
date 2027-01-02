@@ -1,21 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The texts of a copy, a move, a new archive, a rename, a new link or an undo from plain values. Each sentence about
+// The texts of a copy, a move, a new archive, folder, file or link, a rename or an undo from plain values. Each sentence about
 // its end is made here.
 .pragma library
 .import "texts.js" as Texts
 
-// A new link, a rename, an undo, an open and an emptied trash are a task only when something failed.
+// Each of the others is a task only when something failed.
 function isOver(task) {
-    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || !!task.link || !!task.undo || !!task.open;
+    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || task.isTrash === true || !!task.make || !!task.link || !!task.undo || !!task.open;
 }
 
 function transferTitle(task) {
     if (task.link)
         return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
+    if (task.make)
+        return _makeTitle(task.make);
     if (task.open)
         return _openTitle(task);
+    if (task.isTrash)
+        return Texts.fill(qsTr("Move %1 to the trash"), (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count));
     if (task.isRename)
         return Texts.fill(qsTr("Rename %1"), (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count));
     if (task.isEmptyTrash)
@@ -378,6 +382,47 @@ function _linkText(cause, name) {
     return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
 }
 
+function _makeTitle(make) {
+    switch (make) {
+    case "folder":
+        return qsTr("New folder");
+    case "textFile":
+        return qsTr("New text file");
+    default:
+        return qsTr("New file");
+    }
+}
+
+// After a stop by the user, only a part that is still there is news.
+function _makeText(task) {
+    // The hidden name can be an old one of this file, so the card does not tell of a part.
+    if (task.newLabel)
+        return [_cause(task.cause), Texts.fill(qsTr("%1 can be on the desktop."), task.newLabel)].filter(text => text !== "").join(" ");
+    const rest = task.hiddenRest ? qsTr("A hidden part of it stays on the desktop.") : "";
+    if (task.cause === "canceled" && rest === "")
+        return "";
+    const missed = {
+        folder: qsTr("The new folder is not made."),
+        textFile: qsTr("The new text file is not made.")
+    }[task.make] ?? Texts.fill(qsTr("%1 is not made."), task.label ?? "");
+    return [_cause(task.cause), missed, rest].filter(text => text !== "").join(" ");
+}
+
+// The cause is the one of the first item that failed. An item that nobody could see afterwards can be in the trash. For
+// several items, the count has it too, and the card names it.
+function _toTrashText(task) {
+    const cause = _changeCause(task.cause);
+    const unsure = Array.from(task.unsure ?? []);
+    if ((task.count ?? 1) === 1)
+        return cause + " " + Texts.fill(unsure.length > 0 ? qsTr("%1 can be in the trash.") : qsTr("%1 is not moved to the trash."), task.label ?? "");
+    const failed = task.failed ?? 1;
+    const checks = unsure.slice(0, _most).map(name => Texts.fill(qsTr("Check %1."), name));
+    if (unsure.length > _most)
+        checks.push(_moreChecks(unsure.length - _most));
+    const text = cause + " " + Texts.fill(failed === 1 ? qsTr("%1 of %2 items is not moved to the trash.") : qsTr("%1 of %2 items are not moved to the trash."), failed, task.count);
+    return [text].concat(checks).join(" ");
+}
+
 function _openCause(cause) {
     switch (cause) {
     case "folderUnusable":
@@ -427,7 +472,7 @@ function _openText(task) {
     return (needsName ? one + " " + reason : reason) + " " + count;
 }
 
-// The cause for a rename or an undo. Another program took the file away, and the text of "missing" is about an original.
+// The cause for a rename, a move to the trash or an undo. Another program took the file away, and the text of "missing" is about an original.
 function _changeCause(cause) {
     return _cause(cause === "missing" ? "changed" : cause);
 }
@@ -818,8 +863,12 @@ function _moreKept(count) {
 function transferEnd(task) {
     if (task.link)
         return _linkText(_cause(task.cause), task.label ?? "");
+    if (task.make)
+        return _makeText(task);
     if (task.open)
         return _openText(task);
+    if (task.isTrash)
+        return _toTrashText(task);
     if (task.isRename && (task.count ?? 1) === 1)
         return (task.done ?? 0) > 0 ? "" : _changeCause(task.cause);
     if (task.isRename)
@@ -863,7 +912,7 @@ function retryNames(task) {
     const isAway = ["moved", "deleted"].includes(_targetFolder(task));
     if (task.archive)
         return isAway || task.newLabel || _notAgain.includes(task.cause) ? [] : Array.from(task.fileNames ?? []);
-    if (task.undo || task.open || task.isEmptyTrash || isAway)
+    if (task.undo || task.open || task.make || task.isTrash || task.isEmptyTrash || isAway)
         return [];
     return _failures(task).filter(failure => _isMissed(failure) && !_notAgain.includes(failure.cause)).map(failure => failure.fileName);
 }
