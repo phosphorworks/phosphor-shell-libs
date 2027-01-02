@@ -229,17 +229,41 @@ public:
                                .arg(starts.size())
                                .arg(kMaxStarts));
         }
-        for (const Start& start : starts) {
-            if (m_canceled) {
-                return {};
-            }
-            if (auto started = run(start); !started) {
-                fail(start.fileNames, started.error(), start.installed);
-            } else {
-                ++m_result.startCount;
+        runAll(starts);
+        return {};
+    }
+
+    /// The address takes the place of the name in a failure.
+    void openAddress()
+    {
+        const QByteArray name = m_request.address.toUtf8();
+        const auto target = findAddressTarget(m_request.address);
+        if (!target) {
+            fail({name}, target.error());
+            return;
+        }
+        const InstalledApp* app = defaultFor(target->mimeType);
+        // An app can name the scheme and still take only paths.
+        if ((!app || app->form != DocumentForm::Address) && !m_request.mimeType.isEmpty()) {
+            if (const InstalledApp* const other = defaultFor(m_request.mimeType)) {
+                app = other;
             }
         }
-        return {};
+        // An address can be very long, and the texts are for a log.
+        const QByteArray shown = shortText(m_request.address).toUtf8();
+        if (!app) {
+            fail({name},
+                 {.error = Error::NoApp,
+                  .reason = QStringLiteral("No installed app opens %1 of the type %2")
+                                .arg(quotedName(shown), shortText(target->mimeType))});
+            return;
+        }
+        const auto document = documentFor(*app, *target, shown);
+        if (!document) {
+            fail({name}, document.error());
+            return;
+        }
+        runAll(plan({Group{.app = app, .documents = {*document}, .fileNames = {name}}}));
     }
 
     [[nodiscard]] std::expected<void, OpenProblem> listApps()
@@ -319,6 +343,20 @@ private:
                                           : *m_defaults.insert(mimeType, m_choice.defaultApp(typesToAsk(mimeType)));
     }
 
+    /// The word of the command for the target, or why the app cannot get it.
+    [[nodiscard]] static std::expected<QString, OpenProblem>
+    documentFor(const InstalledApp& app, const OpenTarget& target, const QByteArray& name)
+    {
+        if (const auto document = documentOf(target, app.form)) {
+            return *document;
+        }
+        return problem(Error::NotForThisApp,
+                       (target.kind == Kind::Address
+                            ? QStringLiteral("The app \"%1\" takes no address, and %2 leads to one")
+                            : QStringLiteral("The app \"%1\" takes only paths that are UTF-8, and %2 has none"))
+                           .arg(QString::fromUtf8(app.id), quotedName(name)));
+    }
+
     [[nodiscard]] std::expected<void, OpenProblem> addEntry(const Descriptor& folder, const QByteArray& name,
                                                             const InstalledApp* chosen, std::vector<Group>& groups,
                                                             QByteArrayList& links)
@@ -338,17 +376,13 @@ private:
         }
         const InstalledApp* const app = chosen ? chosen : defaultFor(target->mimeType);
         if (!app) {
-            return problem(
-                Error::NoApp,
-                QStringLiteral("No installed app opens %1 of the type %2").arg(quotedName(name), target->mimeType));
+            return problem(Error::NoApp,
+                           QStringLiteral("No installed app opens %1 of the type %2")
+                               .arg(quotedName(name), shortText(target->mimeType)));
         }
-        const auto document = documentOf(*target, app->form);
+        const auto document = documentFor(*app, *target, name);
         if (!document) {
-            return problem(Error::NotForThisApp,
-                           (target->kind == Kind::Address
-                                ? QStringLiteral("The app \"%1\" takes no address, and %2 leads to one")
-                                : QStringLiteral("The app \"%1\" takes only paths that are UTF-8, and %2 has none"))
-                               .arg(QString::fromUtf8(app->id), quotedName(name)));
+            return std::unexpected(document.error());
         }
         auto group = std::ranges::find(groups, app, &Group::app);
         if (group == groups.end()) {
@@ -395,6 +429,20 @@ private:
             }
         }
         return starts;
+    }
+
+    void runAll(const std::vector<Start>& starts)
+    {
+        for (const Start& start : starts) {
+            if (m_canceled) {
+                return;
+            }
+            if (auto started = run(start); !started) {
+                fail(start.fileNames, started.error(), start.installed);
+            } else {
+                ++m_result.startCount;
+            }
+        }
     }
 
     [[nodiscard]] std::expected<void, OpenProblem> run(const Start& start) const
@@ -611,6 +659,9 @@ void FileOpenWorker::run(const FileOpenRequest& request)
     case Operation::SetDefaultApp:
         result.mimeType = request.mimeType;
         done = setDefaultApp(request, m_catalog);
+        break;
+    case Operation::OpenAddress:
+        Call(request, m_catalog, *m_canceled, this, result).openAddress();
         break;
     case Operation::NoOperation:
         Q_UNREACHABLE();

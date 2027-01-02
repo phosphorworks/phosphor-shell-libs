@@ -29,8 +29,10 @@ struct FileOpenRequest
     MimeAppsPlaces mimeApps;
     QByteArrayList fileNames;
     QString appId;
-    /// For `SetDefaultApp`.
+    /// For `SetDefaultApp`. For `OpenAddress`, the type whose app opens an address that has no app for its scheme.
     QString mimeType;
+    /// For `OpenAddress`.
+    QString address;
 };
 
 /// Runs the calls in a thread of its own, in their order. It keeps the apps

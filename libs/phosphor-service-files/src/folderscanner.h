@@ -26,7 +26,10 @@ public:
     [[nodiscard]] FolderWorker* worker() const;
     /// Takes the path from the environment and begins to read. Gives the path, also when the folder is missing.
     QString start(const QString& approvalStore = {});
-    /// The result of the newest `start()`. Nothing when it was taken or did not come yet. It logs the fault of a watch.
+    /// Makes the folder of the newest `start()` and reads it. A failure is in the log.
+    void makeFolder();
+    /// The result of the newest `start()`. Nothing when it was taken or did not come yet. It logs each fault of the
+    /// worker.
     [[nodiscard]] std::optional<FolderResult> take();
 
 private:

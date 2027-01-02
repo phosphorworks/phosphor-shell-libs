@@ -57,6 +57,11 @@ QString FolderScanner::start(const QString& approvalStore)
     return folder;
 }
 
+void FolderScanner::makeFolder()
+{
+    QMetaObject::invokeMethod(m_worker, &FolderWorker::makeFolder, Qt::QueuedConnection);
+}
+
 std::optional<FolderResult> FolderScanner::take()
 {
     std::optional<FolderResult> result;

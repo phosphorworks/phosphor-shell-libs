@@ -12,8 +12,10 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QMutex>
 #include <QPersistentModelIndex>
 #include <QScopeGuard>
 #include <QSemaphore>
@@ -24,6 +26,8 @@
 #include <atomic>
 #include <cerrno>
 #include <memory>
+#include <system_error>
+#include <utility>
 
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -48,6 +52,42 @@ std::atomic<int> s_scans = 0;
 
 /// Gives the scan times in whole seconds, as some file systems do.
 std::atomic<bool> s_wholeSeconds = false;
+
+/// The warnings of each thread, for a test that waits for one.
+class Warnings
+{
+public:
+    Warnings()
+    {
+        take();
+        m_before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
+            if (type == QtWarningMsg) {
+                const QMutexLocker lock(&s_mutex);
+                s_text += text + u'\n';
+            }
+        });
+    }
+    ~Warnings()
+    {
+        qInstallMessageHandler(m_before);
+    }
+    Q_DISABLE_COPY_MOVE(Warnings)
+
+    /// What came since the last call.
+    static QString take()
+    {
+        const QMutexLocker lock(&s_mutex);
+        return std::exchange(s_text, QString());
+    }
+
+private:
+    QtMessageHandler m_before = nullptr;
+    inline static QMutex s_mutex;
+    inline static QString s_text;
+};
+
+/// The thread that made a folder last.
+std::atomic<pid_t> s_makerOfFolder = 0;
 
 constexpr int kTimeoutMs = 30000;
 
@@ -81,6 +121,13 @@ extern "C" __attribute__((visibility("default"))) int fstatat(int folder, const 
         info->st_ctim.tv_nsec = 0;
     }
     return result;
+}
+
+extern "C" __attribute__((visibility("default"))) int mkdir(const char* path, mode_t mode) noexcept
+{
+    static const auto real = reinterpret_cast<int (*)(const char*, mode_t)>(::dlsym(RTLD_NEXT, "mkdir"));
+    s_makerOfFolder = ::gettid();
+    return real(path, mode);
 }
 
 class DesktopFolderModelTest : public QObject
@@ -236,6 +283,78 @@ private Q_SLOTS:
         if (state != FolderState::Ready) {
             QVERIFY(watched.model.reason().contains(watched.model.folder()));
         }
+    }
+
+    void makesTheMissingFolder()
+    {
+        const QString parent = s_guard->desktop() + QLatin1String("/new");
+        s_guard->setDesktopValue("$HOME/Desktop/new/folder");
+        s_guard->checkEnvironment();
+        Watched watched;
+        QVERIFY(watched.waitFor(FolderState::Missing));
+        QVERIFY(!QFileInfo::exists(parent)); // the model alone makes nothing
+        s_makerOfFolder = 0;
+        watched.model.makeFolder();
+        QVERIFY(watched.waitFor(FolderState::Ready));
+        QVERIFY(s_makerOfFolder != 0);
+        QVERIFY(s_makerOfFolder != ::gettid()); // the interface never waits for the disk
+        QVERIFY(QFileInfo(parent + QLatin1String("/folder")).isDir());
+        write(QStringLiteral("new/folder/a.txt"));
+        QTRY_COMPARE_WITH_TIMEOUT(watched.labels(), QStringList{QStringLiteral("a.txt")}, kTimeoutMs);
+    }
+
+    void folderThatCannotBeMade_data()
+    {
+        QTest::addColumn<QByteArray>("value");
+        QTest::addColumn<int>("error");
+        QTest::newRow("below a file") << QByteArray("$HOME/Desktop/file/x") << ENOTDIR;
+        QTest::newRow("relative") << QByteArray("made/here") << EINVAL;
+        QTest::newRow("resource of Qt") << QByteArray(":/made") << EINVAL;
+    }
+
+    void folderThatCannotBeMade()
+    {
+        QFETCH(const QByteArray, value);
+        QFETCH(const int, error);
+        write(QStringLiteral("file"));
+        // A relative path leads to the working folder.
+        const QString before = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(s_guard->desktop()));
+        const auto restore = qScopeGuard([&before] {
+            QDir::setCurrent(before);
+        });
+        const Warnings warnings;
+        s_guard->setDesktopValue(value);
+        Watched watched;
+        QVERIFY(QTest::qWaitFor(
+            [&watched] {
+                return watched.model.state() != FolderState::Loading;
+            },
+            kTimeoutMs));
+        QCOMPARE(watched.model.state(), FolderState::Missing);
+        watched.model.makeFolder();
+        QString text;
+        QTRY_VERIFY_WITH_TIMEOUT((text += Warnings::take()).contains(QLatin1String("cannot be made: ")), kTimeoutMs);
+        QVERIFY2(text.contains(QString::fromStdString(std::generic_category().message(error))), qPrintable(text));
+        QCOMPARE(watched.model.state(), FolderState::Missing);
+        QCOMPARE(QDir(s_guard->desktop()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot),
+                 QStringList{QStringLiteral("file")});
+    }
+
+    void onlyAMissingFolderIsMade()
+    {
+        write(QStringLiteral("file"));
+        s_guard->setDesktopValue("$HOME/Desktop/file");
+        const Warnings warnings;
+        Watched watched;
+        QVERIFY(watched.waitFor(FolderState::NotAFolder));
+        watched.model.makeFolder();
+        // A fault of the call would come with this result, or before it.
+        remove(QStringLiteral("file"));
+        watched.model.refresh();
+        QVERIFY(watched.waitFor(FolderState::Missing));
+        QVERIFY(!Warnings::take().contains(QLatin1String("cannot be made")));
+        QVERIFY(!QFileInfo::exists(at(QStringLiteral("file"))));
     }
 
     void relativeFolderIsNotRead()

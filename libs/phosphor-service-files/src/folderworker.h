@@ -83,6 +83,8 @@ public:
     ~FolderWorker() override;
 
     void setRequest(const FolderRequest& request);
+    /// Makes the folder of the request, with the folders above it, and reads it.
+    void makeFolder();
 
 Q_SIGNALS:
     /// The mailbox has a result.
@@ -91,6 +93,8 @@ Q_SIGNALS:
     void userDirsChanged();
 
 private:
+    /// Adds a fault for the log to the next result.
+    void warn(const QString& problem);
     void scheduleScan(int milliseconds);
     void scan();
     /// Opens, watches and reads the folder into `m_records`.
@@ -120,9 +124,9 @@ private:
     /// The folder of `m_watch`.
     NodeStamp m_watched;
     std::unique_ptr<QSocketNotifier> m_notifier;
-    /// The fault of the watch, for the next result. Told once until a watch
-    /// works again.
+    /// The faults for the log, which go with the next result.
     QString m_warning;
+    /// The fault of the watch is told once until a watch works again.
     bool m_warned = false;
     /// The last fault of the store of the allowed apps that was told.
     QString m_storeProblem;

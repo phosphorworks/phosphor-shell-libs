@@ -42,7 +42,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `AppLinks` | The approval and the start of the app links (`.desktop` files) of one folder, and new links, with `finished()` for each call. |
 | `AppLinkResult` | The end of one call, as a plain struct: the `id`, the exact `fileName`, `isAllowed`, the `error` and an English `reason`. |
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
-| `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
+| `FileOpener` | Opens entries of one folder with their default app or a chosen one, opens an address, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. `appName` of a failure is the app that did not start. |
 | `FileProperties`, `FilePropertiesResult` | The type, the rights and the size of entries, for a dialog. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. An undo gives `undoNames`, also when it failed. |
@@ -215,7 +215,7 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 | `Loading` | The first scan of the folder has not ended. |
 | `Ready` | The rows show the folder. |
 | `HomeFolder` | The desktop folder is the home folder, also through a link. `XDG_DESKTOP_DIR="$HOME/"` gives this state. |
-| `Missing` | There is no folder at the path. The model fills when the folder appears. |
+| `Missing` | There is no folder at the path. The model fills when the folder appears. `makeFolder()` makes it in the thread of the model. |
 | `NotAFolder` | There is a file at the path. |
 | `Unreadable` | The user has no right to read the folder, or the disk gives an error. |
 
@@ -1316,6 +1316,10 @@ These cases stay open:
   goes to a chosen app also when it cannot start, so that an editor can repair it.
 - **Location links.** The app for `x-scheme-handler/<scheme>` opens the address. A `file` address or a path opens as a
   document or a folder. When it leads to an app link or to another location link, the error is `RefusedApp`.
+- **Addresses.** `openAddress()` opens an address that is in no file, such as a web page or `trash:///`, with the
+  default app of its scheme. Without one, or when it takes only paths, the default app of `fallbackType` opens the
+  address. The trash needs `inode/directory` there. The work is in the thread of the object, so the program does not wait
+  for a portal. A path and a `file` address give `RefusedAddress`. The address is the `fileName` of a failure.
 - **Always use this app.** `setDefaultApp()` changes only `$XDG_CONFIG_HOME/mimeapps.list`. It puts the app in front of
   the defaults of the type, and takes it out of the removed associations. Some programs ask for an association. So it
   adds one when the app has none with the type itself, also when it has one with a parent. Each other byte stays, and so

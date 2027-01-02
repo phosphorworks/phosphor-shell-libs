@@ -54,4 +54,7 @@ struct OpenTarget
                                                                     const QByteArray& fileName,
                                                                     const QList<QByteArray>& languages);
 
+/// Judges an address that is in no file. A path or a `file` address gives `RefusedAddress`.
+[[nodiscard]] std::expected<OpenTarget, OpenProblem> findAddressTarget(const QString& address);
+
 } // namespace PhosphorServiceFiles

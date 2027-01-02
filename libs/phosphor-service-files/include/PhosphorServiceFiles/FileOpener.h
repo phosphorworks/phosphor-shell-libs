@@ -28,7 +28,7 @@ struct FileOpenResult;
 /// A file goes to its app as a path or as a `file` address, and it is never
 /// executed. A `.desktop` file of an app is an app link: `open()` starts it as
 /// `AppLinks::launch()` does, and only when the user allowed it. A location
-/// link opens its address.
+/// link opens its address. `openAddress()` opens one that is in no file.
 ///
 /// Each call returns at once with an id. The calls run in a thread of their
 /// own, one after the other, and each one gives `finished()` with its id. The
@@ -52,6 +52,7 @@ public:
         Open,
         ListApps,
         SetDefaultApp,
+        OpenAddress,
     };
     Q_ENUM(Operation)
 
@@ -74,7 +75,7 @@ public:
         RefusedApp,
         /// The store of the approvals cannot be used.
         StoreUnusable,
-        /// The address of the location link is not valid.
+        /// The address is not valid. Or `openAddress()` got a file.
         RefusedAddress,
         /// No installed app opens this type.
         NoApp,
@@ -134,6 +135,12 @@ public:
     /// token is good for one start.
     Q_INVOKABLE quint64 open(const QByteArrayList& fileNames, const QString& appId = {},
                              const QString& activationToken = {});
+    /// Opens an address, such as a web page or "trash:///", with the default app of its scheme. When there is none, or
+    /// when it takes only paths, the default app of `fallbackType` opens the address, such as the file manager for
+    /// "inode/directory". It uses no folder. It refuses a path and a `file` address, because `open()` checks files. The
+    /// address is the `fileName` of a failure, in UTF-8.
+    Q_INVOKABLE quint64 openAddress(const QString& address, const QString& fallbackType = {},
+                                    const QString& activationToken = {});
     /// Lists the apps for the entries. With several entries, `apps` has only
     /// the apps for all of them.
     Q_INVOKABLE quint64 listApps(const QByteArrayList& fileNames);
@@ -195,7 +202,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileOpenFailure
     Q_PROPERTY(QString appName MEMBER appName)
 
 public:
-    /// The exact bytes of the name that the call gave.
+    /// The exact bytes of the name that the call gave, or the address.
     QByteArray fileName;
     FileOpener::Error error = FileOpener::Error::NoError;
     /// In English, for a log.
@@ -235,7 +242,7 @@ public:
     /// The entries that were not opened, or that have no list of apps, in the
     /// order of the call.
     QList<FileOpenFailure> failures;
-    /// Only for `Open`: how many programs started.
+    /// For `Open` and `OpenAddress`: how many programs started.
     int startCount = 0;
     /// For `ListApps`, the type of the entries for `setDefaultApp()`. It is
     /// empty when they have more than one. For a web address, it is a type such
