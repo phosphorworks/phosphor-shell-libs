@@ -60,10 +60,10 @@ import "transfertexts.js" as Texts
 //   targetFolder   as in `failures`, for the desktop folder
 //   fileNames      the names of all items as the app gave them, for a second try
 //
-// A new link that failed has only these values. The app removes the task when the user tries again in the dialog:
+// A new link that failed has only these values. The app removes the task when the user asks for the link again:
 //
 //   id             as above, and another one for each try
-//   link           "app" or "location"
+//   link           "app", "location", or "file" for a link to an icon
 //   label          the name for the link, safe to show
 //   cause          as in `failures`
 //

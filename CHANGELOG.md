@@ -165,6 +165,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: `AppearanceStore::saveProblem()` tells a full disk, a read-only disk and a missing right apart.
   (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells why a picture did not become the wallpaper, in a task with `isWallpaper`.
+  A task with the `link` `"file"` tells why a link to an icon is not made.
   `IconMenu.canPin` is false for an app link whose app is not installed. Then the user can only unpin it.
   (phosphorworks/workspace#287)
 - phosphor-service-files: `FileOpenFailure::appName` is the name of the app that did not start.

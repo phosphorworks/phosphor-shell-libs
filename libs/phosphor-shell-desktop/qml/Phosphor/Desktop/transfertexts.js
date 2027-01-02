@@ -13,7 +13,7 @@ function isOver(task) {
 
 function transferTitle(task) {
     if (task.link)
-        return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
+        return task.link === "app" ? qsTr("Link to an app") : task.link === "file" ? qsTr("Make a link") : qsTr("Link to a location");
     if (task.make)
         return _makeTitle(task.make);
     if (task.isWallpaper)

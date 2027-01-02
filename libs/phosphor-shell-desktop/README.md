@@ -389,12 +389,12 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   | `targetFolder` | `targetFolder` of the failure, as for a copy | For example "The desktop folder was moved. Archive.zip is not made. A hidden part of Archive.zip stays in it." With `"moved"` and `"deleted"`, there is no "Try again". |
 
   "Try again" gives `retried()` with all of `fileNames`, because the archive needs each item.
-- **A new link that failed** is a task with only `id`, `link` ("app" or "location"), `label` and `cause`. For example,
-  the card says "The disk is full. The link to Studio server is not made." A new link that works is no task. The user
-  can type or paste any text as the name, so the app makes `label` safe to show, as each other name.
-- **The second try of a link** is in its dialog, so the card has no "Try again" for it. When the dialog asks again, the
-  app removes the old task, because its sentence is not true after a good try. After another failure, it adds a task
-  with a new `id`. Thus a screen reader hears that too.
+- **A new link that failed** is a task with only `id`, `link` ("app", "location" or "file"), `label` and `cause`. For
+  example, the card says "The disk is full. The link to Studio server is not made." A new link that works is no task.
+  The user can type or paste any text as the name, so the app makes `label` safe to show, as each other name.
+- **The second try of a link** is in its dialog, or in the menu of the icon for `"file"`. So the card has no "Try again"
+  for it. When the user asks again, the app removes the old task, because its sentence is not true after a good try.
+  After another failure, it adds a task with a new `id`. Thus a screen reader hears that too.
 - **A new folder or file that failed** is a task with only `id`, `make`, `cause` and, for a template, `label`. `make` is
   `"folder"`, `"textFile"` or `"template"`. The card says for example "The disk is full. The new folder is not made."
   or "The disk is full. Letter.odt is not made." For a template, give the first one of `hiddenNames` as `hiddenRest`,
