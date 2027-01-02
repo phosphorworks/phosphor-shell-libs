@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell: `ScreenModel` no longer reads the screen of a primary monitor that went away, and
+  `PerScreenPanels` makes no panel for such a row. Before, the shell crashed when the primary monitor went away.
+  (phosphorworks/workspace#486)
 - phosphor-service-sni: a tray app that starts after the host took over `org.kde.StatusNotifierWatcher` from a different
   shell shows its item. The host did not register with its own watcher then. Thus the watcher told that there is no
   host, and some apps, such as Chromium, waited for one.
