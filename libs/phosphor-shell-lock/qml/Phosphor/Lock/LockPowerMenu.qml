@@ -278,9 +278,9 @@ Item {
         // Past a program, the system needs a password, and its question cannot show here.
         acceptText: root.failure !== "" || !root.ending?.onlyApps ? "" : root.asked === "reboot" ? qsTr("Restart anyway") : qsTr("Shut down anyway")
         rejectText: root.failure !== "" ? qsTr("Close") : qsTr("Cancel")
-        // The button with the keyboard can go when a program starts to block.
+        // The button with the keyboard can go when a program starts to block. The card then shows the ring of the button.
         onAcceptTextChanged: if (visible && acceptText === "")
-            forceActiveFocus()
+            forceActiveFocus(Window.activeFocusItem?.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason)
         // The other keys would go to the password below the message.
         Keys.onPressed: event => event.accepted = event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab
         onAccepted: root.goOn()

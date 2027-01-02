@@ -209,6 +209,14 @@ private Q_SLOTS:
         s.key(Qt::Key_Space);
         QCOMPARE(s.asked(), QStringList());
         QVERIFY(s.dialog->hasActiveFocus());
+        // The switch showed the focus ring, so the card shows it.
+        QVERIFY(s.dialog->property("visualFocus").toBool());
+
+        s.set("facts", app(false));
+        s.named(u"switch"_s)->forceActiveFocus(Qt::MouseFocusReason);
+        s.set("facts", facts);
+        QVERIFY(s.dialog->hasActiveFocus());
+        QVERIFY(!s.dialog->property("visualFocus").toBool());
     }
 
     void theKeysCloseIt()
