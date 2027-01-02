@@ -1671,6 +1671,10 @@ private Q_SLOTS:
         QTest::addRow("terminal in a folder icon")
             << QVariantMap{{u"open"_s, u"terminal"_s}, {u"label"_s, u"Projects"_s}, {u"cause"_s, u"folderUnusable"_s}}
             << u"Open a terminal here"_s << u"The folder Projects is not available."_s;
+        QTest::newRow("web page, no browser") << QVariantMap{{u"open"_s, u"webPage"_s}, {u"cause"_s, u"noApp"_s}}
+                                              << u"Open a web page"_s << u"No web browser is installed."_s;
+        QTest::newRow("web page, other") << QVariantMap{{u"open"_s, u"webPage"_s}, {u"cause"_s, u"other"_s}}
+                                         << u"Open a web page"_s << u"An error occurred. The page is not opened."_s;
 
         const auto several = [](const char* open, const char* label, int failed, const char* cause, const char* text) {
             QTest::addRow("several, %s, %s, %d", open, cause, failed)

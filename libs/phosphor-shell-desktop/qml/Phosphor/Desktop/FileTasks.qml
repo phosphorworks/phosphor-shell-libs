@@ -102,7 +102,8 @@ import "transfertexts.js" as Texts
 //   id             as above, and another one for each try
 //   open           "file", or "app" when the first item that failed is an app link. "terminal" for a terminal in a
 //                  folder, which has only `appName`, `cause` and `label` beside it. `label` is then the folder icon, and
-//                  empty for the desktop folder itself.
+//                  empty for the desktop folder itself. "webPage" for a page that a shell opens, which has only `cause`
+//                  beside it: "noApp" when no app opens it, or "other".
 //   count, failed  how many items the user opened, and how many of them did not open
 //   label          the name of the first item that failed, safe to show
 //   appName        the app that did not start with this file, safe to show. Empty when it is not known.
