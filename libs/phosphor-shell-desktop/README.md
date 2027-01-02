@@ -315,7 +315,7 @@ each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
 `IconMenu.openFor(selection, position)` reads the roles `kind`, `label`, `isSymlink` and `mayLaunch` of the selected
 icons at that moment, and shows the menu for them. Each signal asks the app for one action on `selection.names`.
 
-- **What is possible:** `apps`, `appActions`, `canPaste`, `pinned` and `trashIsEmpty`. The app sets them for the present
+- **What is possible:** `apps`, `appActions`, `canPaste`, `pinned`, `canPin` and `trashIsEmpty`. The app sets them for the present
   selection.
 - **The names** in `apps` and `appActions` come from other programs. They must be safe to show, as `label`.
 - **An app that the user did not allow** has a dim "Open", and so do its actions. With one in the selection, "Open all"

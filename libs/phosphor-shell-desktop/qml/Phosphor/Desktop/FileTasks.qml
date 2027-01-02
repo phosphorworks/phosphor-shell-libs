@@ -92,8 +92,9 @@ import "transfertexts.js" as Texts
 // An open of files or a start of an app that failed has only these values:
 //
 //   id             as above, and another one for each try
-//   open           "file", or "app" when the first item that failed is an app link. "terminal" for a terminal in the
-//                  desktop folder, which has only `appName` and `cause` beside it.
+//   open           "file", or "app" when the first item that failed is an app link. "terminal" for a terminal in a
+//                  folder, which has only `appName`, `cause` and `label` beside it. `label` is then the folder icon, and
+//                  empty for the desktop folder itself.
 //   count, failed  how many items the user opened, and how many of them did not open
 //   label          the name of the first item that failed, safe to show
 //   appName        the app that did not start with this file, safe to show. Empty when it is not known.
