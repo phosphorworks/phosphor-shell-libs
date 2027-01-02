@@ -143,6 +143,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-launcher: `AppsProvider::prepare()` looks up an app in another thread and starts nothing. A disk
   that does not answer does not hold the interface in this look-up. `PreparedStart::start()` takes the activation token
   and starts the app. A `StartFailure` tells if the program, the terminal or the working folder is missing.
+  `entriesOf()` gives the installed apps of a category in a stable order.
   (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopIcons` shows the icons of one monitor, with previews of pictures, three sizes, a
   selection frame, keys and a field for a rename. `IconSelection` is the selection of all monitors. The view asks the
@@ -153,7 +154,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   trash. A task with `make` has the kind of the new one, and a task with `isTrash` has the number of the items that
   failed. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells why a file is not opened or an app is not started. A task with `open` has the
-  name of the item and of the app. A rename of one item that failed has a card too. (phosphorworks/workspace#287)
+  name of the item and of the app. With `"terminal"`, it tells why no terminal opened in the desktop folder. A rename
+  of one item that failed has a card too. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileOpenFailure::appName` is the name of the app that did not start.
   `FileActionResult::undoNames` has the names of the entries of an undo, also when it failed. Thus an app can name them
   to the user. (phosphorworks/workspace#287)

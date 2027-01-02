@@ -119,6 +119,9 @@ public:
     // reference handed out here would dangle across any turn of the event
     // loop, which is exactly what a host showing a grid would do with it.
     [[nodiscard]] QList<DesktopEntry> entries() const;
+    /// Those of `entries()` with this category of the Desktop Menu Specification, such as "TerminalEmulator". They are
+    /// in the order of their ids, so the first one stays the same until an app comes or goes.
+    [[nodiscard]] QList<DesktopEntry> entriesOf(const QString& category) const;
 
     // Re-walk the directories now. Also triggered by the directory watcher,
     // through a short debounce.

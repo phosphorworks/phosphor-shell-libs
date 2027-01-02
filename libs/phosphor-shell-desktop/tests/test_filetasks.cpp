@@ -1623,7 +1623,7 @@ private Q_SLOTS:
         };
         file("noProgram", u"Kate"_s, "notes.txt is not opened. Kate is not installed.");
         file("noProgram", {}, "An error occurred. notes.txt is not opened.");
-        file("noTerminal", u"Kate"_s, "notes.txt is not opened. Kate needs a terminal, and no terminal is installed.");
+        file("noTerminal", u"Kate"_s, "notes.txt is not opened. Kate needs a terminal, and no terminal is set up.");
         file("noTerminal", {}, "An error occurred. notes.txt is not opened.");
         file("missing", {}, "notes.txt is not opened. It is not on the desktop any more.");
         file("targetMissing", {}, "The original does not exist. notes.txt is not opened.");
@@ -1639,9 +1639,22 @@ private Q_SLOTS:
                 << u"Start Kate"_s << QString::fromLatin1(text);
         };
         app("noProgram", "Kate is not started. Its program is not installed.");
-        app("noTerminal", "Kate is not started. Kate needs a terminal, and no terminal is installed.");
+        app("noTerminal", "Kate is not started. Kate needs a terminal, and no terminal is set up.");
         app("noPermission", "You do not have permission. Kate is not started.");
         app("other", "An error occurred. Kate is not started.");
+
+        const auto terminal = [](const char* cause, const QString& app, const char* text) {
+            QTest::addRow("terminal, %s, %s", cause, qPrintable(app))
+                << QVariantMap{{u"open"_s, u"terminal"_s},
+                               {u"appName"_s, app},
+                               {u"cause"_s, QString::fromLatin1(cause)}}
+                << u"Open a terminal here"_s << QString::fromLatin1(text);
+        };
+        terminal("noTerminal", u"zsh"_s, "No terminal is set up.");
+        terminal("noProgram", u"zsh"_s, "zsh is not installed.");
+        terminal("noProgram", {}, "An error occurred.");
+        terminal("folderUnusable", u"zsh"_s, "The desktop folder is not available.");
+        terminal("other", u"zsh"_s, "An error occurred.");
 
         const auto several = [](const char* open, const char* label, int failed, const char* cause, const char* text) {
             QTest::addRow("several, %s, %s, %d", open, cause, failed)
@@ -1660,9 +1673,9 @@ private Q_SLOTS:
                 "notes.txt is not opened. It is not on the desktop any more. 2 of 3 items are not opened.");
         several("file", "notes.txt", 2, "targetMissing", "The original does not exist. 2 of 3 items are not opened.");
         several("file", "notes.txt", 2, "noTerminal",
-                "Writer needs a terminal, and no terminal is installed. 2 of 3 items are not opened.");
+                "Writer needs a terminal, and no terminal is set up. 2 of 3 items are not opened.");
         several("app", "Kate", 2, "noTerminal",
-                "Kate needs a terminal, and no terminal is installed. 2 of 3 items are not opened.");
+                "Kate needs a terminal, and no terminal is set up. 2 of 3 items are not opened.");
         several("app", "Kate", 1, "noProgram",
                 "Kate is not started. Its program is not installed. 1 of 3 items is not opened.");
         QTest::newRow("name with a mark of the text")

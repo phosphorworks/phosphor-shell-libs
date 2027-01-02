@@ -437,14 +437,27 @@ function _openCause(cause) {
 }
 
 function _openTitle(task) {
+    if (task.open === "terminal")
+        return qsTr("Open a terminal here");
     if ((task.count ?? 1) > 1)
         return Texts.fill(qsTr("Open %1"), Texts.items(task.count));
     return Texts.fill(task.open === "app" ? qsTr("Start %1") : qsTr("Open %1"), task.label ?? "");
 }
 
+// The title tells what did not work, so the reason is enough.
+function _terminalText(task) {
+    if (task.cause === "noTerminal")
+        return qsTr("No terminal is set up.");
+    if (task.cause === "noProgram" && (task.appName ?? "") !== "")
+        return Texts.fill(qsTr("%1 is not installed."), task.appName);
+    return _openCause(task.cause);
+}
+
 // The reason of the first item that did not open, and for several items how many did not open. A cause that the other
 // cards have too comes first.
 function _openText(task) {
+    if (task.open === "terminal")
+        return _terminalText(task);
     const isSeveral = (task.count ?? 1) > 1;
     const name = task.label ?? "";
     const one = Texts.fill(task.open === "app" ? qsTr("%1 is not started.") : qsTr("%1 is not opened."), name);
@@ -460,7 +473,7 @@ function _openText(task) {
     } else if (task.cause === "noProgram" && app !== "") {
         reason = Texts.fill(qsTr("%1 is not installed."), app);
     } else if (task.cause === "noTerminal" && app !== "") {
-        reason = Texts.fill(qsTr("%1 needs a terminal, and no terminal is installed."), app);
+        reason = Texts.fill(qsTr("%1 needs a terminal, and no terminal is set up."), app);
     } else if (task.cause === "missing") {
         reason = qsTr("It is not on the desktop any more.");
         needsName = true;

@@ -417,6 +417,9 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   opened. Kate is not installed." or "Kate is not started. Its program is not installed." For several items it has one
   reason, that of the first one, and then "2 of 3 items are not opened." The sentence with the name stays before a
   reason with "It" or "Its". The card has no "Try again", because the user opens the item again on the desktop.
+- **A terminal that did not open** in the desktop folder is a task with only `id`, `open`, `appName` and `cause`. `open`
+  is `"terminal"`, and `appName` is the program that did not start. The card has the title "Open a terminal here", and
+  says for example "No terminal is set up."
 - **A link to open that leads to no file** is still on the desktop, so its cause is `"targetMissing"` and not
   `"missing"`. In phosphor-service-files, both have the error `FileMissing`. Look if the entry is in the folder.
 - **A type that no app opens** is no failure for the card. The app asks which app to use, and does not count this item
