@@ -40,6 +40,8 @@ struct IconTable
         QPersistentModelIndex source;
         /// Until when expect() can still give it a place.
         QDeadlineTimer newUntil;
+        /// It is in the first free cell, and nobody asked for this cell.
+        bool isInFirstFree = false;
     };
 
     struct Rename
@@ -78,6 +80,7 @@ struct IconTable
     {
         Placement place;
         QDeadlineTimer deadline;
+        bool isInFirstFree = false;
     };
 
     /// Where each icon was with these monitors, for the time they come back.
@@ -167,6 +170,9 @@ struct IconTable
 private:
     [[nodiscard]] std::vector<Placement> places() const;
     [[nodiscard]] bool isTaken(const Placement& place) const;
+    /// A file can be away for a moment, such as during a "Replace". An icon that got its cell in that time finds
+    /// another one, when it is a new file with no cell of its own, or only a guest there.
+    void giveBack(const Placement& place);
     void renumber();
     void savePlace(const Entry& entry);
     /// The files that are gone lose their saved place when one of these entries

@@ -18,7 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-widgets: `NameOrder.compare(a, b)` compares two names in the order that a person expects, for the
   `sort()` of a list in QML.
 - phosphor-shell-desktop: `DesktopPlaces.isSorted()` tells if the icons are in the sort order, for the check mark in the
-  menu "Sort by". (phosphorworks/workspace#287)
+  menu "Sort by". An icon keeps its cell when its file is away for a moment and a new file comes just then, as during a
+  "Replace". (phosphorworks/workspace#287)
 - phosphor-service-files: a new library that reads the desktop folder of the user (`XDG_DESKTOP_DIR`).
   `DesktopFolderModel` is a sorted list model that follows the changes of other programs. It shows no file when the
   desktop folder is the home folder, and `state` and `reason` tell why. (phosphorworks/workspace#287)
