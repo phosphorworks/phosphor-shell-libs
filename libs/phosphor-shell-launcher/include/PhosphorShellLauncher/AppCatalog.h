@@ -71,6 +71,8 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool isEmpty() const noexcept;
+    /// The other list has the same apps, in the same order, with the same name, icon, window class, categories and
+    /// command (`exec`, `path` and `terminal`).
     [[nodiscard]] bool matchesSummary(const QList<DesktopEntry>& other) const noexcept;
     [[nodiscard]] QList<DesktopEntry> entries() const;
 

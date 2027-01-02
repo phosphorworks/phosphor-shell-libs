@@ -178,6 +178,16 @@ void TestAppCatalog::generationalHandlesInvalidateAcrossReplaceAll()
     DesktopEntry iconChanged = makeEntry(QStringLiteral("firefox"), QStringLiteral("Firefox"));
     iconChanged.icon = QStringLiteral("different-icon");
     QVERIFY(!catalog.matchesSummary({iconChanged, makeEntry(QStringLiteral("kitty"), QStringLiteral("kitty"))}));
+    // The command decides if a link on the desktop is a link to the app.
+    DesktopEntry commandChanged = makeEntry(QStringLiteral("firefox"), QStringLiteral("Firefox"));
+    commandChanged.exec = QStringLiteral("/opt/another/firefox");
+    QVERIFY(!catalog.matchesSummary({commandChanged, makeEntry(QStringLiteral("kitty"), QStringLiteral("kitty"))}));
+    DesktopEntry pathChanged = makeEntry(QStringLiteral("firefox"), QStringLiteral("Firefox"));
+    pathChanged.path = QStringLiteral("/opt/another");
+    QVERIFY(!catalog.matchesSummary({pathChanged, makeEntry(QStringLiteral("kitty"), QStringLiteral("kitty"))}));
+    DesktopEntry terminalChanged = makeEntry(QStringLiteral("firefox"), QStringLiteral("Firefox"));
+    terminalChanged.terminal = !terminalChanged.terminal;
+    QVERIFY(!catalog.matchesSummary({terminalChanged, makeEntry(QStringLiteral("kitty"), QStringLiteral("kitty"))}));
 
     catalog.replaceAll({makeEntry(QStringLiteral("kate"), QStringLiteral("Kate"))});
     QCOMPARE(catalog.size(), std::size_t{1});

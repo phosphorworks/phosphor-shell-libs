@@ -884,6 +884,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-launcher: `AppsProvider::entriesChanged()` also comes when only the command of an app changed.
+  (phosphorworks/workspace#457)
 - phosphor-shell-bar: the heading of the calendar has the year before the month where the long date of the language does,
   such as in Japanese. ([workspace#373](https://github.com/phosphorworks/workspace/issues/373))
 - phosphor-shell-bar: the calendar names the month and the days in the language of the locale. Before, the heading and

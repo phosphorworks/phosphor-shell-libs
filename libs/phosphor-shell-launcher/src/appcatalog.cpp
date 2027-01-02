@@ -212,7 +212,7 @@ bool AppCatalog::matchesSummary(const QList<DesktopEntry>& other) const noexcept
         const DesktopEntry& a = m_entries[i];
         const DesktopEntry& b = other.at(static_cast<qsizetype>(i));
         if (a.id != b.id || a.name != b.name || a.icon != b.icon || a.startupWMClass != b.startupWMClass
-            || a.categories != b.categories) {
+            || a.categories != b.categories || a.exec != b.exec || a.path != b.path || a.terminal != b.terminal) {
             return false;
         }
     }
