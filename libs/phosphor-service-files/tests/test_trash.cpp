@@ -772,10 +772,13 @@ private Q_SLOTS:
     {
         QFETCH(bool, isWhole);
         QVERIFY(put(at("a"), "text"));
-        QCOMPARE(move({"a"}).error, FileActionError::NoError);
+        QVERIFY(put(at("b"), "text"));
+        QCOMPARE(move({"b", "a"}).error, FileActionError::NoError);
         clear(isWhole ? trash() : trash() + "/files/a");
-        QCOMPARE(undo().error, FileActionError::NotInTrash);
-        QCOMPARE(names(desktop()), List());
+        const FileActionResult undone = undo();
+        QCOMPARE(undone.error, FileActionError::NotInTrash);
+        QCOMPARE(undone.undoNames, (List{"b", "a"}));
+        QCOMPARE(names(desktop()), isWhole ? List() : List{"b"});
         QCOMPARE(exists(trash()), !isWhole);
     }
 

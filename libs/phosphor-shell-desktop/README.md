@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog` | The question when a name is taken. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames and undos that failed, and a trash that is not empty. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames, undos and opens that failed, and a trash that is not empty. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -396,6 +396,18 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **A rename of several items** is a task with only `id`, `isRename`, `count`, `done` and `cause`. It comes only when at
   least one item has no new name. The card then says for example "Another program changed the files. 2 of 3 items have a
   new name." It has no "Try again". When the rename field shows the error, the app adds no task.
+- **A rename of one item** that failed when the field is gone is the same task with a `count` of 1 and its `label`. The
+  card then has the title "Rename notes.txt" and only the sentence of the `cause`, as the field would show it. For a
+  name that is taken, the cause is `"nameTaken"`.
+- **An open that failed** is a task with only `id`, `open`, `count`, `failed`, `label`, `appName` and `cause`. `open` is
+  `"app"` when the first item that failed is an app link, else `"file"`. The card says for example "notes.txt is not
+  opened. Kate is not installed." or "Kate is not started. Its program is not installed." For several items it has one
+  reason, that of the first one, and then "2 of 3 items are not opened." The sentence with the name stays before a
+  reason with "It" or "Its". The card has no "Try again", because the user opens the item again on the desktop.
+- **A link to open that leads to no file** is still on the desktop, so its cause is `"targetMissing"` and not
+  `"missing"`. In phosphor-service-files, both have the error `FileMissing`. Look if the entry is in the folder.
+- **A type that no app opens** is no failure for the card. The app asks which app to use, and does not count this item
+  in `failed`. The other values come from the first item with another error. Without one, the app adds no task.
 - **An undo that failed** is a task with only `id`, `undo`, `label`, `cause`, `inTrash` and `failures`, or with `count`
   and `done` for several items. For a copy, `failures` has the items whose replaced file did not come back. The card
   says for example "Another program changed the files. The rename of notes.txt is not undone." or "Another program

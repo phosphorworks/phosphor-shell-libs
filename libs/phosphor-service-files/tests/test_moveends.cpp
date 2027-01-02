@@ -757,13 +757,16 @@ private Q_SLOTS:
         (*m_actions)->cancel(id);
         gate.goOn.release();
         QVERIFY(isReached);
-        ENDS(m_actions->actions.wait(id), Canceled);
+        const FileActionResult canceled = m_actions->actions.wait(id);
+        ENDS(canceled, Canceled);
+        QCOMPARE(canceled.undoNames, all);
         QCOMPARE(names(desktop()), (List{"a", "b", "c"}));
         QVERIFY((*m_actions)->canUndo());
         QCOMPARE((*m_actions)->undoAction(), isCopy ? FileAction::Copy : FileAction::Move);
         const FileActionResult undone = undo();
         ENDS(undone, NoError);
         QCOMPARE(undone.fileNames, (List{"a", "b", "c"}));
+        QCOMPARE(undone.undoNames, (List{"a", "b", "c"}));
         QCOMPARE(names(from()), all);
         QCOMPARE(names(desktop()), List{"a"});
         QCOMPARE(content(at("a")), QByteArray("old"));

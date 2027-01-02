@@ -351,12 +351,39 @@ std::optional<UndoStep> ActionRunner::takeStep()
     return step;
 }
 
+namespace {
+
+/// The names for `FileActionResult::undoNames`. `UndoTask` has those of a copy and a move.
+QByteArrayList namesOf(const UndoStep& step)
+{
+    QByteArrayList names;
+    if (const auto* const made = std::get_if<MadeEntry>(&step.change)) {
+        names.append(made->name);
+    } else if (const auto* const renamed = std::get_if<RenamedEntry>(&step.change)) {
+        names.append(renamed->to);
+    } else if (const auto* const several = std::get_if<RenameUndo>(&step.change)) {
+        for (const RenamedEntry& entry : several->entries) {
+            names.append(entry.to);
+        }
+    } else if (const auto* const trashed = std::get_if<std::vector<TrashedEntry>>(&step.change)) {
+        for (const TrashedEntry& entry : *trashed) {
+            names.append(entry.name);
+        }
+    }
+    return names;
+}
+
+} // namespace
+
 FileActionResult ActionRunner::undo(const ActionRequest& request, const std::optional<UndoStep>& step)
 {
     FileActionResult result;
     result.id = request.id;
     result.isUndo = true;
     result.action = step ? step->action : FileAction::NoAction;
+    if (step) {
+        result.undoNames = namesOf(*step);
+    }
     return resultOf(std::move(result), undoStep(request, step));
 }
 

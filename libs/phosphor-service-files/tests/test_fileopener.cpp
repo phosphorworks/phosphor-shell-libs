@@ -507,6 +507,7 @@ private Q_SLOTS:
         const FileOpenResult result = open({text, "other.txt"});
         QCOMPARE(errorsOf(result), QList<Error>{Error::NotForThisApp});
         QCOMPARE(result.failures[0].fileName, text);
+        QCOMPARE(result.failures[0].appName, QString());
         QCOMPARE(takeArguments(), (QByteArrayList{"text", entryPath("other.txt")}));
     }
 
@@ -658,6 +659,7 @@ private Q_SLOTS:
 
         FileOpenResult result = open(names);
         QCOMPARE(errorsOf(result), (QList<Error>{Error::ProgramMissing, Error::ProgramMissing}));
+        QCOMPARE(result.failures[1].appName, QStringLiteral("Bus"));
 
         QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("app"));
         BusApp app;
@@ -700,6 +702,7 @@ private Q_SLOTS:
         QTest::newRow("no folder") << QByteArray("app %f") << QByteArray("Path=/no/such/folder\n")
                                    << Error::WorkingFolderMissing;
         QTest::newRow("no terminal") << QByteArray("app %f") << QByteArray("Terminal=true\n") << Error::NoTerminal;
+        QTest::newRow("no program format") << QByteArray("text %f") << QByteArray() << Error::StartFailed;
     }
 
     void faultsOfTheApp()
@@ -707,11 +710,16 @@ private Q_SLOTS:
         QFETCH(const QByteArray, exec);
         QFETCH(const QByteArray, more);
         QFETCH(const Error, error);
+        // A shell would run it as a script.
+        QVERIFY(putAt(root() + "/bin/text", "app started-by-a-shell\n"));
+        QCOMPARE(::chmod(QByteArray(root() + "/bin/text").constData(), 0700), 0);
         QVERIFY(install("bad", exec, "image/png;", more));
         QVERIFY(put("a.png"));
         QVERIFY(put("b.png"));
         const FileOpenResult result = open({"a.png", "b.png"}, QStringLiteral("bad.desktop"));
         QCOMPARE(errorsOf(result), (QList<Error>{error, error}));
+        QCOMPARE(result.failures[0].appName, QStringLiteral("BAD"));
+        QCOMPARE(result.failures[1].appName, QStringLiteral("BAD"));
         QCOMPARE(result.startCount, 0);
         QVERIFY(nothingStarted());
     }
@@ -902,7 +910,9 @@ private Q_SLOTS:
         QVERIFY(put("a.desktop", appLink("tool x")));
         QVERIFY(allow("a.desktop"));
         QCOMPARE(::unlink(QByteArray(root() + "/bin/tool").constData()), 0);
-        QCOMPARE(open({"a.desktop"}).error, Error::ProgramMissing);
+        const FileOpenResult gone = open({"a.desktop"});
+        QCOMPARE(gone.error, Error::ProgramMissing);
+        QCOMPARE(gone.failures.value(0).appName, QString());
         QCOMPARE(open({"a.desktop"}, editor).error, Error::NoError);
         QCOMPARE(takeArguments(), (QByteArrayList{"editor", entryPath("a.desktop")}));
         const FileOpenResult listed = wait(m_opener->listApps({"a.desktop"}));

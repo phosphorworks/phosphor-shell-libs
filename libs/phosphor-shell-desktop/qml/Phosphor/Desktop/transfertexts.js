@@ -6,16 +6,18 @@
 .pragma library
 .import "texts.js" as Texts
 
-// A new link, a rename, an undo and an emptied trash are a task only when something failed.
+// A new link, a rename, an undo, an open and an emptied trash are a task only when something failed.
 function isOver(task) {
-    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || !!task.link || !!task.undo;
+    return task.isEnded === true || task.isRename === true || task.isEmptyTrash === true || !!task.link || !!task.undo || !!task.open;
 }
 
 function transferTitle(task) {
     if (task.link)
         return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
+    if (task.open)
+        return _openTitle(task);
     if (task.isRename)
-        return Texts.fill(qsTr("Rename %1"), Texts.items(task.count));
+        return Texts.fill(qsTr("Rename %1"), (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count));
     if (task.isEmptyTrash)
         return qsTr("Empty the trash");
     if (task.undo)
@@ -62,6 +64,8 @@ function _cause(cause, label = "") {
         return qsTr("The file is too large for the disk.");
     case "invalidName":
         return qsTr("The disk does not accept the name.");
+    case "nameTaken":
+        return qsTr("The desktop has a file with this name.");
     case "notSupported":
         return qsTr("The disk has no safe way to do this.");
     case "folderUnusable":
@@ -372,6 +376,55 @@ function _packCause(task) {
 
 function _linkText(cause, name) {
     return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
+}
+
+function _openCause(cause) {
+    switch (cause) {
+    case "folderUnusable":
+        return qsTr("The desktop folder is not available.");
+    case "targetMissing":
+        return _cause("missing");
+    case "noPermission":
+        return _cause(cause);
+    default:
+        return _cause("other");
+    }
+}
+
+function _openTitle(task) {
+    if ((task.count ?? 1) > 1)
+        return Texts.fill(qsTr("Open %1"), Texts.items(task.count));
+    return Texts.fill(task.open === "app" ? qsTr("Start %1") : qsTr("Open %1"), task.label ?? "");
+}
+
+// The reason of the first item that did not open, and for several items how many did not open. A cause that the other
+// cards have too comes first.
+function _openText(task) {
+    const isSeveral = (task.count ?? 1) > 1;
+    const name = task.label ?? "";
+    const one = Texts.fill(task.open === "app" ? qsTr("%1 is not started.") : qsTr("%1 is not opened."), name);
+    const failed = task.failed ?? 1;
+    const count = isSeveral ? Texts.fill(failed === 1 ? qsTr("%1 of %2 items is not opened.") : qsTr("%1 of %2 items are not opened."), failed, task.count) : "";
+    const app = task.open === "app" ? name : task.appName ?? "";
+    let reason = "";
+    // "It" and "its" need the sentence with the name before them, also for several items.
+    let needsName = false;
+    if (task.cause === "noProgram" && task.open === "app") {
+        reason = qsTr("Its program is not installed.");
+        needsName = true;
+    } else if (task.cause === "noProgram" && app !== "") {
+        reason = Texts.fill(qsTr("%1 is not installed."), app);
+    } else if (task.cause === "noTerminal" && app !== "") {
+        reason = Texts.fill(qsTr("%1 needs a terminal, and no terminal is installed."), app);
+    } else if (task.cause === "missing") {
+        reason = qsTr("It is not on the desktop any more.");
+        needsName = true;
+    } else {
+        return _openCause(task.cause) + " " + (isSeveral ? count : one);
+    }
+    if (!isSeveral)
+        return one + " " + reason;
+    return (needsName ? one + " " + reason : reason) + " " + count;
 }
 
 // The cause for a rename or an undo. Another program took the file away, and the text of "missing" is about an original.
@@ -765,6 +818,10 @@ function _moreKept(count) {
 function transferEnd(task) {
     if (task.link)
         return _linkText(_cause(task.cause), task.label ?? "");
+    if (task.open)
+        return _openText(task);
+    if (task.isRename && (task.count ?? 1) === 1)
+        return (task.done ?? 0) > 0 ? "" : _changeCause(task.cause);
     if (task.isRename)
         return _renameText(_changeCause(task.cause), task.done ?? 0, task.count);
     if (task.isEmptyTrash)
@@ -806,7 +863,7 @@ function retryNames(task) {
     const isAway = ["moved", "deleted"].includes(_targetFolder(task));
     if (task.archive)
         return isAway || task.newLabel || _notAgain.includes(task.cause) ? [] : Array.from(task.fileNames ?? []);
-    if (task.undo || task.isEmptyTrash || isAway)
+    if (task.undo || task.open || task.isEmptyTrash || isAway)
         return [];
     return _failures(task).filter(failure => _isMissed(failure) && !_notAgain.includes(failure.cause)).map(failure => failure.fileName);
 }

@@ -1461,10 +1461,110 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    /// The field shows the reason. When the field is gone, the card does.
+    void aRenameOfOneItem()
+    {
+        for (const auto& [cause, text] : {std::pair{u"nameTaken"_s, u"The desktop has a file with this name."_s},
+                                          {u"invalidName"_s, u"The disk does not accept the name."_s},
+                                          {u"missing"_s, u"Another program changed the files."_s}}) {
+            const Listener listener;
+            DialogScene s(kTasks);
+            s.set("tasks", QVariantList{with(failedRename(cause, 0, 1), {{u"label"_s, u"notes.txt"_s}})});
+            s.settle();
+            QCOMPARE(s.texts(), (QStringList{u"Rename notes.txt"_s, text}));
+            QCOMPARE(Listener::heard, QStringList{u"Rename notes.txt. "_s + text});
+            QVERIFY(!s.button(u"Try again"_s));
+            s.click(u"Close Rename notes.txt"_s);
+            QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+            QCOMPARE(s.warnings, QStringList());
+        }
+    }
+
+    void anOpenThatFailed_data()
+    {
+        QTest::addColumn<QVariantMap>("values");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("text");
+        const auto file = [](const char* cause, const QString& app, const char* text) {
+            QTest::addRow("file, %s, %s", cause, qPrintable(app))
+                << QVariantMap{{u"open"_s, u"file"_s}, {u"label"_s, u"notes.txt"_s},
+                               {u"appName"_s, app},    {u"count"_s, 1},
+                               {u"failed"_s, 1},       {u"cause"_s, QString::fromLatin1(cause)}}
+                << u"Open notes.txt"_s << QString::fromLatin1(text);
+        };
+        file("noProgram", u"Kate"_s, "notes.txt is not opened. Kate is not installed.");
+        file("noProgram", {}, "An error occurred. notes.txt is not opened.");
+        file("noTerminal", u"Kate"_s, "notes.txt is not opened. Kate needs a terminal, and no terminal is installed.");
+        file("noTerminal", {}, "An error occurred. notes.txt is not opened.");
+        file("missing", {}, "notes.txt is not opened. It is not on the desktop any more.");
+        file("targetMissing", {}, "The original does not exist. notes.txt is not opened.");
+        file("noPermission", {}, "You do not have permission. notes.txt is not opened.");
+        file("folderUnusable", {}, "The desktop folder is not available. notes.txt is not opened.");
+        file("other", u"Kate"_s, "An error occurred. notes.txt is not opened.");
+        file("", {}, "An error occurred. notes.txt is not opened.");
+        file("noProgram", u"%1 <b>"_s, "notes.txt is not opened. %1 <b> is not installed.");
+
+        const auto app = [](const char* cause, const char* text) {
+            QTest::addRow("app, %s", cause)
+                << QVariantMap{{u"open"_s, u"app"_s}, {u"label"_s, u"Kate"_s}, {u"cause"_s, QString::fromLatin1(cause)}}
+                << u"Start Kate"_s << QString::fromLatin1(text);
+        };
+        app("noProgram", "Kate is not started. Its program is not installed.");
+        app("noTerminal", "Kate is not started. Kate needs a terminal, and no terminal is installed.");
+        app("noPermission", "You do not have permission. Kate is not started.");
+        app("other", "An error occurred. Kate is not started.");
+
+        const auto several = [](const char* open, const char* label, int failed, const char* cause, const char* text) {
+            QTest::addRow("several, %s, %s, %d", open, cause, failed)
+                << QVariantMap{{u"open"_s, QString::fromLatin1(open)},
+                               {u"label"_s, QString::fromLatin1(label)},
+                               {u"appName"_s, u"Writer"_s},
+                               {u"count"_s, 3},
+                               {u"failed"_s, failed},
+                               {u"cause"_s, QString::fromLatin1(cause)}}
+                << u"Open 3 items"_s << QString::fromLatin1(text);
+        };
+        several("file", "notes.txt", 2, "noProgram", "Writer is not installed. 2 of 3 items are not opened.");
+        several("file", "notes.txt", 1, "noPermission", "You do not have permission. 1 of 3 items is not opened.");
+        several("file", "notes.txt", 3, "other", "An error occurred. 3 of 3 items are not opened.");
+        several("file", "notes.txt", 2, "missing",
+                "notes.txt is not opened. It is not on the desktop any more. 2 of 3 items are not opened.");
+        several("file", "notes.txt", 2, "targetMissing", "The original does not exist. 2 of 3 items are not opened.");
+        several("file", "notes.txt", 2, "noTerminal",
+                "Writer needs a terminal, and no terminal is installed. 2 of 3 items are not opened.");
+        several("app", "Kate", 2, "noTerminal",
+                "Kate needs a terminal, and no terminal is installed. 2 of 3 items are not opened.");
+        several("app", "Kate", 1, "noProgram",
+                "Kate is not started. Its program is not installed. 1 of 3 items is not opened.");
+        QTest::newRow("name with a mark of the text")
+            << QVariantMap{{u"open"_s, u"file"_s}, {u"label"_s, u"%1 <b>"_s}, {u"cause"_s, u"missing"_s}}
+            << u"Open %1 <b>"_s << u"%1 <b> is not opened. It is not on the desktop any more."_s;
+    }
+
+    void anOpenThatFailed()
+    {
+        QFETCH(const QVariantMap, values);
+        QFETCH(const QString, title);
+        QFETCH(const QString, text);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{with({{u"id"_s, 7}}, values)});
+        s.settle();
+        QVERIFY(s.dialog->isVisible());
+        QCOMPARE(s.texts(), (QStringList{title, text}));
+        QCOMPARE(Listener::heard, QStringList{title + u". "_s + text});
+        // The user opens the item again on the desktop.
+        QVERIFY(!s.button(u"Try again"_s));
+        s.click(u"Close "_s + title);
+        QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     void aRenameWithNoNewsShowsNoCard()
     {
         DialogScene s(kTasks);
-        for (const QVariantMap& task : {failedRename(u"other"_s, 3, 3), failedRename(u"canceled"_s, 1, 3)}) {
+        for (const QVariantMap& task :
+             {failedRename(u"other"_s, 3, 3), failedRename(u"canceled"_s, 1, 3), failedRename(u"other"_s, 1, 1)}) {
             s.set("tasks", QVariantList{task});
             QVERIFY(!s.dialog->isVisible());
         }

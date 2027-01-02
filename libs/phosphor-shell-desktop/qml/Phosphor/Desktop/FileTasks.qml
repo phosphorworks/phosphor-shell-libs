@@ -6,8 +6,8 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies, the moves and the new archives of the desktop, and what failed of the new links, renames, undos and the
-// emptied trash, as a card at the place of the notifications. It takes no keyboard focus when it shows. A task shows
+// The copies, the moves and the new archives of the desktop, and what failed of the new links, renames, undos, opens and
+// the emptied trash, as a card at the place of the notifications. It takes no keyboard focus when it shows. A task shows
 // while it runs, and after its end only when it has something to tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
@@ -66,12 +66,27 @@ import "transfertexts.js" as Texts
 //   label          the name for the link, safe to show
 //   cause          as in `failures`
 //
-// A rename of several items that failed for at least one of them has only these values:
+// An open of files or a start of an app that failed has only these values:
+//
+//   id             as above, and another one for each try
+//   open           "file", or "app" when the first item that failed is an app link
+//   count, failed  how many items the user opened, and how many of them did not open
+//   label          the name of the first item that failed, safe to show
+//   appName        the app that did not start with this file, safe to show. Empty when it is not known.
+//   cause          why the first item failed: "noProgram", "noTerminal", "missing", "targetMissing", "noPermission",
+//                  "folderUnusable" or "other". "missing" is for an item that is not in the folder any more, and
+//                  "targetMissing" for a link that is there but leads to no file.
+//
+// An item whose type no app opens is not one of these. The app asks which one to use, and does not count it
+// in `failed`.
+//
+// A rename that failed for at least one item has only these values:
 //
 //   id             as above
 //   isRename       true
 //   count, done    how many items the user renamed, and how many of them have a new name
-//   cause          as in `failures`
+//   label          with one item: its name, safe to show
+//   cause          as in `failures`, or "nameTaken" with one item
 //
 // An undo that failed has only these values:
 //

@@ -58,7 +58,8 @@ protected:
     /// Puts what the result does not have yet into it.
     virtual void tellFailure(Failure failed, FileActionResult& result) const = 0;
 
-    /// `entry` is that of the call. Without one, the fault is about the new file.
+    /// `entry` is an entry of the call in the folder. Without one, the fault is about the new file, or about a file
+    /// that is not in the folder.
     [[nodiscard]] std::unexpected<Failure> failure(const CopyFault& fault, const QByteArray& entry = {}) const;
 
     const TransferRequest m_request;

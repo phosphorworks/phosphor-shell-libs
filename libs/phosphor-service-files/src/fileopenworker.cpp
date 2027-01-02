@@ -143,9 +143,17 @@ struct BusStart
     QStringList documents;
 };
 
+/// The name for the user.
+QString shownName(const InstalledApp& app)
+{
+    return displayText(app.file->name.isEmpty() ? QString::fromUtf8(app.id) : app.file->name);
+}
+
 /// One app to start.
 struct Start
 {
+    /// Null for an app link.
+    const InstalledApp* installed = nullptr;
     std::variant<LinkStart, BusStart, LaunchPlan> app;
     QByteArrayList fileNames;
 };
@@ -212,7 +220,7 @@ public:
         }
         std::vector<Start> starts = plan(groups);
         for (const QByteArray& name : std::as_const(links)) {
-            starts.push_back({.app = LinkStart(), .fileNames = {name}});
+            starts.push_back({.installed = nullptr, .app = LinkStart(), .fileNames = {name}});
         }
         if (qsizetype(starts.size()) > kMaxStarts) {
             m_result.failures.clear();
@@ -226,7 +234,7 @@ public:
                 return {};
             }
             if (auto started = run(start); !started) {
-                fail(start.fileNames, started.error());
+                fail(start.fileNames, started.error(), start.installed);
             } else {
                 ++m_result.startCount;
             }
@@ -290,13 +298,17 @@ private:
         return names;
     }
 
-    void fail(const QByteArrayList& names, const OpenProblem& error)
+    /// `app` is the one that did not start.
+    void fail(const QByteArrayList& names, const OpenProblem& error, const InstalledApp* app = nullptr)
     {
         for (const QByteArray& name : names) {
             if (m_result.failures.isEmpty()) {
                 m_result.nameError = error.nameError;
             }
-            m_result.failures.append({.fileName = name, .error = error.error, .reason = displayText(error.reason)});
+            m_result.failures.append({.fileName = name,
+                                      .error = error.error,
+                                      .reason = displayText(error.reason),
+                                      .appName = app ? shownName(*app) : QString()});
         }
     }
 
@@ -355,26 +367,30 @@ private:
             if (group.app->file->exec.isEmpty()) {
                 const QString name = PhosphorDesktopLaunch::busNameOf(decodeUtf8(group.app->path));
                 if (PhosphorDesktopLaunch::isOnTheBus(name)) {
-                    starts.push_back(
-                        {.app = BusStart{.name = name, .documents = group.documents}, .fileNames = group.fileNames});
+                    starts.push_back({.installed = group.app,
+                                      .app = BusStart{.name = name, .documents = group.documents},
+                                      .fileNames = group.fileNames});
                 } else {
                     fail(group.fileNames,
                          {.error = Error::ProgramMissing,
                           .reason = QStringLiteral("The app has only a D-Bus name, and the session bus cannot start %1")
-                                        .arg(name)});
+                                        .arg(name)},
+                         group.app);
                 }
                 continue;
             }
             const auto plans =
                 makeOpenPlans(*group.app->file, locationOf(group.app->path), group.documents, m_request.link.context);
             if (!plans) {
-                fail(group.fileNames, {.error = errorOf(plans.error().error), .reason = plans.error().reason});
+                fail(group.fileNames, {.error = errorOf(plans.error().error), .reason = plans.error().reason},
+                     group.app);
                 continue;
             }
             const bool startsOneForEach = plans->size() == group.fileNames.size();
             for (qsizetype i = 0; i < plans->size(); ++i) {
                 starts.push_back(
-                    {.app = plans->at(i),
+                    {.installed = group.app,
+                     .app = plans->at(i),
                      .fileNames = startsOneForEach ? QByteArrayList{group.fileNames[i]} : group.fileNames});
             }
         }
@@ -462,10 +478,7 @@ private:
     static FileOpenApp shown(const InstalledApp& app, bool isDefault)
     {
         const QString id = QString::fromUtf8(app.id);
-        return {.id = id,
-                .name = displayText(app.file->name.isEmpty() ? id : app.file->name),
-                .icon = app.file->icon,
-                .isDefault = isDefault};
+        return {.id = id, .name = shownName(app), .icon = app.file->icon, .isDefault = isDefault};
     }
 
     const FileOpenRequest& m_request;

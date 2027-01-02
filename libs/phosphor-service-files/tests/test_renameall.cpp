@@ -401,6 +401,7 @@ private Q_SLOTS:
         QVERIFY2(undone.error == FileActionError::NoError, qPrintable(undone.reason));
         QVERIFY(undone.isUndo);
         QCOMPARE(undone.oldNames, expected);
+        QCOMPARE(undone.undoNames, expected);
         QCOMPARE(undone.fileNames, unique);
         std::ranges::sort(unique);
         QCOMPARE(names(desktop()), unique);
