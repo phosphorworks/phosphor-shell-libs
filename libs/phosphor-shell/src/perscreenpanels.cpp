@@ -112,6 +112,11 @@ void PerScreenPanels::build()
 
     const int rows = m_model->rowCount();
     for (int row = 0; row < rows; ++row) {
+        // The output of this row went away, and the model tells it in a moment. A panel with no output would go to the
+        // primary one, as a second panel there.
+        if (const RowData data = readRow(row); data.hasScreenRole && !data.screen) {
+            continue;
+        }
         createRow(row);
     }
 
