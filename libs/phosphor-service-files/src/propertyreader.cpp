@@ -169,6 +169,7 @@ void PropertyReader::readEntries(const PropertyRequest& request)
                                                          &linked);
         const auto sum = more ? addSizes(size, *more) : std::nullopt;
         if (!sum) {
+            Q_EMIT unsized(request.id);
             return;
         }
         size = *sum;

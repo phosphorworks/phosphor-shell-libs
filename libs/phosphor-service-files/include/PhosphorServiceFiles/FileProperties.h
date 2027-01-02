@@ -86,6 +86,9 @@ Q_SIGNALS:
     /// when each part has a size: not for a link, for a part that cannot be read, or for one that is on another mount.
     /// A link inside of a folder counts as 0.
     void sized(quint64 id, quint64 size);
+    /// The read ended, and there is no `sized()` for it. It comes only after a `found()` with no error. An entry that
+    /// goes away during the count also gives it, so a later read can have a size.
+    void unsized(quint64 id);
 
 private:
     class Reads;

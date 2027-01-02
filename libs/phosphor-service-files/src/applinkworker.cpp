@@ -283,18 +283,26 @@ Done launch(const AppLinkRequest& request, AppLinkResult& result)
 }
 
 /// Makes "<baseName>.desktop", or the next free number of it. It never
-/// replaces a file, and gives the name of the new one.
+/// replaces a file, and gives the name of the new one. Dots at the start go
+/// away, because they would hide the file.
 std::expected<QByteArray, AppLinkProblem> makeFile(const AppLinkRequest& request, const QByteArray& content)
 {
     // A name that is too long gets shorter.
     if (const auto valid = checkFileName(request.baseName); !valid && valid.error() != FileNameError::TooLong) {
         return nameProblem(valid.error(), request.baseName.toUtf8());
     }
+    QString visible = request.baseName;
+    while (visible.startsWith(u'.')) {
+        visible.removeFirst();
+    }
+    if (visible.isEmpty()) {
+        return nameProblem(FileNameError::IsDotOrDotDot, request.baseName.toUtf8());
+    }
     const auto folder = openLinkFolder(request);
     if (!folder) {
         return std::unexpected(folder.error());
     }
-    const NumberedName numbered{request.baseName.toUtf8(), kExtension.toByteArray()};
+    const NumberedName numbered{visible.toUtf8(), kExtension.toByteArray()};
     QByteArray name;
     Descriptor file;
     int error = EEXIST;

@@ -63,7 +63,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
   (phosphorworks/workspace#287)
 - phosphor-service-files: `FileProperties` tells the type, the rights and the size of one or several entries, for a
-  dialog. `sized()` comes only for a complete size, and nothing comes after `stop()` or a new `read()`.
+  dialog. `sized()` comes only for a complete size, else `unsized()` comes. Nothing comes after `stop()` or a new
+  `read()`.
   (phosphorworks/workspace#287)
 - phosphor-service-files: `TemplateList` has the templates of the user (`XDG_TEMPLATES_DIR`), and
   `FileActions::makeFromTemplate()` makes a new file from one. (phosphorworks/workspace#287)
@@ -116,8 +117,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not
   count for `mayLaunch`. A symbolic link to an app of the system that only root can change needs no approval.
   `terminalCommand` is the terminal of the shell, and an app does not get the variables in `removedVariables`.
-  `AppLinks` also makes links to apps and to locations. The links of Wine start too. Their `Exec` line breaks the
-  specification, and `AppLinkInfo::hasFaultyLine` tells the question about it. (phosphorworks/workspace#287)
+  `AppLinks` also makes links to apps and to locations, with no dot at the start of the file name. The
+  links of Wine start too. Their `Exec` line breaks the specification, and `AppLinkInfo::hasFaultyLine` tells the
+  question about it. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileOpener` opens entries of the desktop folder with the default app of their type or with a
   chosen app, and lists the apps for "Open with". `setDefaultApp()` changes the default in the `mimeapps.list` of the
   user and keeps all else in it. The rules are those of the MIME applications specification. A file is never executed.
