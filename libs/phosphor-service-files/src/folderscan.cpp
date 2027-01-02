@@ -13,7 +13,6 @@
 #include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileType.h>
 
-#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QMimeDatabase>
@@ -202,7 +201,7 @@ NodeStamp stampOfDescriptor(const Descriptor& descriptor)
 
 std::expected<Descriptor, FolderProblem> openFolder(const QString& folder, const QString& home)
 {
-    if (!QDir::isAbsolutePath(folder)) {
+    if (!folder.startsWith(u'/')) {
         return std::unexpected(
             FolderProblem{FolderState::Missing,
                           QStringLiteral("The path of the desktop folder is not absolute: \"%1\"").arg(folder)});
