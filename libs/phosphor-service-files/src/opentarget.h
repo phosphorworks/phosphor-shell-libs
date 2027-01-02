@@ -22,6 +22,8 @@ struct OpenProblem
     QString reason;
     FileNameError nameError = FileNameError::Empty;
     FolderState folderState = FolderState::Ready;
+    /// `FileOpenFailure::mimeType`
+    QString mimeType = {};
 };
 
 /// What the entry of the folder stands for.

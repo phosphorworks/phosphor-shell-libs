@@ -93,6 +93,8 @@ public:
         FileIdRole,
         /// `FileEntry::changed`.
         ChangedRole,
+        /// `FileEntry::isSystemApp`.
+        IsSystemAppRole,
     };
     Q_ENUM(Roles)
 

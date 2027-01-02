@@ -29,6 +29,8 @@ EntryMenu {
     property bool isSymlink: false
     // The user allowed each app link in the selection.
     property bool mayLaunch: false
+    // It starts with no approval, so there is nothing to switch.
+    property bool isSystemApp: false
 
     // ── What is possible ────────────────────────────────────────────────────
     // The apps for the file, each with `id`, `name` and `isDefault`.
@@ -78,6 +80,7 @@ EntryMenu {
         kinds = selection.values("kind");
         label = selection.count === 1 ? selection.values("label")[0] ?? "" : "";
         isSymlink = selection.count === 1 && selection.values("isSymlink")[0] === true;
+        isSystemApp = selection.count === 1 && selection.values("isSystemApp")[0] === true;
         mayLaunch = kinds.every((kind, index) => kind !== IconKind.AppLink || launch[index] === true);
         open(position);
     }
@@ -181,11 +184,12 @@ EntryMenu {
         const actions = Array.from(appActions, action => _entry(action.name, _actionIcon(action.id), () => root.appActionRequested(action.id), {
                 "enabled": mayLaunch
             }));
+        const launching = isSystemApp ? [] : [_check(qsTr("Allow launching"), mayLaunch, () => root.launchingRequested(allow), {
+                "icon": "shield"
+            })];
         return [_open(qsTr("Open"), mayLaunch), ...actions, _line, _entry(pinned ? qsTr("Unpin from launcher") : qsTr("Pin to launcher"), "pin", () => root.pinRequested(pin), {
                 "enabled": canPin || pinned
-            }), _check(qsTr("Allow launching"), mayLaunch, () => root.launchingRequested(allow), {
-                "icon": "shield"
-            }), _line, _rename(), _remove(), _line, _properties()];
+            }), ...launching, _line, _rename(), _remove(), _line, _properties()];
     }
 
     function _trashEntries(): var {

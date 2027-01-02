@@ -51,28 +51,39 @@ std::unexpected<AppLinkProblem> nameProblem(FileNameError error, const QByteArra
                                           .nameError = error});
 }
 
+Error errorOf(int error)
+{
+    switch (error) {
+    case ENOENT:
+    case ENOTDIR:
+    case ELOOP:
+        return Error::FileMissing;
+    case EACCES:
+    case EPERM:
+        return Error::NoPermission;
+    case EROFS:
+        return Error::ReadOnlyDisk;
+    case ENOSPC:
+    case EDQUOT:
+        return Error::DiskFull;
+    default:
+        return Error::OtherError;
+    }
+}
+
+std::unexpected<AppLinkProblem> storeProblem(const StoreProblem& problem)
+{
+    const Error cause = errorOf(problem.error);
+    return std::unexpected(AppLinkProblem{.error = Error::StoreUnusable,
+                                          .reason = problem.reason,
+                                          // A file that is missing here is not the app link.
+                                          .storeError = cause == Error::FileMissing ? Error::OtherError : cause});
+}
+
 /// `what` is a sentence with no end, such as `Cannot read "a"`.
 std::unexpected<AppLinkProblem> systemProblem(int error, const QString& what)
 {
-    const auto errorOf = [error] {
-        switch (error) {
-        case ENOENT:
-        case ENOTDIR:
-        case ELOOP:
-            return Error::FileMissing;
-        case EACCES:
-        case EPERM:
-            return Error::NoPermission;
-        case EROFS:
-            return Error::ReadOnlyDisk;
-        case ENOSPC:
-        case EDQUOT:
-            return Error::DiskFull;
-        default:
-            return Error::OtherError;
-        }
-    };
-    return problem(errorOf(), what + QLatin1String(": ") + errorText(error));
+    return problem(errorOf(error), what + QLatin1String(": ") + errorText(error));
 }
 
 std::expected<Descriptor, AppLinkProblem> openLinkFolder(const AppLinkRequest& request)
@@ -167,7 +178,7 @@ std::expected<void, AppLinkProblem> checkAllowed(const AppLinkRequest& request, 
     }
     const auto approvals = readApprovals(request.approvalStore);
     if (!approvals) {
-        return problem(Error::StoreUnusable, approvals.error());
+        return storeProblem(approvals.error());
     }
     if (!approvals->contains(opened.approvalKey)) {
         return problem(Error::NotAllowed,
@@ -240,7 +251,7 @@ Done allow(const AppLinkRequest& request, AppLinkResult& result)
                        quotedName(request.fileName) + QLatin1String(" changed after the question to the user"));
     }
     if (const auto done = changeApproval(request.approvalStore, opened->approvalKey, Approval::Give); !done) {
-        return problem(Error::StoreUnusable, done.error());
+        return storeProblem(done.error());
     }
     result.isAllowed = true;
     return {};
@@ -253,7 +264,7 @@ Done disallow(const AppLinkRequest& request)
         return std::unexpected(opened.error());
     }
     if (const auto done = changeApproval(request.approvalStore, opened->approvalKey, Approval::Take); !done) {
-        return problem(Error::StoreUnusable, done.error());
+        return storeProblem(done.error());
     }
     if (opened->isSystemLink) {
         return problem(Error::SystemApp,
@@ -371,7 +382,7 @@ Done makeAppLink(const AppLinkRequest& request, AppLinkResult& result)
     const QByteArray key =
         approvalKey(source->content, source->app, locationOf(pathOfEntry(request.folder, result.fileName)));
     if (const auto done = changeApproval(request.approvalStore, key, Approval::Give); !done) {
-        result.reason = QLatin1String("The new app link needs an approval: ") + done.error();
+        result.reason = QLatin1String("The new app link needs an approval: ") + done.error().reason;
         return {};
     }
     result.isAllowed = true;
@@ -492,6 +503,7 @@ AppLinkResult runAppLinkRequest(const AppLinkRequest& request)
         result.error = error.error;
         result.nameError = error.nameError;
         result.folderState = error.folderState;
+        result.storeError = error.storeError;
         result.reason = error.reason;
     }
     result.reason = displayText(result.reason);

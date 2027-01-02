@@ -231,6 +231,8 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   compressed file (`.txt.gz`). A package that has no type of its own in the MIME database, such as `.pkg.tar.zst` or
   `.gem`, is an `Archive`. The rare formats that are not in the list, such as `.sitx`, `.dar` and `.bcpio`, are a
   `File`. With `SortKey::Type`, the archives are among the other files.
+- `isSystemApp` is true for a link to an app that only root can change. It starts with no approval, and `disallow()`
+  cannot stop that. So show no switch for it.
 - All text of an entry comes from other programs. Only `label` is safe to show. Check `url` before you open it.
 - `mayLaunch` is the right at the time of the scan, and it follows the store of the approvals. `AppLinks::launch()`
   checks again, because the file can change between the scan and the start.
@@ -1177,7 +1179,8 @@ allowed it. The only exception is a link to an app of the system.
   version. The same is true when it belongs to another user, or when others can write it. The library does not write
   over such a store. `reason` tells the fault, also after `inspect()`. When another program holds the lock for 2 s, the
   call fails. When an approval cannot be saved, it does not count. Some disks give a file another owner or other rights.
-  Then `allow()` fails with `StoreUnusable`, and the store stays there but allows nothing.
+  Then `allow()` fails with `StoreUnusable`, and the store stays there but allows nothing. `storeError` tells why the
+  store cannot be used, for a text for the user: `NoPermission`, `ReadOnlyDisk`, `DiskFull` or `OtherError`.
 - **Command.** The library reads `Exec` as the Desktop Entry Specification says, and never uses a shell. A line that
   breaks the rules gets a second reading, because Wine and others write such lines. There, a quote can start inside an
   argument, and outside quotes a backslash can escape a space or a special character. The launcher reads each line in

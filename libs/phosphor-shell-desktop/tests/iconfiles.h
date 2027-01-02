@@ -23,6 +23,7 @@ struct IconFile
     double changed = 1;
     bool isSymlink = false;
     bool mayLaunch = false;
+    bool isSystemApp = false;
     /// Empty: the name of the file.
     QString label = {};
     /// Which file it is. Empty: a new file with an id of its own.
@@ -45,6 +46,7 @@ public:
         IsSymlinkRole,
         MayLaunchRole,
         FileIdRole,
+        IsSystemAppRole,
     };
 
     explicit IconFilesModel(std::vector<IconFile> files = {})
@@ -144,6 +146,8 @@ public:
             return file.isSymlink;
         case MayLaunchRole:
             return file.mayLaunch;
+        case IsSystemAppRole:
+            return file.isSystemApp;
         case FileIdRole:
             return file.id;
         default:
@@ -153,11 +157,17 @@ public:
 
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override
     {
-        QHash<int, QByteArray> roles{{FileNameRole, "fileName"},   {NameRole, "name"},
-                                     {LabelRole, "label"},         {KindRole, "kind"},
-                                     {IconRole, "icon"},           {PathRole, "path"},
-                                     {ModifiedRole, "modified"},   {ChangedRole, "changed"},
-                                     {IsSymlinkRole, "isSymlink"}, {MayLaunchRole, "mayLaunch"}};
+        QHash<int, QByteArray> roles{{FileNameRole, "fileName"},
+                                     {NameRole, "name"},
+                                     {LabelRole, "label"},
+                                     {KindRole, "kind"},
+                                     {IconRole, "icon"},
+                                     {PathRole, "path"},
+                                     {ModifiedRole, "modified"},
+                                     {ChangedRole, "changed"},
+                                     {IsSymlinkRole, "isSymlink"},
+                                     {MayLaunchRole, "mayLaunch"},
+                                     {IsSystemAppRole, "isSystemApp"}};
         if (hasIds) {
             roles.insert(FileIdRole, "fileId");
         }

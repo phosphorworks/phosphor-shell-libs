@@ -68,6 +68,15 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    void severalFilesOfOneType()
+    {
+        DialogScene s(kOpenWith);
+        s.set("count", 3);
+        QCOMPARE(s.texts().first(), u"Open 3 items with"_s);
+        QCOMPARE(s.texts().last(), u"Always use this app for text files"_s);
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     /// The order is the same with each start, with a locale and with none, also for a name that two apps have.
     void theOrderOfTheApps()
     {

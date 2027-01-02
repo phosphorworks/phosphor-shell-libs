@@ -31,9 +31,9 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog` | The question when a name is taken. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new folders, files and links, the renames, undos, opens and moves to the trash that failed, a trash that is not empty, and a picture that did not become the wallpaper. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new folders, files and links, the renames, undos, opens and moves to the trash that failed, a trash that is not empty, a picture that did not become the wallpaper, and a choice about an app that was not saved. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
-| `OpenWithDialog` | The dialog that selects another app for a file. |
+| `OpenWithDialog` | The dialog that selects another app for a file, or for several files of one type. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
 | `PictureSize` | Reads how many pixels a picture has, for the properties. |
 | `LinkToAppDialog`, `LinkToLocationDialog` | The dialogs for a new link. |
@@ -136,6 +136,7 @@ The model of the files has these roles for the view:
 | `modified` | The time of the last change of the content. A new time loads the preview again. The old picture stays until the new one is there. |
 | `changed` | The time of the last change of the file, also of its rights or its name. A new time loads the preview again only when it did not load before. |
 | `isSymlink`, `mayLaunch` | A link to a file or a folder, and an app that the user allowed. |
+| `isSystemApp` | A link to an app of the system, which needs no approval. A source can leave this role out. |
 | `fileId` | Which file it is, as text. It stays when the name changes. A source can leave this role out. The symbol then shows while a new content loads. |
 
 - **The icons are one Tab stop.** The arrow keys, Home and End move the current icon by its place. Shift selects more,
@@ -313,8 +314,9 @@ each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
 
 ## The menu of the icons
 
-`IconMenu.openFor(selection, position)` reads the roles `kind`, `label`, `isSymlink` and `mayLaunch` of the selected
-icons at that moment, and shows the menu for them. Each signal asks the app for one action on `selection.names`.
+`IconMenu.openFor(selection, position)` reads the roles `kind`, `label`, `isSymlink`, `mayLaunch` and `isSystemApp` of
+the selected icons at that moment, and shows the menu for them. Each signal asks the app for one action on
+`selection.names`.
 
 - **What is possible:** `apps`, `appActions`, `canPaste`, `pinned`, `canPin` and `trashIsEmpty`. The app sets them for the
   present selection. With `canPin` false, a pinned app can still be unpinned.
@@ -323,6 +325,8 @@ icons at that moment, and shows the menu for them. Each signal asks the app for 
   is dim too. "Allow launching" gives `launchingRequested(true)`. The app then shows the command and asks, because the
   menu does not show what starts. `mayLaunch` is only a hint, and the file can change while the menu is open. So the app
   starts `openRequested()` and `appActionRequested()` only through a function that checks the approval again.
+- **An app of the system** (`isSystemApp`) has no entry "Allow launching", because it starts with no approval. Give no
+  `mayLaunch` in the `facts` of its `PropertiesDialog`, and the switch is absent there too.
 - **Several icons** have only the entries that apply to all of them. "Move to the trash" also takes the link of an app,
   and the app stays. For links to apps only, the entry is "Remove from desktop" (`removeRequested()`).
 - **The keys that the menu shows**, for example Delete or Ctrl+C, are only a hint. The view does Return and F2, and
@@ -427,10 +431,15 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   is `"notShown"` for a picture that the wallpaper cannot show, `"missing"`, or the reason why the setting is not
   saved: `"diskFull"`, `"readOnlyDisk"`, `"noPermission"` or `"other"`. The card says for example "notes.png cannot be
   shown as a wallpaper. The wallpaper is not changed." It has no "Try again".
+- **A choice about an app that was not saved** is a task with only `id`, `setting`, `label` and `cause`. With
+  `"defaultApp"`, the card says for example "You do not have permission. Kate is not the default app for this type."
+  With `"launching"`, after the user turned the switch off, it says "You do not have permission. Kate can still start."
+  `label` is the name of the app, and the causes are those of the wallpaper setting. It has no "Try again".
 - **A link to open that leads to no file** is still on the desktop, so its cause is `"targetMissing"` and not
   `"missing"`. In phosphor-service-files, both have the error `FileMissing`. Look if the entry is in the folder.
 - **A type that no app opens** is no failure for the card. The app asks which app to use, and does not count this item
-  in `failed`. The other values come from the first item with another error. Without one, the app adds no task.
+  in `failed`. For several files of one type, `OpenWithDialog` has their `count` and shows it in the title. Files of
+  several types have one dialog for each type, one after the other. The other values come from the first item with another error. Without one, the app adds no task.
 - **An undo that failed** is a task with only `id`, `undo`, `label`, `cause`, `inTrash` and `failures`, or with `count`
   and `done` for several items. For a copy, `failures` has the items whose replaced file did not come back. The card
   says for example "Another program changed the files. The rename of notes.txt is not undone." or "Another program
@@ -487,14 +496,16 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   card says only the last sentence.
 - **A trash that is not empty** after "Empty the trash" is a task with only `id`, `isEmptyTrash`, `count` and
   `failures`. The card says for example "You do not have permission. notes.txt is still in the trash." It says "is" only
-  when each item was seen in the trash after the failure, and else "can still be". An item that nobody knows to be
-  deleted by the user stays at each try, so the card asks the user to check it in the trash. It names three such items,
-  and counts the others. It has no "Try again", because a new try needs a new list and a new question. Give `count` as
-  that of the list, and one failure for each of `FileActionResult::failures`. `isInTrash` and `isUnsure` are the values
-  of `FileActionFailure` with the same names. Give the cause `"usedByUndo"` for the error `UsedByUndo`. It has no
-  sentence, so the card says only "notes.txt is still in the trash." Give no task when the error of the result is
-  `Canceled`, because `failures` then does not have the items that had no turn. With `UnknownList`, nothing is deleted.
-  Make a new list, and ask again.
+  when each item was seen in the trash after the failure, and else "can still be". When all of several items stay, it
+  says "The trash is not emptied." When nobody saw any of several items, such as in a trash that cannot be read any
+  more, and `isUnsure` is false for each one, it says "Some items can still be in the trash." with no number. An item
+  that nobody knows to be deleted by the user stays at each try, so the card asks the user to check it in the trash. It
+  names three such items, and counts the others. It has no "Try again", because a new try needs a new list and a new
+  question. Give `count` as that of the list, and one failure for each of `FileActionResult::failures`. `isInTrash` and
+  `isUnsure` are the values of `FileActionFailure` with the same names. Give the cause `"usedByUndo"` for the error
+  `UsedByUndo`. It has no sentence, so the card says only "notes.txt is still in the trash." Give no task when the error
+  of the result is `Canceled`, because `failures` then does not have the items that had no turn. With `UnknownList`,
+  nothing is deleted. Make a new list, and ask again.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
   user. But an entry with `original` had a complete copy before the stop, so the card tells what is left of its
   original.

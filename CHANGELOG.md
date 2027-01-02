@@ -39,6 +39,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `FileTransferProgress::firstNewName` tells the name of the first new entry while the others
   still run, for its place on the desktop. `FileActionResult::undoFolder` tells the folder that an undo takes entries
   back from, and `fileIds` has the id of a new folder, text file or link. (phosphorworks/workspace#287)
+- phosphor-service-files: `isSystemApp` of an entry tells that an app link needs no approval, so that a view shows no
+  switch. `AppLinkResult::storeError` tells why the store of the approvals cannot be used.
+  `FileOpenFailure::mimeType` tells the type that no app opens. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: a card tells when "Always use this app" or "Allow launching" was not saved, and when nothing
+  of the trash was deleted. `OpenWithDialog.count` is for several files of one type. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions` copies files and folders. `copyHere()` takes paths from any place, `copyTo()`
   copies entries into another folder, and `duplicate()` copies in place. A name that is taken gives `conflict()` with
   the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries,

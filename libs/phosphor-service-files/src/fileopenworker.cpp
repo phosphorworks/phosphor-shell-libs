@@ -392,7 +392,8 @@ private:
             m_result.failures.append({.fileName = name,
                                       .error = error.error,
                                       .reason = displayText(error.reason),
-                                      .appName = app ? shownName(*app) : QString()});
+                                      .appName = app ? shownName(*app) : QString(),
+                                      .mimeType = error.mimeType});
         }
     }
 
@@ -436,9 +437,10 @@ private:
         }
         const InstalledApp* const app = chosen ? chosen : defaultFor(target->mimeType);
         if (!app) {
-            return problem(Error::NoApp,
-                           QStringLiteral("No installed app opens %1 of the type %2")
-                               .arg(quotedName(name), shortText(target->mimeType)));
+            return std::unexpected(OpenProblem{.error = Error::NoApp,
+                                               .reason = QStringLiteral("No installed app opens %1 of the type %2")
+                                                             .arg(quotedName(name), shortText(target->mimeType)),
+                                               .mimeType = target->mimeType});
         }
         const auto document = documentFor(*app, *target, name);
         if (!document) {

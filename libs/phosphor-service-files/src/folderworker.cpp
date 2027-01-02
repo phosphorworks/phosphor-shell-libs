@@ -205,7 +205,7 @@ void FolderWorker::findApps()
 QByteArrayList FolderWorker::readStore()
 {
     auto approvals = readApprovals(m_request.approvalStore);
-    const QString problem = approvals ? QString() : approvals.error();
+    const QString problem = approvals ? QString() : approvals.error().reason;
     if (std::exchange(m_storeProblem, problem) != problem && !problem.isEmpty()) {
         warn(problem);
     }
