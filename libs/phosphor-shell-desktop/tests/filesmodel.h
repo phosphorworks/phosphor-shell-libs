@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <PhosphorShellDesktop/IconKind.h>
+
 #include <QAbstractListModel>
 #include <QByteArrayList>
 #include <QHash>
@@ -18,6 +20,7 @@ public:
         LabelRole,
         HiddenRowRole,
         FileIdRole,
+        KindRole,
     };
 
     explicit FilesModel(const QByteArrayList& names = {})
@@ -78,6 +81,13 @@ public:
         }
     }
 
+    /// What each name is, as `IconKind`. With no call, the model has no role
+    /// `kind`. Call it before a view takes the model.
+    void setKinds(const QHash<QByteArray, int>& kinds)
+    {
+        m_kinds = kinds;
+    }
+
     void touch(int first, int last)
     {
         Q_EMIT dataChanged(index(first), index(last), {LabelRole});
@@ -99,6 +109,8 @@ public:
             return -7;
         case FileIdRole:
             return m_ids.value(m_names[index.row()]);
+        case KindRole:
+            return m_kinds.value(m_names[index.row()], PhosphorShellDesktop::IconKind::File);
         default:
             return {};
         }
@@ -110,10 +122,14 @@ public:
         if (!m_ids.isEmpty()) {
             roles.insert(FileIdRole, "fileId");
         }
+        if (!m_kinds.isEmpty()) {
+            roles.insert(KindRole, "kind");
+        }
         return roles;
     }
 
 private:
     QByteArrayList m_names;
     QHash<QByteArray, QByteArray> m_ids;
+    QHash<QByteArray, int> m_kinds;
 };

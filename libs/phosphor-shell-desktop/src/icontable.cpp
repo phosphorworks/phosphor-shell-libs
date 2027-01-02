@@ -3,6 +3,8 @@
 
 #include "icontable.h"
 
+#include <PhosphorShellDesktop/IconKind.h>
+
 #include <QSet>
 
 #include <algorithm>
@@ -14,6 +16,13 @@
 namespace PhosphorShellDesktop {
 
 namespace {
+/// False for the trash. Its row is there also when the folder shows nothing. This reads the source, so ask only until
+/// the first file.
+bool isFile(const QModelIndex& index)
+{
+    const int kindRole = index.model()->roleNames().key("kind", -1);
+    return kindRole < 0 || index.data(kindRole).toInt() != IconKind::Trash;
+}
 
 /// So many arrangements of the monitors are kept in memory.
 constexpr std::size_t kMaxPictures = 8;
@@ -367,7 +376,10 @@ void IconTable::takeEntries(const std::vector<SourceRow>& rows, bool isComplete)
         }
         bookIsChecked = true;
     }
-    if (!rows.empty() && pruneGone(book)) {
+    const bool hasFiles = std::ranges::any_of(rows, [](const SourceRow& row) {
+        return isFile(row.second);
+    });
+    if (hasFiles && pruneGone(book)) {
         bookChanged = true;
     }
 }
@@ -442,11 +454,11 @@ bool IconTable::move(const QByteArrayList& names, Placement target, bool onlyFro
             changed.push_back(number);
         }
     }
-    // Without rows, the files can be away for a moment only.
-    const bool hasRows = std::ranges::any_of(entries, [](const Entry& entry) {
-        return entry.source.isValid();
+    // When the source has no files, they can be away for a moment only.
+    const bool hasFiles = std::ranges::any_of(entries, [](const Entry& entry) {
+        return entry.source.isValid() && isFile(entry.source);
     });
-    if (isComplete && hasRows && !changed.empty()) {
+    if (isComplete && hasFiles && !changed.empty()) {
         dropGoneUnder(changed);
     }
     return !changed.empty();

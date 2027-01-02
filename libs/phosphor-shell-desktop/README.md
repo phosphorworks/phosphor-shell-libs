@@ -583,7 +583,8 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   it at the next start.
 - **Only the user changes a saved place**, for example with a move, a sort or a clean up. A move can also drop the place
   of another file: one that is gone, when an icon goes to its cell. It is like a new file when it comes back. No place
-  drops while the folder is empty or not complete, or while a rename or `expect()` waits for the file.
+  drops while the folder is empty or not complete, or while a rename or `expect()` waits for the file. A row with the
+  kind `IconKind.Trash` is no file of the folder, so a folder with only this row counts as empty.
 
 A file that comes or goes never moves the other icons. Only `arrangeAutomatically` does that.
 
