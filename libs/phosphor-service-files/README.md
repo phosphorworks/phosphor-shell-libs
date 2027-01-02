@@ -45,9 +45,9 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, opens an address or the folder itself, shows an entry in the file manager, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. `appName` of a failure is the app that did not start. |
 | `FileProperties`, `FilePropertiesResult` | The type, the rights and the size of entries, for a dialog. |
-| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. An undo gives `undoNames`, also when it failed. |
+| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename and a new entry also give `fileIds`. An undo gives `undoNames`, also when it failed. That of a copy or a move gives `undoFolder` too. |
 | `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. `canReplace` tells if "Replace" is possible. |
-| `FileTransferProgress` | How far a copy, a move, a `pack()` or a `makeFromTemplate()` is: bytes, entries and the name of the present one. |
+| `FileTransferProgress` | How far a copy, a move, a `pack()` or a `makeFromTemplate()` is: bytes, entries, the name of the present one, and the name that the first new one got (`firstNewName`). |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
 | `ClipboardFiles`, `readClipboardFiles()`, `writeClipboardFiles()` | The files on a clipboard, and their formats. |
@@ -286,7 +286,7 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   its old name is taken, or when the new name has another file. When each entry kept its name, there is no undo step,
   and the step before stays the next one.
 - **Which file has a name now.** `fileIds` tells the `fileId` of each new name after `rename()`, `renameAll()` and their
-  undo. So a view can tell a renamed file from a file that another program made.
+  undo, and of a new folder, text file or link. So a view can tell a renamed file from a file that another program made.
 - **App links in `renameAll()`.** Only the name of the file changes. The desktop still shows the name of the app. When
   the command of the link uses `%k` or `%c`, the link needs a new approval.
 - **No replacement.** The call that makes a name also tells that the name is taken. A file that another program makes at
@@ -444,7 +444,9 @@ open:
   too. A folder gives `NotSupported`, before its content is read. When the hidden name cannot be removed after that, the
   copy counts as done, and `reason` names the hidden name.
 - **Progress.** The files are counted first, and `isTotalKnown` is false until then. There are 10 signals in a second at
-  most. At the end, there is a last one.
+  most. At the end, there is a last one. When the first new entry has its name and more entries come, one signal tells
+  it at once (`firstNewName`). A replacement does not count, because its name was there before. A folder model can show
+  that name as gone for a moment, between the two renames of a "Replace".
 - **Stop.** `cancel()` also ends a copy that waits for an answer. The incomplete entry goes away, and a complete one
   stays. The destructor and `std::exit()` stop a copy at the next MiB.
 - **Undo.** One call is one step. The copies go to the trash, and none is deleted. One that changed since then stays

@@ -797,6 +797,28 @@ private Q_SLOTS:
         QVERIFY(!last.label.contains(u'\n'));
     }
 
+    /// The first copy has its name on the desktop, and the second one waits for an answer.
+    void progressTellsTheFirstNewName()
+    {
+        QVERIFY(put(from("a"), "new") && put(from("b"), "new") && put(at("b"), "old"));
+        QVERIFY(putFolder(from("c")) && put(at("c"), "old"));
+        QSignalSpy progress(&**m_actions, &FileActions::transferProgress);
+        const auto told = [&progress] {
+            return progress.constLast().at(0).value<FileTransferProgress>().firstNewName;
+        };
+        const quint64 id = copyHere({"b", "a", "c"});
+        const quint64 first = question().question;
+        QVERIFY(!progress.isEmpty());
+        QCOMPARE(told(), QByteArray());
+        (*m_actions)->answer(first, FileConflictAnswer::KeepBoth);
+        const auto second = question();
+        QCOMPARE(second.fileName, QByteArray("c"));
+        QCOMPARE(told(), QByteArray("b 2"));
+        (*m_actions)->answer(second.question, FileConflictAnswer::Skip);
+        SUCCEEDS(id);
+        QCOMPARE(told(), QByteArray("b 2"));
+    }
+
     /// 10 signals in a second at most, but for the first and the last one.
     void progressIsJoined()
     {

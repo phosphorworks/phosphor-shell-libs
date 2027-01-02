@@ -158,7 +158,7 @@ private:
     [[nodiscard]] std::optional<CopyFault> findNeed(const Entry& entry, const Found& found);
     [[nodiscard]] Outcome transfer(Entry& entry, const Found& found, int firstNumber, const OldEntry* old = nullptr);
     Outcome refuse(const Entry& entry, const CopyFault& fault);
-    void keep(const Entry& entry, Transferred done);
+    void keep(const Entry& entry, Transferred done, bool isReplacement);
 
     void ask(const Entry& entry, const Found& found);
     /// An entry is not what the user saw. So the first question comes again, also when an

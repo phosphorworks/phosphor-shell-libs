@@ -99,6 +99,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileTransferProgress
     Q_PROPERTY(quint64 entriesTotal MEMBER entriesTotal)
     Q_PROPERTY(QByteArray fileName MEMBER fileName)
     Q_PROPERTY(QString label MEMBER label)
+    Q_PROPERTY(QByteArray firstNewName MEMBER firstNewName)
 
 public:
     /// What the call returned.
@@ -121,6 +122,10 @@ public:
     QByteArray fileName;
     /// The same name, safe to show.
     QString label;
+    /// Only for a copy and a move: the exact bytes of the name that the first finished entry has in the target folder.
+    /// It can have a number. It is empty until then. An entry that replaced another one does not count, because its
+    /// name was there before. When more entries come, a signal tells it at once.
+    QByteArray firstNewName;
 
     [[nodiscard]] bool operator==(const FileTransferProgress&) const = default;
 };

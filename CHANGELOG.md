@@ -35,6 +35,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   those, beside the other actions, with `progress()` and `cancel()`. A failure tells when files of an entry are gone
   (`isPartial`). `TrashState` counts the entries for an icon. An entry never goes to another disk, and it stays when its
   place has no trash. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileTransferProgress::firstNewName` tells the name of the first new entry while the others
+  still run, for its place on the desktop. `FileActionResult::undoFolder` tells the folder that an undo takes entries
+  back from, and `fileIds` has the id of a new folder, text file or link. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions` copies files and folders. `copyHere()` takes paths from any place, `copyTo()`
   copies entries into another folder, and `duplicate()` copies in place. A name that is taken gives `conflict()` with
   the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries,

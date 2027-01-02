@@ -596,9 +596,9 @@ ActionRunner::Outcome ActionRunner::make(const ActionRequest& request, const Des
         return std::unexpected(std::move(problem));
     }
     made.node = *node;
-    const QByteArray name = made.name;
+    Success success{.name = made.name, .ids = {toText(node->id)}};
     remember({request.action, request.folder, std::move(made)});
-    return Success{name};
+    return success;
 }
 
 ActionRunner::Outcome ActionRunner::rename(const ActionRequest& request, const Descriptor& folder)
