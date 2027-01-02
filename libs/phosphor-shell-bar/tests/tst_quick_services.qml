@@ -1317,7 +1317,18 @@ TestCase {
         disconnect.clicked();
         verify(host.calls.includes("disconnect"));
         host.connectivity = NetworkHost.Portal;
-        verify(findChild(item, "wifiSignIn").visible);
+        const signIn = findChild(item, "wifiSignIn");
+        verify(signIn.visible);
+
+        const opened = [];
+        item.openLocation = location => opened.push(String(location));
+        host.connectivityCheckUri = "file:///etc/hostname";
+        signIn.activated();
+        compare(opened, []);
+        verify(item.errorText !== "");
+        host.connectivityCheckUri = "http://login.example/";
+        signIn.activated();
+        compare(opened, ["http://login.example/"]);
     }
 
     // The box of the adapters follows the text size of the shell.
