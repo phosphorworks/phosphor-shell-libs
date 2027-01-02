@@ -7,10 +7,8 @@
 
 #include <QAbstractListModel>
 #include <QList>
-
-QT_BEGIN_NAMESPACE
-class QScreen;
-QT_END_NAMESPACE
+#include <QPointer>
+#include <QScreen>
 
 namespace PhosphorLayer {
 class IScreenProvider;
@@ -48,7 +46,8 @@ private Q_SLOTS:
 
 private:
     PhosphorLayer::IScreenProvider* m_provider;
-    QList<QScreen*> m_screens;
+    /// Qt deletes the screen of an output that goes away before the provider tells about it. Such a row has no data.
+    QList<QPointer<QScreen>> m_screens;
 };
 
 } // namespace PhosphorShell

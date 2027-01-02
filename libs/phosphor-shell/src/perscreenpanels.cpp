@@ -117,6 +117,7 @@ void PerScreenPanels::build()
 
         QVariantMap modelData;
         QScreen* rowScreen = nullptr;
+        bool hasScreenRole = false;
         for (auto it = roles.cbegin(); it != roles.cend(); ++it) {
             const QString roleName = QString::fromUtf8(it.value());
             // The `screen` role is deliberately NOT exposed through
@@ -129,10 +130,16 @@ void PerScreenPanels::build()
             // QPointer-backed and reads null once the screen dies. The
             // value is still used below to point the panel at its output.
             if (roleName == QLatin1String("screen")) {
+                hasScreenRole = true;
                 rowScreen = m_model->data(idx, it.key()).value<QScreen*>();
                 continue;
             }
             modelData.insert(roleName, m_model->data(idx, it.key()));
+        }
+        // The output of this row went away, and the model tells it in a moment. A panel with no output would go to the
+        // primary one, as a second panel there.
+        if (hasScreenRole && !rowScreen) {
+            continue;
         }
 
         // Context parented to `this` so it dies with us. The instance is

@@ -9,9 +9,20 @@
 #include <QQmlEngine>
 #include <QScreen>
 
+#include <algorithm>
+
 Q_LOGGING_CATEGORY(lcScreenModel, "phosphorshell.screenmodel")
 
 namespace PhosphorShell {
+
+namespace {
+
+QList<QPointer<QScreen>> weakScreens(const QList<QScreen*>& screens)
+{
+    return {screens.cbegin(), screens.cend()};
+}
+
+} // namespace
 
 ScreenModel::ScreenModel(PhosphorLayer::IScreenProvider* provider, QObject* parent)
     : QAbstractListModel(parent)
@@ -26,7 +37,7 @@ ScreenModel::ScreenModel(PhosphorLayer::IScreenProvider* provider, QObject* pare
     if (m_provider == nullptr) {
         qFatal("ScreenModel: IScreenProvider is required — the model dereferences it on every screen query");
     }
-    m_screens = m_provider->screens();
+    m_screens = weakScreens(m_provider->screens());
 
     // Resolved once and guarded, matching ShellEngine::load: the notifier is
     // optional — a screen provider need not expose one — and connecting to a
@@ -110,17 +121,23 @@ void ScreenModel::onScreensChanged()
 {
     const QList<QScreen*> newScreens = m_provider->screens();
 
-    if (newScreens == m_screens) {
+    if (std::ranges::equal(newScreens, m_screens, {}, {}, &QPointer<QScreen>::get)) {
         return;
     }
 
     beginResetModel();
-    m_screens = newScreens;
+    m_screens = weakScreens(newScreens);
     endResetModel();
 }
 
 void ScreenModel::onPrimaryScreenChanged()
 {
+    // The primary output went away. The provider tells about the new primary one first, and the row of the old one must
+    // go before a view reads it.
+    if (!std::ranges::equal(m_provider->screens(), m_screens, {}, {}, &QPointer<QScreen>::get)) {
+        onScreensChanged();
+        return;
+    }
     // Emit dataChanged for IsPrimaryRole across the whole model. Cheap —
     // primary changes are rare (user-initiated KCM action), and a targeted
     // scan to find old/new primary indices would still re-evaluate the

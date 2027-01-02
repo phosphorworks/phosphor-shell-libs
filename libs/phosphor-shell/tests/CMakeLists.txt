@@ -196,6 +196,24 @@ set_tests_properties(test_phosphorshell_perscreenpanels PROPERTIES
     TIMEOUT 30
 )
 
+# The model of the screens, when the primary output goes away. Qt6::GuiPrivate is
+# for QWindowSystemInterface, which adds and removes a screen the way a platform
+# plugin does.
+add_executable(test_phosphorshell_screenmodel test_screenmodel.cpp)
+target_link_libraries(test_phosphorshell_screenmodel
+    PRIVATE
+        Qt6::Test
+        Qt6::GuiPrivate
+        PhosphorShell::PhosphorShell
+        PhosphorLayer::PhosphorLayer
+)
+add_test(NAME test_phosphorshell_screenmodel COMMAND test_phosphorshell_screenmodel)
+phosphorshell_isolate_test(test_phosphorshell_screenmodel "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_screenmodel PROPERTIES
+    LABELS "phosphorshell"
+    TIMEOUT 30
+)
+
 # PerScreen QML helper. Loads PerScreen.qml directly from
 # the source tree via QQmlComponent::setData with a path-imported
 # directory, so the test doesn't depend on the Phosphor.Shell static
