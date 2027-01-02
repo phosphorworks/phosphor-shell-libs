@@ -10,6 +10,7 @@
 
 #include <expected>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 class QQmlEngine;
@@ -92,7 +93,7 @@ public:
     }
     bool busy() const
     {
-        return m_choosing || m_importing;
+        return m_isBusy;
     }
     QStringList fonts() const;
     Q_INVOKABLE void rescan();
@@ -110,8 +111,8 @@ public:
     // change of another setting does not, and neither does an import.
     // The palette follows the new picture.
     Q_INVOKABLE bool chooseWallpaper(const QString& path, const QString& screen, const QString& fit);
-    /// As above, and calls `done` one time with the result: before the return when the file is not an
-    /// image, else later. It does not come when the library is destroyed first.
+    /// As above, and calls `done` one time with the result, later. It does not come when the library is destroyed
+    /// first. The disk is read only in the background. A file that is not an image leaves the choice before it alone.
     using WallpaperDone = std::move_only_function<void(std::expected<void, WallpaperError>)>;
     void chooseWallpaper(const QString& path, const QString& screen, const QString& fit, WallpaperDone done);
     // Goes back to the picture that the shell draws while the user chose none,
@@ -182,8 +183,11 @@ private:
     {
         return fail(result ? QString() : result.error().message) || result.has_value();
     }
-    // False, with the error, when `path` is not an image. `done` can be empty.
-    bool startChoice(const QString& path, const QString& screen, const QString& fit, WallpaperDone done);
+    // The request with this number becomes the choice in flight. The one before it and the older checks end as
+    // replaced. `path` is a clean path of an image, and `done` can be empty.
+    void startChoice(quint64 request, const QString& path, const QString& screen, const QString& fit,
+                     WallpaperDone done);
+    void updateBusy();
     std::expected<void, PresetError> writePresets(const QVariantList& presets);
     // Adds `recipe` under `name` to the saved looks, or puts it in the place of the look with that name.
     std::expected<QString, PresetError> keepRecipe(const QString& name, QVariantMap recipe, bool replace);
@@ -239,6 +243,12 @@ private:
     quint64 m_choiceGeneration = 0;
     // Waits for the choice in flight, and is empty when nobody asked.
     WallpaperDone m_choiceDone;
+    // The requests whose file is not checked yet, by their number.
+    std::map<quint64, WallpaperDone> m_checks;
+    quint64 m_requestCount = 0;
+    bool m_isBusy = false;
+    // The store takes the picture of a choice now.
+    bool m_isLanding = false;
     quint64 m_importGeneration = 0;
     std::unique_ptr<PhosphorTheme::PaletteGenerator> m_generator;
     QPointer<QObject> m_schemeRunner;

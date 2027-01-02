@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QSaveFile>
 #include <QSet>
 #include <QUuid>
@@ -601,10 +602,12 @@ bool AppearanceLibrary::previewPreset(const QString& id, bool wallpaper, bool ba
         if (hasSaved || !it.key().startsWith(QLatin1String("libraryPalette")))
             next[it.key()] = it.value();
     }
-    if (!m_store->setValues(next))
-        return fail(m_store->error());
-    fail(QString());
-    return true;
+    const QPointer guard(this);
+    const bool isSet = m_store->setValues(next);
+    // A handler of that change can delete the library.
+    if (guard)
+        fail(isSet ? QString() : m_store->error());
+    return isSet;
 }
 bool AppearanceLibrary::saveImported(const QString& name)
 {

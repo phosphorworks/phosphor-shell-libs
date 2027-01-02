@@ -297,8 +297,9 @@ The model of the files has these roles for the view:
 `DesktopMenu` shows the values that the app gives, and it changes none of them. A signal asks for each action and for
 each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
 
-- **What is possible:** `canPaste`, `undoText`, `templates`, and `hasDisplays` and `hasAppearance` for the pages of the
-  settings program. Without the program, these two entries are absent. With no template, that group is absent.
+- **What is possible:** `canPaste`, `undo`, `templates`, and `hasDisplays` and `hasAppearance` for the pages of the
+  settings program. Without the program, these two entries are absent. With no template, that group is absent. `undo`
+  is the kind of the last action, as in a task of `FileTasks`, and the menu makes the text.
   `templates` has the names as the user sees them, with no character that can deceive, as `label` above.
 - **`isHomeFolder`** is for a desktop folder that is the home folder. The entries for files are then dim, and so is
   "Desktop icons".

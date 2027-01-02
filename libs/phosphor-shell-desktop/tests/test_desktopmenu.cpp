@@ -62,7 +62,7 @@ constexpr auto kQml = R"(
                 objectName: "menu"
                 anchors.fill: parent
                 canPaste: true
-                undoText: "Undo rename"
+                undo: "rename"
                 templates: ["Letter", "Invoice"]
                 hasDisplays: true
                 hasAppearance: true
@@ -135,7 +135,7 @@ private Q_SLOTS:
     {
         DesktopMenuScene s;
         s.menu->setProperty("canPaste", false);
-        s.menu->setProperty("undoText", QString());
+        s.menu->setProperty("undo", QString());
         s.menu->setProperty("templates", QStringList());
         s.menu->setProperty("hasDisplays", false);
         s.menu->setProperty("hasAppearance", false);
